@@ -1,0 +1,1485 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spark Agents</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2376b900'/%3E%3Cpath d='M16 7l2.4 6.6L25 16l-6.6 2.4L16 25l-2.4-6.6L7 16l6.6-2.4z' fill='%23fff'/%3E%3C/svg%3E">
+<script>
+  try { document.documentElement.dataset.theme = localStorage.getItem("spark-theme") || "dark"; } catch { document.documentElement.dataset.theme = "dark"; }
+</script>
+<style>
+  :root, [data-theme="light"] {
+    --bg: #f6f7f4; --side: #eef0eb; --card: #ffffff; --sunken: #f1f3ee; --hover: rgba(22,26,19,.05);
+    --text: #161a13; --muted: #61685d; --faint: #9aa196; --line: #e2e5dd; --line-strong: #cfd5c8;
+    --accent: #76b900; --accent-ink: #3e6d00; --accent-soft: rgba(118,185,0,.13);
+    --bad: #d92d20; --bad-soft: rgba(217,45,32,.08); --warn: #b86e00; --warn-soft: rgba(199,119,0,.09);
+    --add: #1a7f37; --add-bg: rgba(46,160,67,.12); --del: #cf222e; --del-bg: rgba(248,81,73,.12);
+    --claude: #c96442; --claude-soft: rgba(201,100,66,.12); --codex: #5b6cf0; --codex-soft: rgba(91,108,240,.12);
+    --shadow: 0 1px 2px rgba(22,26,19,.05), 0 8px 28px rgba(22,26,19,.07);
+    --code-bg: #f3f5f0;
+  }
+  [data-theme="dark"] {
+    --bg: #0f110e; --side: #131611; --card: #181b16; --sunken: #141712; --hover: rgba(232,235,228,.05);
+    --text: #e8ebe4; --muted: #9aa294; --faint: #656c61; --line: #252a22; --line-strong: #343a30;
+    --accent: #76b900; --accent-ink: #a6e83c; --accent-soft: rgba(118,185,0,.16);
+    --bad: #f0645c; --bad-soft: rgba(240,82,74,.12); --warn: #f2a93b; --warn-soft: rgba(242,169,59,.11);
+    --add: #56d364; --add-bg: rgba(46,160,67,.17); --del: #ff7b72; --del-bg: rgba(248,81,73,.15);
+    --claude: #e08a68; --claude-soft: rgba(224,138,104,.14); --codex: #8f9bff; --codex-soft: rgba(143,155,255,.14);
+    --shadow: 0 10px 30px rgba(0,0,0,.35);
+    --code-bg: #121510;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 "Inter", "Ubuntu", system-ui, sans-serif;
+         -webkit-font-smoothing: antialiased; overflow: hidden; }
+  button { font: inherit; color: inherit; }
+  input, textarea, select { font: inherit; color: var(--text); }
+  .mono, code, pre, kbd { font-family: "JetBrains Mono", "Ubuntu Mono", ui-monospace, monospace; }
+  svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  a { color: var(--accent-ink); }
+
+  /* ---------- 布局 ---------- */
+  .app { display: grid; grid-template-columns: 284px 1fr auto; height: 100vh; }
+  .side { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
+  .panel { width: 0; overflow: hidden; border-left: 1px solid var(--line); background: var(--side); transition: width .18s ease; }
+  .app.panel-on .panel { width: 340px; }
+  .panel-in { width: 340px; height: 100%; display: flex; flex-direction: column; }
+
+  /* ---------- 侧栏 ---------- */
+  .brand { display: flex; align-items: center; gap: 10px; padding: 16px 16px 10px; font-weight: 700; font-size: 15px; }
+  .logo { width: 26px; height: 26px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; color: #fff; }
+  .logo svg { width: 15px; height: 15px; fill: #fff; stroke: none; }
+  .brand .grow { flex: 1; }
+  .ibtn { width: 30px; height: 30px; border-radius: 8px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+  .ibtn:hover { background: var(--hover); color: var(--text); }
+  .ibtn.on { color: var(--accent-ink); background: var(--accent-soft); }
+  .new-btn { margin: 4px 12px 10px; height: 38px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--card);
+             display: flex; align-items: center; gap: 8px; padding: 0 12px; font-weight: 600; cursor: pointer; box-shadow: var(--shadow); }
+  .new-btn:hover { border-color: var(--accent); }
+  .new-btn kbd { margin-left: auto; font-size: 11px; color: var(--faint); }
+  .machines { display: flex; gap: 6px; padding: 0 12px 10px; flex-wrap: wrap; }
+  .chip { height: 28px; padding: 0 10px; border-radius: 99px; border: 1px solid var(--line); background: none; display: inline-flex;
+          align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .chip:hover { color: var(--text); border-color: var(--line-strong); }
+  .chip.on { background: var(--card); color: var(--text); border-color: var(--line-strong); box-shadow: var(--shadow); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+  .dot.ok { background: var(--accent); } .dot.bad { background: var(--bad); }
+  .dot.run { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  .dot.wait { background: var(--warn); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .search { margin: 0 12px 8px; position: relative; }
+  .search input { width: 100%; height: 34px; border-radius: 9px; border: 1px solid var(--line); background: var(--sunken); padding: 0 10px 0 32px; outline: none; }
+  .search input:focus { border-color: var(--accent); }
+  .search svg { position: absolute; left: 10px; top: 9px; color: var(--faint); }
+  .seg { display: flex; margin: 2px 12px 6px; padding: 3px; border-radius: 9px; background: var(--sunken); border: 1px solid var(--line); }
+  .seg button { flex: 1; height: 26px; border: 0; border-radius: 6px; background: none; font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer;
+                display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .seg button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .list { flex: 1; overflow-y: auto; padding: 0 8px 12px; min-height: 0; }
+  .list h4 { margin: 14px 8px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 700;
+             display: flex; align-items: center; gap: 6px; }
+  .item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 9px; cursor: pointer; }
+  .item:hover { background: var(--hover); }
+  .item.on { background: var(--card); box-shadow: var(--shadow); }
+  .item .t { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 7px; }
+  .item .t span { overflow: hidden; text-overflow: ellipsis; }
+  .item.hist { position: relative; }
+  .item .del { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; border: 0; border-radius: 6px;
+               background: var(--card); color: var(--faint); display: none; place-items: center; cursor: pointer; }
+  .item.hist:hover .del { display: grid; }
+  .item .del:hover { color: var(--bad); }
+  .item .del svg { width: 13px; height: 13px; }
+  .item .s { font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .empty-note { color: var(--faint); font-size: 12.5px; padding: 6px 10px; }
+  .side-foot { border-top: 1px solid var(--line); padding: 8px 10px; display: flex; gap: 4px; align-items: center; }
+  .side-foot a { font-size: 12.5px; color: var(--muted); text-decoration: none; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; }
+  .side-foot a:hover { background: var(--hover); color: var(--text); }
+
+  .eng { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; flex: none; }
+  .eng svg { width: 12px; height: 12px; }
+  .eng.claude { background: var(--claude-soft); color: var(--claude); }
+  .eng.codex { background: var(--codex-soft); color: var(--codex); }
+
+  /* ---------- 顶栏 ---------- */
+  .top { height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 18px; border-bottom: 1px solid var(--line); flex: none; }
+  .top .title { font-weight: 650; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+  .tag { height: 24px; padding: 0 8px; border-radius: 7px; background: var(--sunken); border: 1px solid var(--line); color: var(--muted);
+         font-size: 12px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; max-width: 320px; overflow: hidden; }
+  .tag span { overflow: hidden; text-overflow: ellipsis; }
+  .top .grow { flex: 1; }
+  .status { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .meter { width: 64px; height: 5px; border-radius: 9px; background: var(--line); overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--accent); border-radius: 9px; }
+  .menu-btn { display: none; }
+
+  /* ---------- 对话 ---------- */
+  .scroll { flex: 1; overflow-y: auto; min-height: 0; scroll-behavior: auto; }
+  .conv { max-width: 860px; margin: 0 auto; padding: 28px 28px 24px; }
+  .blk { margin: 0 0 18px; }
+  .u { display: flex; justify-content: flex-end; margin: 26px 0 18px; }
+  .u .bubble { max-width: 78%; background: var(--card); border: 1px solid var(--line); border-radius: 16px 16px 4px 16px; padding: 10px 15px;
+               white-space: pre-wrap; word-wrap: break-word; font-size: 14.5px; line-height: 1.6; box-shadow: var(--shadow); }
+  .md { font-size: 15px; line-height: 1.7; word-wrap: break-word; }
+  .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+  .md p { margin: 0 0 12px; }
+  .md h1, .md h2, .md h3, .md h4 { margin: 22px 0 10px; line-height: 1.3; font-weight: 650; }
+  .md h1 { font-size: 21px; } .md h2 { font-size: 18px; } .md h3 { font-size: 16px; } .md h4 { font-size: 15px; }
+  .md ul, .md ol { margin: 0 0 12px; padding-left: 24px; } .md li { margin: 3px 0; }
+  .md li > p { margin: 0; }
+  .md code { font-size: .86em; background: var(--sunken); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+  .md blockquote { margin: 0 0 12px; padding: 2px 14px; border-left: 3px solid var(--line-strong); color: var(--muted); }
+  .md hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
+  .md table { border-collapse: collapse; margin: 0 0 14px; font-size: 13.5px; display: block; overflow-x: auto; }
+  .md th, .md td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; }
+  .md th { background: var(--sunken); font-weight: 600; }
+  .codeblk { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--code-bg); }
+  .codeblk .ch { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 12px; font-size: 11.5px; color: var(--faint);
+                 border-bottom: 1px solid var(--line); }
+  .codeblk pre { margin: 0; padding: 12px 14px; overflow-x: auto; font-size: 12.8px; line-height: 1.55; }
+  .codeblk pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+  .copy { border: 0; background: none; color: var(--faint); font-size: 11.5px; cursor: pointer; padding: 3px 7px; border-radius: 6px; display: flex; gap: 5px; align-items: center; }
+  .copy:hover { background: var(--hover); color: var(--text); }
+  .cursor::after { content: ""; display: inline-block; width: 7px; height: 15px; margin-left: 2px; vertical-align: -2px; background: var(--accent);
+                   border-radius: 1px; animation: pulse 1s steps(2) infinite; }
+
+  .think { color: var(--muted); }
+  .fold > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted);
+                    padding: 3px 8px 3px 4px; border-radius: 7px; user-select: none; }
+  .fold > summary::-webkit-details-marker { display: none; }
+  .fold > summary:hover { background: var(--hover); color: var(--text); }
+  .fold > summary .chev { transition: transform .15s; width: 13px; height: 13px; }
+  .fold[open] > summary .chev { transform: rotate(90deg); }
+  .think-body { margin: 6px 0 0 10px; padding: 2px 0 2px 14px; border-left: 2px solid var(--line); font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; }
+
+  .tools { margin: 0 0 16px; border-left: 2px solid var(--line); padding-left: 14px; margin-left: 7px; }
+  .tool { margin: 2px 0; }
+  .tool > summary { display: flex; width: 100%; gap: 8px; }
+  .tool .verb { font-weight: 600; color: var(--text); white-space: nowrap; }
+  .tool .arg { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 12.5px; }
+  .tool .st { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--faint); white-space: nowrap; padding-left: 8px; }
+  .bgtag { font-size: 10.5px; padding: 1px 6px; border-radius: 6px; background: var(--sunken); border: 1px solid var(--line); color: var(--muted); }
+  .ask-q { margin: 10px 0 4px; } .ask-q b { font-size: 13.5px; } .ask-q .hd { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); }
+  .ask-opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .ask-opts button { text-align: left; border: 1px solid var(--line-strong); background: var(--card); border-radius: 9px; padding: 6px 10px; cursor: pointer; font-size: 13px; max-width: 100%; }
+  .ask-opts button small { display: block; color: var(--muted); font-size: 11.5px; }
+  .ask-opts button.on { border-color: var(--accent); background: var(--accent-soft); }
+  .ask-other { width: 100%; margin-top: 6px; height: 32px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); padding: 0 10px; outline: none; }
+  .plan-md { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; max-height: 420px; overflow: auto; }
+  .ok-ic { color: var(--accent); } .bad-ic { color: var(--bad); }
+  .spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--accent); animation: rot .8s linear infinite; flex: none; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+  .tool-body { margin: 6px 0 10px; }
+  .out { margin: 0; max-height: 340px; overflow: auto; font-size: 12.3px; line-height: 1.5; padding: 10px 12px; border-radius: 9px;
+         background: var(--code-bg); border: 1px solid var(--line); white-space: pre-wrap; word-break: break-word; }
+  .out.err { color: var(--bad); }
+  .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 700; margin: 8px 0 4px; }
+
+  .diff { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; margin: 4px 0 8px; font-size: 12.3px; }
+  .diff .fh { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--sunken); border-bottom: 1px solid var(--line); font-size: 12px; }
+  .diff .fh .n { margin-left: auto; font-size: 11.5px; }
+  .diff .body { max-height: 420px; overflow: auto; background: var(--code-bg); }
+  .diff .ln { display: flex; white-space: pre; line-height: 1.55; }
+  .diff .ln b { width: 22px; flex: none; text-align: center; color: var(--faint); font-weight: 400; user-select: none; }
+  .diff .ln span { padding-right: 12px; }
+  .diff .add { background: var(--add-bg); } .diff .add b { color: var(--add); }
+  .diff .del { background: var(--del-bg); } .diff .del b { color: var(--del); }
+  .diff .hunk { color: var(--faint); background: var(--sunken); }
+  .plus { color: var(--add); } .minus { color: var(--del); }
+
+  .perm { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); background: var(--warn-soft); border-radius: 14px; padding: 14px 16px; margin: 4px 0 18px; }
+  .perm.done { background: none; border-color: var(--line); opacity: .75; padding: 8px 14px; }
+  .perm h5 { margin: 0 0 8px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .perm .why { color: var(--muted); font-size: 13px; margin: -2px 0 8px; }
+  .perm .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .b { height: 32px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--card); font-weight: 600; font-size: 13px;
+       cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .b:hover { border-color: var(--faint); }
+  .b.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .b.primary:hover { filter: brightness(1.06); }
+  .b.danger { color: var(--bad); }
+  .b kbd { font-size: 10.5px; opacity: .7; }
+
+  .turn-end { display: flex; gap: 14px; font-size: 11.5px; color: var(--faint); margin: -6px 0 20px; }
+  .err-blk { border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--line)); background: var(--bad-soft); color: var(--bad); border-radius: 10px;
+             padding: 10px 14px; margin: 0 0 16px; font-size: 13.5px; white-space: pre-wrap; }
+  .sys { text-align: center; color: var(--faint); font-size: 12px; margin: 0 0 18px; display: flex; align-items: center; gap: 12px; }
+  .sys::before, .sys::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+  .working { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13.5px; margin: 0 0 18px; }
+  .working .shimmer { background: linear-gradient(90deg, var(--muted) 30%, var(--text) 50%, var(--muted) 70%); background-size: 200% 100%;
+                      -webkit-background-clip: text; background-clip: text; color: transparent; animation: shim 1.6s linear infinite; }
+  @keyframes shim { to { background-position: -200% 0; } }
+
+  /* ---------- 输入框 ---------- */
+  .composer-wrap { padding: 0 28px 18px; flex: none; }
+  .composer { max-width: 804px; margin: 0 auto; background: var(--card); border: 1px solid var(--line-strong); border-radius: 18px; box-shadow: var(--shadow);
+              transition: border-color .15s; }
+  .composer:focus-within { border-color: var(--accent); }
+  .composer textarea { display: block; width: 100%; border: 0; outline: none; resize: none; background: none; padding: 15px 18px 6px; font-size: 15px;
+                       line-height: 1.55; max-height: 40vh; min-height: 54px; }
+  .composer textarea::placeholder { color: var(--faint); }
+  .cbar { display: flex; align-items: center; gap: 4px 2px; padding: 6px 8px 8px 10px; flex-wrap: wrap; min-width: 0; }
+  .cbar .grow { flex: 1 1 0; min-width: 0; }
+  .cbar .send { flex: none; margin-left: auto; }
+  .pill { height: 30px; padding: 0 10px; border-radius: 9px; border: 1px solid transparent; background: none; color: var(--muted); font-size: 12.5px;
+          font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; position: relative; white-space: nowrap; max-width: 320px; flex-shrink: 0; }
+  .pill span { overflow: hidden; text-overflow: ellipsis; }
+  .pill:hover { background: var(--hover); color: var(--text); }
+  .pill.warn { color: var(--warn); }
+  .pill input.folder { border: 0; background: none; outline: none; width: 150px; field-sizing: content; min-width: 40px; max-width: 260px; font-size: 12.5px; font-weight: 600; color: var(--text); padding: 0; }
+  .cbar .grow { flex: 1; }
+  .hint { font-size: 11.5px; color: var(--faint); margin-right: 6px; white-space: nowrap; }
+  .send { width: 36px; height: 36px; border-radius: 11px; border: 0; background: var(--accent); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
+  .send:disabled { background: var(--line-strong); cursor: default; }
+  .send.stop { background: var(--text); color: var(--bg); }
+  .send svg { width: 17px; height: 17px; }
+
+  .pop { position: absolute; z-index: 30; bottom: calc(100% + 6px); left: 0; min-width: 260px; max-width: 380px; max-height: 60vh; overflow-y: auto; background: var(--card); border: 1px solid var(--line-strong);
+         border-radius: 12px; box-shadow: var(--shadow); padding: 5px; display: none; }
+  .pop.down { bottom: auto; top: calc(100% + 6px); }
+  .pop.on { display: block; }
+  .opt { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+  .opt:hover { background: var(--hover); }
+  .opt .ck { width: 16px; color: var(--accent-ink); flex: none; margin-top: 1px; }
+  .opt b { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
+  .opt small { display: block; font-size: 11.8px; color: var(--muted); line-height: 1.4; margin-top: 1px; font-weight: 400; overflow-wrap: anywhere; }
+  .opt.danger b { color: var(--bad); }
+  .pop .sep { height: 1px; background: var(--line); margin: 4px 6px; }
+  .pop .ph { font-size: 11px; color: var(--faint); padding: 6px 10px 2px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+
+  /* ---------- 欢迎页 ---------- */
+  .welcome { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: stretch; padding: 0 28px 10vh; overflow-y: auto; }
+  .welcome h1 { text-align: center; font-size: 30px; font-weight: 650; letter-spacing: -.02em; margin: 0 0 6px; }
+  .welcome .sub { text-align: center; color: var(--muted); margin: 0 0 26px; font-size: 14.5px; }
+  .welcome .composer-wrap { padding: 0; }
+  .welcome .composer { max-width: 780px; }
+  .recent { max-width: 780px; margin: 18px auto 0; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .recent .chip { font-weight: 500; }
+
+  /* ---------- 右侧面板 ---------- */
+  .ptabs { display: flex; gap: 2px; padding: 12px 12px 8px; border-bottom: 1px solid var(--line); }
+  .ptabs button { border: 0; background: none; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.8px; font-weight: 600; color: var(--muted); cursor: pointer;
+                  display: flex; align-items: center; gap: 6px; }
+  .ptabs button.on { background: var(--card); color: var(--text); box-shadow: var(--shadow); }
+  .ptabs .cnt { font-size: 11px; background: var(--sunken); border-radius: 9px; padding: 0 6px; color: var(--muted); }
+  .pbody { flex: 1; overflow-y: auto; padding: 14px; min-height: 0; }
+  .todo { display: flex; gap: 10px; padding: 7px 4px; font-size: 13.3px; line-height: 1.45; align-items: flex-start; }
+  .todo .box { width: 17px; height: 17px; border-radius: 50%; border: 1.6px solid var(--line-strong); flex: none; margin-top: 1px; display: grid; place-items: center; }
+  .todo.done { color: var(--faint); } .todo.done span { text-decoration: line-through; }
+  .todo.done .box { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .todo.doing .box { border-color: var(--accent); border-top-color: transparent; animation: rot 1s linear infinite; }
+  .todo.doing { font-weight: 600; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 12.8px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; text-align: right; word-break: break-all; }
+  .psec { margin: 0 0 20px; }
+  .psec h6 { margin: 0 0 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); }
+  .bar2 { height: 6px; border-radius: 9px; background: var(--line); overflow: hidden; margin: 6px 0 2px; }
+  .bar2 i { display: block; height: 100%; background: var(--accent); }
+  .fileitem { display: flex; align-items: center; gap: 8px; padding: 6px 6px; border-radius: 7px; font-size: 12.5px; cursor: pointer; }
+  .fileitem:hover { background: var(--hover); }
+  .fileitem .p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; flex: 1; }
+
+  .modal-bg { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.45); display: grid; place-items: center; padding: 16px; }
+  .modal { width: min(560px, 100%); background: var(--card); border: 1px solid var(--line-strong); border-radius: 16px; box-shadow: var(--shadow); padding: 22px 22px 18px; }
+  .modal h3 { margin: 0 0 6px; font-size: 17px; display: flex; align-items: center; gap: 9px; }
+  .modal h3 svg { color: var(--warn); width: 19px; height: 19px; }
+  .modal p { margin: 0 0 14px; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
+  .holder { border: 1px solid var(--line); background: var(--sunken); border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; }
+  .holder b { font-size: 13.5px; } .holder .meta { font-size: 12px; color: var(--faint); margin-left: 6px; }
+  .holder code { display: block; margin-top: 5px; font-size: 11.5px; color: var(--muted); word-break: break-all; white-space: pre-wrap; }
+  .modal .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .b.warnb { background: var(--warn); border-color: var(--warn); color: #fff; }
+  .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 10px;
+           font-size: 13px; z-index: 100; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 80vw; }
+  .toast.on { opacity: 1; }
+
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; }
+    .side { position: fixed; z-index: 40; inset: 0 auto 0 0; width: 284px; transform: translateX(-100%); transition: transform .2s; box-shadow: var(--shadow); }
+    .app.side-on .side { transform: none; }
+    .menu-btn { display: grid; }
+    .panel { position: fixed; z-index: 40; right: 0; top: 0; bottom: 0; }
+    .conv { padding: 20px 16px; }
+    .composer-wrap { padding: 0 12px 12px; }
+    .hint { display: none; }
+
+    .top .tag { display: none; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12 17h7"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-2.5z"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 3"/></symbol>
+  <symbol id="g-claude" viewBox="0 0 24 24"><path d="M12 2.5l1.6 6.2 5.5-3.3-3.3 5.5 6.2 1.6-6.2 1.6 3.3 5.5-5.5-3.3-1.6 6.2-1.6-6.2-5.5 3.3 3.3-5.5-6.2-1.6 6.2-1.6-3.3-5.5 5.5 3.3z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="g-codex" viewBox="0 0 24 24"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="m8 10 3 2.2L8 14.4M13 15h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="app" id="app">
+  <aside class="side">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 32 32"><path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/></svg></span>Spark Agents<span class="grow"></span>
+      <button class="ibtn" id="lang-btn" title="Language"><svg class="i"><use href="#i-globe"/></svg></button>
+      <button class="ibtn" id="theme-btn" title="Theme"><svg class="i"><use id="theme-ic" href="#i-sun"/></svg></button></div>
+    <button class="new-btn" id="new-btn"><svg class="i"><use href="#i-plus"/></svg><span data-t="newChat"></span><kbd>Ctrl ⇧ O</kbd></button>
+    <div class="machines" id="machines"></div>
+    <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="q" data-tp="search" autocomplete="off"></div>
+    <div class="list" id="list"></div>
+    <div class="side-foot"><a href="/#agents"><svg class="i"><use href="#i-back"/></svg><span data-t="dashboard"></span></a></div>
+  </aside>
+
+  <section class="main">
+    <header class="top">
+      <button class="ibtn menu-btn" id="menu-btn"><svg class="i"><use href="#i-menu"/></svg></button>
+      <div id="top-info" style="display:flex;align-items:center;gap:10px;min-width:0"></div>
+      <span class="grow"></span>
+      <div class="status" id="top-status"></div>
+      <button class="ibtn" id="panel-btn" title="Panel"><svg class="i"><use href="#i-panel"/></svg></button>
+    </header>
+    <div id="view" style="display:flex;flex-direction:column;flex:1;min-height:0"></div>
+  </section>
+
+  <aside class="panel"><div class="panel-in">
+    <div class="ptabs" id="ptabs">
+      <button data-p="plan"><svg class="i"><use href="#i-list"/></svg><span data-t="plan"></span></button>
+      <button data-p="changes"><svg class="i"><use href="#i-edit"/></svg><span data-t="changes"></span></button>
+      <button data-p="info"><svg class="i"><use href="#i-cpu"/></svg><span data-t="info"></span></button>
+    </div>
+    <div class="pbody" id="pbody"></div>
+  </div></aside>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ======================================================================= 基础
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ic = (n, cls = "i") => `<svg class="${cls}"><use href="#${n}"/></svg>`;
+const engIc = e => `<span class="eng ${e}"><svg><use href="#g-${e}"/></svg></span>`;
+const ENG = { claude: "Claude Code", codex: "Codex" };
+let lang = "en";
+try { lang = localStorage.getItem("spark-lang") || "en"; } catch {}
+
+const I18N = {
+  en: {
+    newChat: "New chat", search: "Search conversations", dashboard: "Back to dashboard", active: "Active", history: "History",
+    today: "Today", yesterday: "Yesterday", week: "Previous 7 days", older: "Older", noHistory: "No conversations yet.", loading: "Loading…",
+    plan: "Plan", changes: "Changes", info: "Session", noPlan: "No plan yet. When the agent breaks work into steps, they show up here.",
+    noChanges: "No file changes in this session yet.", hello: "What should we work on?", helloSub: "Claude Code and Codex, on this Spark or your servers.",
+    placeholder: "Ask anything, or describe a task…", placeholderRun: "Send a follow-up — it's queued for the agent…",
+    enter: "Enter to send · Shift+Enter for a new line", local: "This Spark", machine: "Machine", agent: "Agent", folder: "Folder", mode: "Mode", model: "Model",
+    effort: "Reasoning", defaultModel: "Default model", working: "Working", thinking: "Thinking", thought: "Thought", running: "Running", waiting: "Needs approval",
+    idle: "Ready", ended: "Ended", error: "Error", starting: "Starting", allow: "Allow", allowSession: "Allow for this session", deny: "Deny", allowed: "Allowed",
+    allowedSession: "Allowed for this session", denied: "Denied", cancelled: "Cancelled", permTitle: "{0} wants to {1}",
+    run_cmd: "run a command", edit_file: "edit a file", write_file: "create a file", use_tool: "use {0}", apply_patch: "change files",
+    mClaudeDefault: "Ask before edits", mClaudeDefaultD: "Asks before changing files or running commands.",
+    mAccept: "Auto-accept edits", mAcceptD: "Edits files without asking; still asks before other commands.",
+    mPlan: "Plan mode", mPlanD: "Researches and proposes a plan. Doesn't change anything.",
+    mBypass: "Bypass permissions", mBypassD: "Runs everything without asking. Use only in a sandbox.",
+    mRead: "Chat (read-only)", mReadD: "Reads files and answers. Can't change anything.",
+    mAuto: "Agent", mAutoD: "Edits files in the folder; asks before commands that need more access.",
+    mFull: "Agent (full access)", mFullD: "Edits and runs anything without asking, with network access.",
+    confirmDanger: "This mode lets the agent run any command without asking. Continue?",
+    cost: "Cost", tokens: "Tokens", context: "Context", session: "Session ID", cwd: "Folder", usage: "Usage limit", resets: "resets {0}",
+    turnDone: "{0}", stopped: "Stopped", resumed: "Resumed earlier conversation", copy: "Copy", copied: "Copied",
+    notFound: "not installed", offline: "offline", ended_note: "This session has ended. Pick it from History to resume it.",
+    closeChat: "Close", resumeHint: "Continue this conversation", output: "Output", input: "Input", result: "Result", exit: "exit {0}",
+    newAt: "New chat on {0}", in: "in", sessions: "sessions", rate: "{0}% of {1} limit used",
+    tRead: "Read", tWrite: "Write", tEdit: "Edit", tBash: "Run", tGrep: "Search", tGlob: "Find files", tWebFetch: "Fetch", tWebSearch: "Web search",
+    tTask: "Agent", tTodo: "Update plan", tCmd: "Ran", tPatch: "Edited", tMcp: "Tool", tNotebook: "Edit notebook", tAsk: "Question",
+    cmdRunning: "Running", files: "files", more: "{0} more lines", interrupted: "Interrupted",
+    delete: "Delete", confirmDelete: "Delete this conversation permanently?\n\n{0}",
+    lockTitle: "Conversation is open somewhere else", lockText: "\u201c{0}\u201d is open in another Codex window, and Codex only lets one window write to a conversation.",
+    lockWarn: "Force take over ends that process (your own process only). Unsaved work in that window stops; the conversation history is kept.",
+    forceTake: "Force take over", cancel: "Cancel", takingOver: "Taking over…", runningFor: "running {0}",
+    hSpark: "Spark Agents (left open earlier)", hVscode: "VS Code Codex extension", hAppServer: "Codex app server", hExec: "codex exec (batch job)",
+    hTui: "Codex in a terminal", hUnknown: "Another Codex process (not visible)",
+    disconnected: "Disconnected", reconnecting: "Reconnecting", reconnect: "Reconnect", reconnectFailed: "Could not reconnect: ",
+    disconnectedNote: "Disconnected from the agent", compacting: "Compacting context", compacted: "Context compacted", background: "background",
+    planReady: "Plan ready for review", approvePlan: "Approve plan", keepPlanning: "Keep planning", askTitle: "{0} has a question",
+    yourAnswer: "Your answer…", submit: "Submit", skip: "Skip", answered: "Answered", grant_perm: "get extra permissions",
+    effDefault: "Default effort", effDefaultD: "Use the model's default reasoning effort.",
+    eff_minimal: "Minimal", eff_none: "None", eff_low: "Low", eff_medium: "Medium", eff_high: "High", eff_xhigh: "Extra high", eff_max: "Max",
+    eff_minimalD: "Fastest, almost no reasoning.", eff_noneD: "No reasoning.", eff_lowD: "Quick answers, light reasoning.", eff_mediumD: "Balanced speed and depth.",
+    eff_highD: "Thinks longer on hard problems.", eff_xhighD: "Even deeper reasoning; slower and uses more quota.", eff_maxD: "Maximum reasoning; slowest, uses the most quota.",
+  },
+  zh: {
+    newChat: "新对话", search: "搜索对话", dashboard: "返回面板", active: "进行中", history: "历史",
+    today: "今天", yesterday: "昨天", week: "最近 7 天", older: "更早", noHistory: "还没有对话。", loading: "加载中…",
+    plan: "计划", changes: "改动", info: "会话", noPlan: "还没有计划。助手把任务拆成步骤后会显示在这里。",
+    noChanges: "本次对话还没有改动文件。", hello: "今天想做点什么？", helloSub: "在这台 Spark 或你的服务器上使用 Claude Code 与 Codex。",
+    placeholder: "问任何问题，或描述一个任务…", placeholderRun: "继续补充——会排队发给助手…",
+    enter: "Enter 发送 · Shift+Enter 换行", local: "本机 Spark", machine: "机器", agent: "助手", folder: "目录", mode: "模式", model: "模型",
+    effort: "推理强度", defaultModel: "默认模型", working: "处理中", thinking: "思考中", thought: "思考过程", running: "运行中", waiting: "等待确认",
+    idle: "就绪", ended: "已结束", error: "出错", starting: "启动中", allow: "允许", allowSession: "本次会话都允许", deny: "拒绝", allowed: "已允许",
+    allowedSession: "已允许（本次会话）", denied: "已拒绝", cancelled: "已取消", permTitle: "{0} 想要{1}",
+    run_cmd: "运行命令", edit_file: "修改文件", write_file: "创建文件", use_tool: "使用 {0}", apply_patch: "修改文件",
+    mClaudeDefault: "修改前询问", mClaudeDefaultD: "修改文件或运行命令前先征求同意。",
+    mAccept: "自动接受修改", mAcceptD: "直接修改文件；运行其他命令前仍会询问。",
+    mPlan: "规划模式", mPlanD: "只调研并给出方案，不做任何修改。",
+    mBypass: "跳过所有确认", mBypassD: "不询问直接执行任何操作，仅在沙盒环境使用。",
+    mRead: "聊天（只读）", mReadD: "只读取文件并回答，不做修改。",
+    mAuto: "代理", mAutoD: "可修改目录内的文件；需要更多权限的命令会先询问。",
+    mFull: "代理（完全访问）", mFullD: "不询问直接修改和运行任何命令，可访问网络。",
+    confirmDanger: "这个模式下助手会不经询问执行任何命令，确定吗？",
+    cost: "费用", tokens: "Token", context: "上下文", session: "会话 ID", cwd: "目录", usage: "用量额度", resets: "{0} 重置",
+    turnDone: "{0}", stopped: "已停止", resumed: "已恢复之前的对话", copy: "复制", copied: "已复制",
+    notFound: "未安装", offline: "离线", ended_note: "这个会话已结束。可以从「历史」中选中它继续。",
+    closeChat: "关闭", resumeHint: "继续这个对话", output: "输出", input: "输入", result: "结果", exit: "退出码 {0}",
+    newAt: "在 {0} 上新建对话", in: "位于", sessions: "个会话", rate: "{1} 额度已用 {0}%",
+    tRead: "读取", tWrite: "写入", tEdit: "编辑", tBash: "运行", tGrep: "搜索", tGlob: "查找文件", tWebFetch: "抓取", tWebSearch: "联网搜索",
+    tTask: "子代理", tTodo: "更新计划", tCmd: "运行", tPatch: "修改", tMcp: "工具", tNotebook: "编辑 Notebook", tAsk: "提问",
+    cmdRunning: "运行中", files: "个文件", more: "还有 {0} 行", interrupted: "已中断",
+    delete: "删除", confirmDelete: "永久删除这个对话？\n\n{0}",
+    lockTitle: "这个对话在别处打开着", lockText: "「{0}」正在另一个 Codex 窗口中打开，Codex 只允许一个窗口写入同一个对话。",
+    lockWarn: "强制接管会结束那个进程（只限你自己的进程）。那个窗口里正在进行的任务会停止，对话记录会保留。",
+    forceTake: "强制接管", cancel: "取消", takingOver: "正在接管…", runningFor: "已运行 {0}",
+    hSpark: "Spark Agents（之前打开后未释放）", hVscode: "VS Code 的 Codex 插件", hAppServer: "Codex app server", hExec: "codex exec（批处理任务）",
+    hTui: "终端里的 Codex", hUnknown: "其他 Codex 进程（看不到详情）",
+    disconnected: "已断开", reconnecting: "正在重连", reconnect: "重新连接", reconnectFailed: "重连失败：",
+    disconnectedNote: "与助手的连接已断开", compacting: "正在压缩上下文", compacted: "上下文已压缩", background: "后台运行",
+    planReady: "计划已就绪，请审阅", approvePlan: "批准计划", keepPlanning: "继续规划", askTitle: "{0} 有问题想问你",
+    yourAnswer: "你的回答…", submit: "提交", skip: "跳过", answered: "已回答", grant_perm: "申请额外权限",
+    effDefault: "默认强度", effDefaultD: "使用模型默认的推理强度。",
+    eff_minimal: "极低", eff_none: "不推理", eff_low: "低", eff_medium: "中", eff_high: "高", eff_xhigh: "很高", eff_max: "最高",
+    eff_minimalD: "最快，几乎不推理。", eff_noneD: "不进行推理。", eff_lowD: "快速回答，少量推理。", eff_mediumD: "速度与深度平衡。",
+    eff_highD: "遇到难题会想得更久。", eff_xhighD: "更深入的推理，更慢，更耗额度。", eff_maxD: "最强推理，最慢，最耗额度。",
+  },
+};
+const t = (k, ...a) => (I18N[lang][k] ?? I18N.en[k] ?? k).replace(/\{(\d)\}/g, (_, i) => a[i] ?? "");
+function applyI18n() {
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.querySelectorAll("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
+  document.querySelectorAll("[data-tp]").forEach(el => el.placeholder = t(el.dataset.tp));
+}
+function toast(msg, ms = 2600) {
+  const el = $("toast"); el.textContent = msg; el.classList.add("on");
+  clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove("on"), ms);
+}
+async function api(path, body) {
+  const r = await fetch("/agents/api" + path, body ? { method: "POST", headers: { "Content-Type": "application/json", "X-Spark": "1" }, body: JSON.stringify(body) } : {});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || d.error) throw new Error(d.error || r.statusText);
+  return d;
+}
+const ago = s => {
+  if (!s) return "";
+  const d = (Date.now() / 1000 - s);
+  if (d < 60) return lang === "zh" ? "刚刚" : "just now";
+  if (d < 3600) return Math.floor(d / 60) + (lang === "zh" ? " 分钟前" : "m ago");
+  if (d < 86400) return Math.floor(d / 3600) + (lang === "zh" ? " 小时前" : "h ago");
+  return new Date(s * 1000).toLocaleDateString(lang === "zh" ? "zh-CN" : undefined, { month: "short", day: "numeric" });
+};
+const base = p => (p || "").replace(/\/+$/, "").split("/").pop() || p || "~";
+const fmtN = n => n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
+const fmtDur = ms => ms == null ? "" : ms < 1000 ? ms + "ms" : ms < 60000 ? (ms / 1000).toFixed(1) + "s" : Math.floor(ms / 60000) + "m " + Math.round(ms % 60000 / 1000) + "s";
+
+// ======================================================================= Markdown（够用的小实现）
+function inlineMd(s) {
+  const codes = [];
+  s = s.replace(/`([^`\n]+)`/g, (_, c) => (codes.push(c), `\u0000${codes.length - 1}\u0000`));
+  s = esc(s)
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
+    .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>").replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[i])}</code>`);
+}
+function codeBlock(code, langName) {
+  return `<div class="codeblk"><div class="ch"><span>${esc(langName || "")}</span><button class="copy" data-copy>${ic("i-copy")}${t("copy")}</button></div>` +
+    `<pre><code>${esc(code)}</code></pre></div>`;
+}
+function md(src) {
+  const lines = String(src || "").replace(/\r/g, "").split("\n");
+  let out = "", i = 0;
+  const para = [];
+  const flush = () => { if (para.length) { out += `<p>${inlineMd(para.join("\n")).replace(/\n/g, "<br>")}</p>`; para.length = 0; } };
+  while (i < lines.length) {
+    const l = lines[i];
+    let m;
+    if ((m = l.match(/^\s*(```+|~~~+)\s*([\w+#.-]*)/))) {
+      flush();
+      const fence = m[1], buf = []; i++;
+      while (i < lines.length && !lines[i].trim().startsWith(fence)) buf.push(lines[i++]);
+      i++; out += codeBlock(buf.join("\n"), m[2]); continue;
+    }
+    if (!l.trim()) { flush(); i++; continue; }
+    if ((m = l.match(/^(#{1,6})\s+(.*)/))) { flush(); const n = Math.min(m[1].length + 1, 4); out += `<h${n}>${inlineMd(m[2])}</h${n}>`; i++; continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { flush(); out += "<hr>"; i++; continue; }
+    if (/^\s*>/.test(l)) {
+      flush(); const buf = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ""));
+      out += `<blockquote>${md(buf.join("\n"))}</blockquote>`; continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      flush();
+      const row = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+      const head = row(l); i += 2; let body = "";
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) body += "<tr>" + row(lines[i++]).map(c => `<td>${inlineMd(c)}</td>`).join("") + "</tr>";
+      out += `<table><thead><tr>${head.map(c => `<th>${inlineMd(c)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>`; continue;
+    }
+    if ((m = l.match(/^(\s*)([-*+]|\d+[.)])\s+/))) {
+      flush();
+      const ordered = /\d/.test(m[2]), ind = m[1].length, items = [];
+      while (i < lines.length) {
+        const mm = lines[i].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)/);
+        if (mm && mm[1].length <= ind + 1) { items.push([mm[3]]); i++; continue; }
+        if (items.length && lines[i].trim() && /^\s{2,}/.test(lines[i])) { items[items.length - 1].push(lines[i].replace(/^\s{2,4}/, "")); i++; continue; }
+        break;
+      }
+      const tag = ordered ? "ol" : "ul";
+      out += `<${tag}>` + items.map(it => {
+        const first = it[0].replace(/^\[( |x)\]\s+/i, (_, x) => x.trim() ? "☑ " : "☐ ");
+        return `<li>${inlineMd(first)}${it.length > 1 ? md(it.slice(1).join("\n")) : ""}</li>`;
+      }).join("") + `</${tag}>`; continue;
+    }
+    para.push(l); i++;
+  }
+  flush();
+  return out;
+}
+
+// ======================================================================= Diff
+function lineDiff(a, b) {
+  const A = a.split("\n"), B = b.split("\n");
+  if (A.length * B.length > 250000) return [...A.map(x => ["-", x]), ...B.map(x => ["+", x])];
+  const n = A.length, m = B.length, dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (A[i] === B[j]) { out.push([" ", A[i]]); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) out.push(["-", A[i++]]);
+    else out.push(["+", B[j++]]);
+  }
+  while (i < n) out.push(["-", A[i++]]);
+  while (j < m) out.push(["+", B[j++]]);
+  // 只保留改动附近 3 行上下文
+  const keep = out.map(() => false);
+  out.forEach(([k], idx) => { if (k !== " ") for (let d = -3; d <= 3; d++) if (out[idx + d]) keep[idx + d] = true; });
+  const res = []; let gap = false;
+  out.forEach((x, idx) => { if (keep[idx]) { res.push(x); gap = false; } else if (!gap) { res.push(["@", "…"]); gap = true; } });
+  return res;
+}
+function diffHtml(path, rows, collapsedNote) {
+  const add = rows.filter(r => r[0] === "+").length, del = rows.filter(r => r[0] === "-").length;
+  const body = rows.slice(0, 1500).map(([k, s]) => {
+    const cls = k === "+" ? "add" : k === "-" ? "del" : k === "@" ? "hunk" : "";
+    return `<div class="ln ${cls}"><b>${k === "@" ? "" : k === " " ? "" : k}</b><span>${esc(s)}</span></div>`;
+  }).join("");
+  return `<div class="diff"><div class="fh">${ic("i-file")}<span class="mono">${esc(path)}</span><span class="n"><span class="plus">+${add}</span> <span class="minus">−${del}</span></span></div>` +
+    `<div class="body mono">${body}</div></div>`;
+}
+function unifiedRows(diff) {
+  return String(diff || "").split("\n").filter(l => !/^(diff --git|index |--- |\+\+\+ )/.test(l)).map(l =>
+    l.startsWith("@@") ? ["@", l] : l.startsWith("+") ? ["+", l.slice(1)] : l.startsWith("-") ? ["-", l.slice(1)] : [" ", l.slice(1)]);
+}
+
+// ======================================================================= 状态
+const S = {
+  targets: [],          // [{target, online, claude:{...}, codex:{...}, home}]
+  target: "local",      // 欢迎页 / 历史列表当前机器
+  engine: "claude",     // 历史列表 / 新对话的助手
+  sessions: [],         // 进行中会话摘要
+  history: {},          // `${target}|${engine}` -> list
+  cur: null,            // 当前打开的会话 id
+  conv: {},             // id -> 对话状态（由事件构建）
+  draft: { cwd: "~", mode: { claude: "default", codex: "auto" }, model: { claude: "", codex: "" }, effort: { claude: "", codex: "" } },
+  models: {},           // `${target}|${engine}` -> list
+  panel: "plan",
+};
+try { Object.assign(S.draft, JSON.parse(localStorage.getItem("spark-agents-draft") || "{}")); } catch {}
+if (typeof S.draft.effort !== "object" || !S.draft.effort) S.draft.effort = { claude: "", codex: "" };
+try { S.engine = localStorage.getItem("spark-agents-engine") || "claude"; S.target = localStorage.getItem("spark-agents-target") || "local"; } catch {}
+const saveDraft = () => { try { localStorage.setItem("spark-agents-draft", JSON.stringify(S.draft)); localStorage.setItem("spark-agents-engine", S.engine); localStorage.setItem("spark-agents-target", S.target); } catch {} };
+const tname = tg => tg === "local" ? t("local") : tg;
+
+const MODES = {
+  claude: [["default", "mClaudeDefault", "i-shield"], ["acceptEdits", "mAccept", "i-edit"], ["plan", "mPlan", "i-list"], ["bypassPermissions", "mBypass", "i-x", true]],
+  codex: [["read-only", "mRead", "i-eye"], ["auto", "mAuto", "i-edit"], ["full-access", "mFull", "i-x", true]],
+};
+
+// ======================================================================= 会话事件 -> 视图模型
+function newConv(summary) {
+  return { s: summary, events: 0, blocks: [], byKey: {}, tools: {}, todos: null, codexPlan: null, files: {}, turnDiff: null,
+           usage: {}, rate: null, streamed: new Set(), pending: {}, ver: 0, cmds: [], model: summary.model };
+}
+function addBlock(c, b) { b.v = 1; c.blocks.push(b); if (b.key) c.byKey[b.key] = b; return b; }
+function touch(b) { if (b) b.v = (b.v || 0) + 1; }
+function toolGroup(c) {  // 连续的工具调用放进同一个时间线
+  const last = c.blocks[c.blocks.length - 1];
+  if (last && last.kind === "tools") return last;
+  return addBlock(c, { kind: "tools", key: "tg" + c.blocks.length, items: [] });
+}
+function addTool(c, tool) {
+  const g = toolGroup(c); tool.group = g; if (tool.status === "run") tool.t0 = Date.now(); g.items.push(tool); c.tools[tool.id] = tool; touch(g); return tool;
+}
+function updTool(c, tool) { touch(tool.group); }
+
+function textOf(content) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map(x => typeof x === "string" ? x : x.type === "text" ? x.text : x.type === "image" ? "[image]" : "").join("\n");
+  return "";
+}
+
+function claudeEvent(c, e) {
+  const ty = e.type;
+  if (ty === "spark_user") { addBlock(c, { kind: "user", text: e.text }); return; }
+  if (ty === "system" && e.subtype === "init") { c.model = e.model; c.info = { ...c.info, session: e.session_id, cwd: e.cwd, mode: e.permissionMode, version: e.claude_code_version }; return; }
+  if (ty === "control_response" && e.response?.response?.commands) { c.cmds = e.response.response.commands; return; }
+  if (ty === "rate_limit_event") { c.rate = e.rate_limit_info; return; }
+  if (ty === "tool_progress") {
+    const tl = c.tools[e.parent_tool_use_id] || c.tools[String(e.tool_use_id || "").replace(/-heartbeat-\d+$/, "")];
+    if (tl && tl.status === "run") { tl.elapsed = e.elapsed_time_seconds; tl.t0 = Date.now() - (e.elapsed_time_seconds || 0) * 1000; updTool(c, tl); }
+    return;
+  }
+  if (ty === "system" && e.subtype === "task_started") { const tl = c.tools[e.tool_use_id]; if (tl) { tl.bg = e.is_backgrounded !== false; updTool(c, tl); } return; }
+  if (ty === "system" && e.subtype === "status") { c.sysStatus = e.status; return; }
+  if (ty === "system" && e.subtype === "compact_boundary") { addBlock(c, { kind: "sys", text: t("compacted") }); return; }
+  if (ty === "stream_event") {
+    const ev = e.event || {};
+    if (ev.type === "message_start") { c.curMsg = ev.message?.id; c.streamed.add(c.curMsg); return; }
+    const key = `${c.curMsg}:${ev.index}`;
+    if (ev.type === "content_block_start") {
+      const cb = ev.content_block || {};
+      if (cb.type === "text") addBlock(c, { kind: "text", key, text: "", live: true });
+      else if (cb.type === "thinking") addBlock(c, { kind: "think", key, text: "", live: true, t0: Date.now() });
+      else if (cb.type === "tool_use" || cb.type === "server_tool_use") { const tl = addTool(c, { id: cb.id, name: cb.name, input: {}, raw: "", status: "run" }); c.byKey[key] = tl; }
+      return;
+    }
+    const b = c.byKey[key];
+    if (!b) return;
+    if (ev.type === "content_block_delta") {
+      const d = ev.delta || {};
+      if (d.type === "text_delta") { b.text += d.text; touch(b); }
+      else if (d.type === "thinking_delta") { b.text += d.thinking; touch(b); }
+      else if (d.type === "input_json_delta") { b.raw += d.partial_json; try { b.input = JSON.parse(b.raw); } catch {} updTool(c, b); }
+    } else if (ev.type === "content_block_stop") {
+      if (b.kind === "text" || b.kind === "think") { b.live = false; if (b.t0) b.secs = (Date.now() - b.t0) / 1000; touch(b); }
+    }
+    return;
+  }
+  if (ty === "assistant") {
+    const msg = e.message || {}, streamed = c.streamed.has(msg.id) && !e.spark_history;
+    (msg.content || []).forEach((cb, idx) => {
+      if (cb.type === "text" && !streamed) addBlock(c, { kind: "text", text: cb.text });
+      else if (cb.type === "thinking" && !streamed && cb.thinking) addBlock(c, { kind: "think", text: cb.thinking });
+      else if (cb.type === "tool_use" || cb.type === "server_tool_use") {
+        let tl = c.tools[cb.id];
+        if (!tl) tl = addTool(c, { id: cb.id, name: cb.name, status: e.spark_history ? "done" : "run" });
+        tl.input = cb.input || {}; updTool(c, tl);
+        if (cb.name === "TodoWrite" && cb.input?.todos) c.todos = cb.input.todos;
+      }
+    });
+    if (msg.usage) c.lastUsage = msg.usage;
+    return;
+  }
+  if (ty === "user") {
+    const content = e.message?.content;
+    if (typeof content === "string") { addBlock(c, { kind: "user", text: content }); return; }
+    (content || []).forEach(x => {
+      if (x.type === "tool_result") {
+        const tl = c.tools[x.tool_use_id];
+        if (tl) {
+          tl.status = x.is_error ? "err" : "done"; tl.output = textOf(x.content);
+          if (e.tool_use_result && typeof e.tool_use_result === "object") tl.result = e.tool_use_result;
+          if (e.toolUseResult && typeof e.toolUseResult === "object") tl.result = e.toolUseResult;
+          updTool(c, tl);
+          if (!x.is_error && /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tl.name)) trackClaudeFile(c, tl);
+        }
+      } else if (x.type === "text" && e.spark_history && x.text?.trim()) addBlock(c, { kind: "user", text: x.text });
+    });
+    return;
+  }
+  if (ty === "control_request" && e.request?.subtype === "can_use_tool") {
+    const r = e.request;
+    c.pending[e.request_id] = addBlock(c, { kind: "perm", key: "p" + e.request_id, rid: e.request_id, engine: "claude", tool: r.tool_name,
+      input: r.input, desc: r.description || r.decision_reason, suggestions: r.permission_suggestions, toolId: r.tool_use_id });
+    return;
+  }
+  if (ty === "spark_permission_resolved") { const b = c.byKey["p" + e.request_id]; if (b) { b.resolved = e.decision; touch(b); } delete c.pending[e.request_id]; return; }
+  if (ty === "result") {
+    Object.values(c.tools).forEach(tl => { if (tl.status === "run") { tl.status = "done"; updTool(c, tl); } });
+    c.usage = { cost: (c.usage.cost || 0) + (e.total_cost_usd || 0), in: e.usage?.input_tokens, out: e.usage?.output_tokens,
+                cacheR: e.usage?.cache_read_input_tokens, cacheW: e.usage?.cache_creation_input_tokens, ctx: c.lastUsage };
+    if (e.subtype && e.subtype !== "success") addBlock(c, { kind: "err", text: e.result || e.subtype });
+    else if (e.is_error && e.result) addBlock(c, { kind: "err", text: e.result });
+    addBlock(c, { kind: "end", dur: e.duration_ms, cost: e.total_cost_usd, turns: e.num_turns });
+    return;
+  }
+}
+function trackClaudeFile(c, tl) {
+  const p = tl.input?.file_path || tl.input?.notebook_path; if (!p) return;
+  const f = c.files[p] || (c.files[p] = { path: p, add: 0, del: 0, rows: [] });
+  let rows = [];
+  if (tl.name === "Write") rows = (tl.input.content || "").split("\n").map(x => ["+", x]);
+  else if (tl.name === "Edit") rows = lineDiff(tl.input.old_string || "", tl.input.new_string || "");
+  else if (tl.name === "MultiEdit") (tl.input.edits || []).forEach(ed => rows.push(...lineDiff(ed.old_string || "", ed.new_string || ""), ["@", "…"]));
+  f.add += rows.filter(r => r[0] === "+").length; f.del += rows.filter(r => r[0] === "-").length; f.rows.push(...rows, ["@", "…"]);
+}
+
+function codexItem(c, it, done) {
+  const id = it.id;
+  if (it.type === "userMessage") {
+    if (!c.byKey["u" + id]) addBlock(c, { kind: "user", key: "u" + id, text: (it.content || []).map(x => x.text || (x.path ? "[" + base(x.path) + "]" : "")).join("\n") });
+    return;
+  }
+  if (it.type === "agentMessage") {
+    let b = c.byKey["m" + id];
+    if (!b) b = addBlock(c, { kind: "text", key: "m" + id, text: "" });
+    if (done || it.text) b.text = it.text ?? b.text;
+    b.live = !done; touch(b); return;
+  }
+  if (it.type === "reasoning") {
+    let b = c.byKey["r" + id];
+    const txt = [...(it.summary || []), ...(it.content || [])].join("\n\n");
+    if (!b) { if (!txt && done) return; b = addBlock(c, { kind: "think", key: "r" + id, text: "", t0: Date.now() }); }
+    if (txt) b.text = txt;
+    b.live = !done; if (done && b.t0) b.secs = (Date.now() - b.t0) / 1000; touch(b); return;
+  }
+  if (it.type === "plan") { addBlock(c, { kind: "text", text: it.text }); return; }
+  // 工具类
+  let tl = c.tools[id];
+  if (!tl) tl = addTool(c, { id, codex: it.type, status: "run", output: "" });
+  tl.item = it;
+  if (it.type === "commandExecution") {
+    tl.name = "cmd"; tl.input = { command: it.command, cwd: it.cwd };
+    if (it.aggregatedOutput != null) tl.output = it.aggregatedOutput;
+    tl.exit = it.exitCode; tl.ms = it.durationMs;
+    tl.status = it.status === "inProgress" ? "run" : it.status === "completed" && (it.exitCode ?? 0) === 0 ? "done" : it.status === "declined" ? "err" : it.status === "completed" ? "err" : done ? "done" : "run";
+  } else if (it.type === "fileChange") {
+    tl.name = "patch"; tl.input = { changes: it.changes };
+    tl.status = it.status === "completed" ? "done" : it.status === "failed" || it.status === "declined" ? "err" : done ? "done" : "run";
+    if (it.status === "completed") (it.changes || []).forEach(ch => {
+      const rows = unifiedRows(ch.diff), f = c.files[ch.path] || (c.files[ch.path] = { path: ch.path, add: 0, del: 0, rows: [] });
+      f.add += rows.filter(r => r[0] === "+").length; f.del += rows.filter(r => r[0] === "-").length; f.rows.push(...rows);
+    });
+  } else if (it.type === "mcpToolCall") {
+    tl.name = "mcp"; tl.input = { server: it.server, tool: it.tool, arguments: it.arguments };
+    tl.output = it.error ? (it.error.message || JSON.stringify(it.error)) : it.result ? textOf(it.result.content) || JSON.stringify(it.result) : "";
+    tl.status = it.status === "inProgress" ? "run" : it.error ? "err" : "done";
+  } else if (it.type === "webSearch") {
+    tl.name = "web"; tl.input = { query: it.query || it.action?.query }; tl.status = done ? "done" : "run";
+  } else {
+    tl.name = it.type; tl.input = it; tl.status = done ? "done" : "run";
+  }
+  updTool(c, tl);
+}
+function codexEvent(c, e) {
+  if (e.type === "spark_codex_thread") { c.model = e.model || c.model; c.info = { ...c.info, session: e.thread?.id }; c.effort = e.reasoningEffort; return; }
+  if (e.type === "spark_codex_request") {
+    const p = e.params || {}, item = c.tools[p.itemId]?.item;
+    c.pending[e.id] = addBlock(c, { kind: "perm", key: "p" + e.id, rid: e.id, engine: "codex", method: e.method, params: p, item });
+    return;
+  }
+  if (e.type === "spark_permission_resolved") { const b = c.byKey["p" + e.request_id]; if (b) { b.resolved = e.decision; touch(b); } delete c.pending[e.request_id]; return; }
+  if (e.type === "spark_error") { addBlock(c, { kind: "err", text: e.message }); return; }
+  const m = e.method, p = e.params || {};
+  if (!m) return;
+  if (m === "item/started") codexItem(c, p.item, false);
+  else if (m === "item/completed") codexItem(c, p.item, true);
+  else if (m === "item/agentMessage/delta") { const b = c.byKey["m" + p.itemId]; if (b) { b.text += p.delta; touch(b); } }
+  else if (m === "item/reasoning/summaryTextDelta" || m === "item/reasoning/textDelta") {
+    let b = c.byKey["r" + p.itemId]; if (!b) b = addBlock(c, { kind: "think", key: "r" + p.itemId, text: "", live: true, t0: Date.now() });
+    b.text += p.delta; touch(b);
+  } else if (m === "item/reasoning/summaryPartAdded") { const b = c.byKey["r" + p.itemId]; if (b && b.text) { b.text += "\n\n"; touch(b); } }
+  else if (m === "item/commandExecution/outputDelta") { const tl = c.tools[p.itemId]; if (tl) { tl.output = (tl.output || "") + (p.delta || ""); updTool(c, tl); } }
+  else if (m === "turn/plan/updated") c.codexPlan = { steps: p.plan || [], note: p.explanation };
+  else if (m === "turn/diff/updated") c.turnDiff = p.diff;
+  else if (m === "thread/tokenUsage/updated") c.tokenUsage = p.tokenUsage;
+  else if (m === "account/rateLimits/updated") c.rate = p.rateLimits;
+  else if (m === "turn/completed") {
+    const turn = p.turn || {};
+    Object.values(c.tools).forEach(tl => { if (tl.status === "run") { tl.status = "done"; updTool(c, tl); } });
+    c.blocks.forEach(b => { if (b.live) { b.live = false; touch(b); } });
+    if (turn.status === "failed" && turn.error) addBlock(c, { kind: "err", text: turn.error.message || JSON.stringify(turn.error) });
+    if (turn.status === "interrupted") addBlock(c, { kind: "sys", text: t("interrupted") });
+    addBlock(c, { kind: "end", dur: turn.durationMs });
+  } else if (m === "error") addBlock(c, { kind: "err", text: p.error?.message || p.message || JSON.stringify(p) });
+}
+function onEvent(c, e) {
+  if (e.type === "spark_reset") {  // 服务端重连后会按完整对话记录重新发一遍
+    const n = c.events, s = c.s, rv = c.reviving;
+    Object.assign(c, newConv(s), { events: n, reviving: rv });
+    if (S.cur === s.id) rendered.id = null;
+    return;
+  }
+  if (e.type === "spark_status") { c.s.status = e.status; if (e.error) c.s.error = e.error; if (e.status === "error" && e.error) addBlock(c, { kind: "err", text: e.error }); return; }
+  if (e.type === "spark_mode") { c.s.mode = e.mode; return; }
+  if (e.type === "spark_model") { c.s.model = e.model; c.model = e.model || c.model; return; }
+  if (e.type === "spark_effort") { c.s.effort = e.effort; return; }
+  if (e.spark_history && !c.histMark) { c.histMark = true; }
+  if (c.s.engine === "claude") claudeEvent(c, e); else codexEvent(c, e);
+  if (!e.spark_history && c.histMark && !c.histDone) { c.histDone = true; }
+}
+
+// ======================================================================= 渲染：对话
+const TOOLMETA = {
+  Read: ["i-eye", "tRead", i => i.file_path], Write: ["i-file", "tWrite", i => i.file_path], Edit: ["i-edit", "tEdit", i => i.file_path],
+  MultiEdit: ["i-edit", "tEdit", i => i.file_path], NotebookEdit: ["i-edit", "tNotebook", i => i.notebook_path],
+  Bash: ["i-term", "tBash", i => i.command], Grep: ["i-search", "tGrep", i => i.pattern + (i.path ? "  in " + i.path : "")],
+  Glob: ["i-search", "tGlob", i => i.pattern], WebFetch: ["i-web", "tWebFetch", i => i.url], WebSearch: ["i-web", "tWebSearch", i => i.query],
+  Task: ["i-bot", "tTask", i => i.description], Agent: ["i-bot", "tTask", i => i.description], TodoWrite: ["i-list", "tTodo", i => (i.todos || []).length + " items"],
+  AskUserQuestion: ["i-bot", "tAsk", i => i.questions?.[0]?.question],
+  cmd: ["i-term", "tCmd", i => i.command], patch: ["i-edit", "tPatch", i => (i.changes || []).map(x => base(x.path)).join(", ")],
+  mcp: ["i-tool", "tMcp", i => `${i.server}.${i.tool}`], web: ["i-web", "tWebSearch", i => i.query],
+};
+function toolSummary(tl) {
+  const m = TOOLMETA[tl.name];
+  const inp = tl.input || {};
+  if (m) return [m[0], t(m[1]), (() => { try { return m[2](inp) || ""; } catch { return ""; } })()];
+  const nm = (tl.name || "tool").replace(/^mcp__/, "").replace(/__/g, ".");
+  return ["i-tool", nm, Object.values(inp).find(v => typeof v === "string") || ""];
+}
+function trimOut(s, max = 4000) {
+  s = String(s ?? "");
+  if (s.length <= max) return esc(s);
+  return esc(s.slice(0, max)) + `\n<span style="color:var(--faint)">… ${t("more", s.slice(max).split("\n").length)}</span>`;
+}
+function toolBody(tl) {
+  const i = tl.input || {};
+  let h = "";
+  if (tl.name === "Edit") h += diffHtml(i.file_path, lineDiff(i.old_string || "", i.new_string || ""));
+  else if (tl.name === "MultiEdit") (i.edits || []).forEach(ed => h += diffHtml(i.file_path, lineDiff(ed.old_string || "", ed.new_string || "")));
+  else if (tl.name === "Write") h += diffHtml(i.file_path, (i.content || "").split("\n").slice(0, 400).map(x => ["+", x]));
+  else if (tl.name === "patch") (i.changes || []).forEach(ch => h += diffHtml(ch.path, unifiedRows(ch.diff)));
+  else if (tl.name === "Bash" || tl.name === "cmd") h += `<pre class="out mono" style="margin-bottom:6px">$ ${esc(i.command)}</pre>`;
+  else if (tl.name === "TodoWrite") h += (i.todos || []).map(x => `<div class="todo ${x.status === "completed" ? "done" : x.status === "in_progress" ? "doing" : ""}"><span class="box">${x.status === "completed" ? ic("i-check") : ""}</span><span>${esc(x.content)}</span></div>`).join("");
+  else if (tl.name !== "Read") h += `<div class="lbl">${t("input")}</div><pre class="out mono">${trimOut(JSON.stringify(i, null, 2), 3000)}</pre>`;
+  if (tl.output && tl.name !== "TodoWrite" && !(tl.status === "done" && /^(Edit|Write|MultiEdit)$/.test(tl.name)))
+    h += `<pre class="out mono ${tl.status === "err" ? "err" : ""}">${trimOut(tl.output)}</pre>`;
+  if (tl.exit != null && tl.exit !== 0) h += `<div class="lbl" style="color:var(--bad)">${t("exit", tl.exit)}</div>`;
+  return h;
+}
+function toolHtml(tl, open) {
+  const [icon, verb, arg] = toolSummary(tl);
+  const st = tl.status === "run" ? `<span class="spin"></span>` : tl.status === "err" ? ic("i-x", "i bad-ic") : ic("i-check", "i ok-ic");
+  const extra = (tl.bg && tl.status === "run" ? `<span class="bgtag">${t("background")}</span>` : "") +
+    (tl.status === "run" && tl.t0 ? `<span class="el" data-t0="${tl.t0}">${fmtDur(Date.now() - tl.t0)}</span>` : tl.ms ? fmtDur(tl.ms) : "");
+  return `<details class="fold tool" data-tool="${esc(tl.id)}" ${open ? "open" : ""}><summary>${ic("i-chev", "i chev")}${ic(icon)}<span class="verb">${esc(verb)}</span>` +
+    `<span class="arg mono">${esc(String(arg).split("\n")[0].slice(0, 220))}</span><span class="st">${extra}${st}</span></summary>` +
+    (open ? `<div class="tool-body">${toolBody(tl)}</div>` : "") + `</details>`;
+}
+const openTools = new Set();
+function permHtml(c, b) {
+  const who = ENG[b.engine];
+  let what, body = "", why = "";
+  if (b.resolved && (b.tool === "AskUserQuestion" || b.method === "item/tool/requestUserInput")) { what = t("tAsk"); }
+  else if (b.resolved && b.tool === "ExitPlanMode") { what = t("planReady"); }
+  if (b.engine === "claude" && b.tool === "AskUserQuestion" && !b.resolved) return askHtml(b, (b.input || {}).questions || [], "claude");
+  if (b.engine === "codex" && b.method === "item/tool/requestUserInput" && !b.resolved) return askHtml(b, (b.params || {}).questions || [], "codex");
+  if (b.engine === "claude" && b.tool === "ExitPlanMode" && !b.resolved)
+    return `<div class="perm"><h5>${ic("i-list")}${t("planReady")}</h5><div class="plan-md md">${md((b.input || {}).plan || "")}</div>` +
+      `<div class="acts"><button class="b primary" data-perm="${esc(b.rid)}" data-d="allow">${t("approvePlan")}</button>` +
+      `<button class="b" data-perm="${esc(b.rid)}" data-d="deny">${t("keepPlanning")}</button></div></div>`;
+  if (b.engine === "claude") {
+    const i = b.input || {};
+    what = b.tool === "Bash" ? t("run_cmd") : /^(Edit|MultiEdit|NotebookEdit)$/.test(b.tool) ? t("edit_file") : b.tool === "Write" ? t("write_file") : t("use_tool", b.tool);
+    if (b.tool === "Bash") body = `<pre class="out mono">$ ${esc(i.command)}</pre>`;
+    else if (b.tool === "Edit") body = diffHtml(i.file_path, lineDiff(i.old_string || "", i.new_string || ""));
+    else if (b.tool === "MultiEdit") body = (i.edits || []).map(ed => diffHtml(i.file_path, lineDiff(ed.old_string || "", ed.new_string || ""))).join("");
+    else if (b.tool === "Write") body = diffHtml(i.file_path, (i.content || "").split("\n").slice(0, 300).map(x => ["+", x]));
+    else body = `<pre class="out mono">${trimOut(JSON.stringify(i, null, 2), 2500)}</pre>`;
+    why = i.description || b.desc || "";
+  } else {
+    const p = b.params || {}, it = b.item || {};
+    if (/fileChange|applyPatch/.test(b.method)) { what = t("apply_patch"); body = (it.changes || []).map(ch => diffHtml(ch.path, unifiedRows(ch.diff))).join("") ||
+      (p.fileChanges ? `<pre class="out mono">${trimOut(Object.keys(p.fileChanges).join("\n"))}</pre>` : ""); }
+    else if (b.method === "item/permissions/requestApproval") { what = t("grant_perm"); body = `<pre class="out mono">${trimOut(JSON.stringify(p.permissions, null, 2), 2000)}</pre>`; }
+    else { what = t("run_cmd"); const cmd = Array.isArray(p.command) ? p.command.join(" ") : (p.command || it.command || ""); body = `<pre class="out mono">$ ${esc(cmd)}</pre>`; }
+    why = p.reason || "";
+  }
+  if (b.resolved) {
+    const lab = { allow: t("allowed"), allow_session: t("allowedSession"), deny: t("denied"), cancel: t("cancelled"), answer: t("answered") }[b.resolved] || b.resolved;
+    const okd = /^(allow|answer)/.test(b.resolved);
+    return `<div class="perm done">${ic(okd ? "i-check" : "i-x", "i " + (okd ? "ok-ic" : "bad-ic"))} <span style="font-size:13px">${esc(lab)}${what ? " · " + esc(what) : ""}</span></div>`;
+  }
+  const canSession = b.engine === "codex" || (b.suggestions && b.suggestions.length);
+  return `<div class="perm">${`<h5>${ic("i-shield")}${esc(t("permTitle", who, what))}</h5>`}${why ? `<div class="why">${esc(why)}</div>` : ""}${body}` +
+    `<div class="acts"><button class="b primary" data-perm="${esc(b.rid)}" data-d="allow">${t("allow")} <kbd>⏎</kbd></button>` +
+    (canSession ? `<button class="b" data-perm="${esc(b.rid)}" data-d="allow_session">${t("allowSession")}</button>` : "") +
+    `<button class="b danger" data-perm="${esc(b.rid)}" data-d="deny">${t("deny")} <kbd>Esc</kbd></button></div></div>`;
+}
+function askHtml(b, qs, engine) {
+  b.sel = b.sel || {};
+  const qh = qs.map((q, qi) => {
+    const key = engine === "claude" ? q.question : q.id, opts = q.options || [];
+    return `<div class="ask-q">${q.header ? `<div class="hd">${esc(q.header)}</div>` : ""}<b>${esc(q.question)}</b><div class="ask-opts">` +
+      opts.map(o => `<button data-ask="${esc(b.rid)}" data-q="${esc(key)}" data-o="${esc(o.label)}" class="${b.sel[key] === o.label ? "on" : ""}">${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ""}</button>`).join("") +
+      `</div>${!opts.length || q.isOther ? `<input class="ask-other" data-ask-in="${esc(b.rid)}" data-q="${esc(key)}" type="${q.isSecret ? "password" : "text"}" placeholder="${esc(t("yourAnswer"))}" value="${esc(b.sel[key] && !opts.some(o => o.label === b.sel[key]) ? b.sel[key] : "")}">` : ""}</div>`;
+  }).join("");
+  return `<div class="perm"><h5>${ic("i-bot")}${esc(t("askTitle", ENG[engine]))}</h5>${qh}<div class="acts">` +
+    `<button class="b primary" data-ask-send="${esc(b.rid)}">${t("submit")}</button><button class="b danger" data-perm="${esc(b.rid)}" data-d="${engine === "codex" ? "cancel" : "deny"}">${t("skip")}</button></div></div>`;
+}
+function blockHtml(c, b) {
+  switch (b.kind) {
+    case "user": return `<div class="u"><div class="bubble">${esc(b.text)}</div></div>`;
+    case "text": return `<div class="md ${b.live ? "cursor-host" : ""}">${md(b.text)}${b.live ? '<span class="cursor"></span>' : ""}</div>`;
+    case "think": {
+      const label = b.live ? `<span class="shimmer">${t("thinking")}</span>` : t("thought") + (b.secs ? ` · ${b.secs.toFixed(0)}s` : "");
+      return `<details class="fold think" ${b.open ? "open" : ""} data-think="${c.blocks.indexOf(b)}"><summary>${ic("i-chev", "i chev")}${label}</summary><div class="think-body">${esc(b.text)}</div></details>`;
+    }
+    case "tools": return `<div class="tools">${b.items.map(tl => toolHtml(tl, openTools.has(tl.id))).join("")}</div>`;
+    case "perm": return permHtml(c, b);
+    case "err": return `<div class="err-blk">${esc(b.text)}</div>`;
+    case "sys": return `<div class="sys">${esc(b.text)}</div>`;
+    case "end": {
+      const bits = [b.dur && fmtDur(b.dur), b.cost && "$" + b.cost.toFixed(3)].filter(Boolean);
+      return bits.length ? `<div class="turn-end">${bits.map(esc).join(" · ")}</div>` : "";
+    }
+  }
+  return "";
+}
+let rendered = { id: null, els: [] };
+function renderConv(force) {
+  const c = S.conv[S.cur], host = $("conv");
+  if (!c || !host) return;
+  const sc = $("scroller"), atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120;
+  if (force || rendered.id !== S.cur) { host.innerHTML = ""; rendered = { id: S.cur, els: [], vers: [] }; }
+  c.blocks.forEach((b, i) => {
+    if (b.kind === "end" && i < c.blocks.length - 1 && false) return;
+    let el = rendered.els[i];
+    if (!el) { el = document.createElement("div"); el.className = "blk"; host.appendChild(el); rendered.els[i] = el; rendered.vers[i] = -1; }
+    if (rendered.vers[i] !== b.v) {
+      try { el.innerHTML = blockHtml(c, b); } catch (err) { console.error(err); el.innerHTML = `<div class="err-blk">render error: ${esc(err.message)}</div>`; }
+      rendered.vers[i] = b.v;
+    }
+  });
+  // 运行中提示
+  let w = $("working");
+  let rc = $("reconnecting");
+  if (c.reviving || c.s.status === "disconnected" || c.s.status === "starting") {
+    if (!rc) { rc = document.createElement("div"); rc.id = "reconnecting"; rc.className = "working"; }
+    rc.innerHTML = c.reviving || c.s.status === "starting" ? `<span class="spin"></span><span class="shimmer">${t("reconnecting")}…</span>`
+      : `${ic("i-x", "i bad-ic")}<span>${esc(t("disconnectedNote"))}${c.s.error ? " — " + esc(c.s.error) : ""}</span> <button class="b" data-revive>${t("reconnect")}</button>`;
+    host.appendChild(rc);
+  } else if (rc) rc.remove();
+  const busy = c.s.status === "running" && !Object.keys(c.pending).length;
+  const lastLive = c.blocks.some(b => b.live) || c.blocks.some(b => b.kind === "tools" && b.items.some(x => x.status === "run"));
+  if (busy && !lastLive) {
+    if (!w) { w = document.createElement("div"); w.id = "working"; w.className = "working"; }
+    w.innerHTML = `<span class="spin"></span><span class="shimmer">${c.sysStatus === "compacting" ? t("compacting") : t("working")}…</span>`;
+    host.appendChild(w);
+  } else if (w) w.remove();
+  if (atBottom) sc.scrollTop = sc.scrollHeight;
+}
+
+// ======================================================================= 渲染：整体
+function render() {
+  renderSide(); renderTop(); renderView(); renderPanel();
+}
+function renderSide() {
+  // 机器
+  $("machines").innerHTML = (S.targets.length ? S.targets : [{ target: "local", online: true }]).map(x =>
+    `<button class="chip ${x.target === S.target ? "on" : ""}" data-target="${esc(x.target)}"><i class="dot ${x.online ? "ok" : x.online === false ? "bad" : ""}"></i>${ic(x.target === "local" ? "i-laptop" : "i-server")}${esc(tname(x.target))}</button>`).join("");
+  const q = $("q").value.trim().toLowerCase(), match = x => !q || (x.title || "").toLowerCase().includes(q) || (x.cwd || "").toLowerCase().includes(q);
+  let h = "";
+  const act = S.sessions.filter(match);
+  if (act.length) {
+    h += `<h4>${t("active")}</h4>` + act.map(s => {
+      const dc = s.status === "running" ? "run" : s.status === "waiting" ? "wait" : s.status === "error" ? "bad" : s.status === "disconnected" ? "" : "ok";
+      return `<button class="item ${s.id === S.cur ? "on" : ""}" data-open="${s.id}"><div class="t">${engIc(s.engine)}<span>${esc(s.title || t("newChat"))}</span><i class="dot ${dc}" style="margin-left:auto"></i></div>` +
+        `<div class="s">${esc(tname(s.target))} · ${esc(base(s.cwd))} · ${esc(t(s.status))}</div></button>`;
+    }).join("");
+  }
+  h += `<h4>${t("history")}</h4><div class="seg">${["claude", "codex"].map(e => `<button class="${S.engine === e ? "on" : ""}" data-eng="${e}">${engIc(e)}${ENG[e]}</button>`).join("")}</div>`;
+  const hist = S.history[`${S.target}|${S.engine}`];
+  if (!hist) h += `<div class="empty-note">${t("loading")}</div>`;
+  else {
+    const activeNative = new Set(S.sessions.map(s => s.native_id));
+    const items = hist.filter(match).filter(x => !activeNative.has(x.id));
+    if (!items.length) h += `<div class="empty-note">${t("noHistory")}</div>`;
+    const now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()) / 1000;
+    const bucket = s => s >= d0 ? "today" : s >= d0 - 86400 ? "yesterday" : s >= d0 - 7 * 86400 ? "week" : "older";
+    let lastB = null;
+    items.slice(0, 120).forEach(x => {
+      const bk = bucket(x.mtime || 0);
+      if (bk !== lastB) { h += `<h4 style="margin-top:10px">${t(bk)}</h4>`; lastB = bk; }
+      h += `<div class="item hist" data-resume="${esc(x.id)}" title="${esc(t("resumeHint"))}"><div class="t"><span>${esc(x.title)}</span></div><div class="s">${esc(x.cwd || "")} · ${esc(ago(x.mtime))}</div>` +
+        `<button class="del" data-del="${esc(x.id)}" title="${esc(t("delete"))}">${ic("i-x")}</button></div>`;
+    });
+  }
+  $("list").innerHTML = h;
+}
+function renderTop() {
+  const c = S.conv[S.cur];
+  if (!c) { $("top-info").innerHTML = `<span class="title">${t("newChat")}</span>`; $("top-status").innerHTML = ""; return; }
+  const s = c.s;
+  $("top-info").innerHTML = `${engIc(s.engine)}<span class="title">${esc(s.title || t("newChat"))}</span>` +
+    `<span class="tag">${ic(s.target === "local" ? "i-laptop" : "i-server")}<span>${esc(tname(s.target))}</span></span>` +
+    `<span class="tag mono">${ic("i-folder")}<span>${esc(c.info?.cwd || s.cwd)}</span></span>`;
+  const dc = s.status === "running" ? "run" : s.status === "waiting" ? "wait" : s.status === "error" ? "bad" : s.status === "disconnected" ? "" : "ok";
+  let meter = "";
+  const ctx = ctxUse(c);
+  if (ctx) meter = `<span title="${t("context")}: ${fmtN(ctx.used)} / ${fmtN(ctx.max)}" style="display:flex;align-items:center;gap:6px">${t("context")} <span class="meter"><i style="width:${Math.min(100, ctx.used / ctx.max * 100)}%"></i></span></span>`;
+  $("top-status").innerHTML = `${meter}<span style="display:flex;align-items:center;gap:6px"><i class="dot ${dc}"></i>${t(s.status)}</span>` +
+    `<button class="ibtn" data-close title="${t("closeChat")}">${ic("i-x")}</button>`;
+}
+function ctxUse(c) {
+  if (c.s.engine === "codex" && c.tokenUsage?.modelContextWindow) {
+    const l = c.tokenUsage.last || c.tokenUsage.total; return { used: l.inputTokens + l.outputTokens, max: c.tokenUsage.modelContextWindow };
+  }
+  const u = c.usage?.ctx || c.lastUsage;
+  if (c.s.engine === "claude" && u) {
+    const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
+    return { used, max: /1m/i.test(c.model || "") ? 1e6 : 200000 };
+  }
+  return null;
+}
+
+let viewMode = null;
+function renderView() {
+  const c = S.conv[S.cur];
+  const want = c ? "conv:" + S.cur : "welcome";
+  if (viewMode !== want) {
+    viewMode = want;
+    $("view").innerHTML = c
+      ? `<div class="scroll" id="scroller"><div class="conv" id="conv"></div></div>${composerHtml(true)}`
+      : `<div class="welcome"><h1>${t("hello")}</h1><p class="sub">${t("helloSub")}</p>${composerHtml(false)}<div class="recent" id="recent"></div></div>`;
+    bindComposer();
+    if (c) renderConv(true);
+  } else if (c) renderConv();
+  renderComposerBar();
+  if (!c) renderRecent();
+}
+function composerHtml(inConv) {
+  return `<div class="composer-wrap"><div class="composer"><textarea id="input" rows="1"></textarea><div class="cbar" id="cbar"></div></div></div>`;
+}
+function curEngine() { const c = S.conv[S.cur]; return c ? c.s.engine : S.engine; }
+function curTarget() { const c = S.conv[S.cur]; return c ? c.s.target : S.target; }
+function renderComposerBar() {
+  const c = S.conv[S.cur], eng = curEngine(), tg = curTarget();
+  const mode = c ? c.s.mode : S.draft.mode[eng];
+  const md_ = MODES[eng].find(m => m[0] === mode) || MODES[eng][0];
+  const mlist = S.models[`${tg}|${eng}`] || [];
+  const modelId = c ? (c.s.model || "") : S.draft.model[eng];
+  const mObj = findModel(mlist, modelId);
+  const mName = mObj?.name || (modelId ? modelId : t("defaultModel"));
+  const efforts = (mObj || mlist.find(m => !m.id || m.default) || {}).efforts || [];
+  const effort = c ? (c.s.effort || "") : (S.draft.effort[eng] || "");
+  let h = "";
+  if (!c) {
+    const tinfo = S.targets.find(x => x.target === S.target) || {};
+    h += pill("machine", ic(S.target === "local" ? "i-laptop" : "i-server") + `<span>${esc(tname(S.target))}</span>`) +
+      pill("agent", engIc(S.engine) + `<span>${ENG[S.engine]}</span>`) +
+      `<label class="pill" title="${t("folder")}">${ic("i-folder")}<input class="folder mono" id="folder" value="${esc(S.draft.cwd)}" list="folders" spellcheck="false"></label><datalist id="folders"></datalist>`;
+  }
+  if (!c) h += `<span class="grow"></span>`;
+  h += pill("mode", ic(md_[2]) + `<span>${t(md_[1])}</span>`, md_[3] ? "warn" : "") +
+    pill("model", ic("i-cpu") + `<span>${esc(mName)}</span>`) +
+    (efforts.length ? pill("effort", ic("i-bot") + `<span>${effort ? t("eff_" + effort) : t("effort")}</span>`) : "") +
+    (c ? `<span class="grow"></span><span class="hint">${t("enter")}</span>` : "");
+  const running = c && (c.s.status === "running" || c.s.status === "waiting");
+  h += `<button class="send ${running ? "stop" : ""}" id="send-btn" title="${running ? t("stopped") : ""}">${ic(running ? "i-stop" : "i-send")}</button>`;
+  const bar = $("cbar");
+  if (!bar) return;
+  if (bar.dataset.h !== h) {
+    const f = document.activeElement?.id === "folder", val = f ? $("folder").value : null, pos = f ? $("folder").selectionStart : 0;
+    bar.innerHTML = h; bar.dataset.h = h;
+    if (f) { const el = $("folder"); el.value = val; el.focus(); el.setSelectionRange(pos, pos); }
+    const dl = $("folders");
+    if (dl) { const set = new Set(); Object.entries(S.history).filter(([k]) => k.startsWith(S.target + "|")).forEach(([, l]) => l.forEach(x => x.cwd && set.add(x.cwd))); dl.innerHTML = [...set].slice(0, 40).map(x => `<option value="${esc(x)}">`).join(""); }
+  }
+  const inp = $("input");
+  if (inp) inp.placeholder = c && c.s.status === "running" ? t("placeholderRun") : t("placeholder");
+}
+function findModel(list, id) {
+  if (!id) return list.find(m => !m.id) || list.find(m => m.default);
+  return list.find(m => m.id === id) || list.find(m => m.resolved === id) || list.find(m => id.startsWith(m.resolved || "\u0000"));
+}
+function pill(kind, inner, cls = "") { return `<button class="pill ${cls}" data-pill="${kind}">${inner}${ic("i-down", "i chev")}</button>`; }
+function renderRecent() {
+  const el = $("recent"); if (!el) return;
+  const set = new Map();
+  ["claude", "codex"].forEach(e => (S.history[`${S.target}|${e}`] || []).forEach(x => { if (x.cwd && !set.has(x.cwd)) set.set(x.cwd, x.mtime); }));
+  const list = [...set.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const h = list.map(([p]) => `<button class="chip" data-cwd="${esc(p)}" title="${esc(p)}">${ic("i-folder")}${esc(base(p))}</button>`).join("");
+  if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
+}
+
+function renderPanel() {
+  document.querySelectorAll("#ptabs button").forEach(b => b.classList.toggle("on", b.dataset.p === S.panel));
+  const c = S.conv[S.cur];
+  let h = "";
+  if (S.panel === "plan") {
+    const todos = c?.todos, plan = c?.codexPlan;
+    if (todos?.length) h = todos.map(x => `<div class="todo ${x.status === "completed" ? "done" : x.status === "in_progress" ? "doing" : ""}"><span class="box">${x.status === "completed" ? ic("i-check") : ""}</span><span>${esc(x.status === "in_progress" && x.activeForm ? x.activeForm : x.content)}</span></div>`).join("");
+    else if (plan?.steps?.length) h = (plan.note ? `<p style="color:var(--muted);font-size:13px;margin:0 0 10px">${esc(plan.note)}</p>` : "") +
+      plan.steps.map(x => `<div class="todo ${x.status === "completed" ? "done" : x.status === "inProgress" ? "doing" : ""}"><span class="box">${x.status === "completed" ? ic("i-check") : ""}</span><span>${esc(x.step)}</span></div>`).join("");
+    else h = `<div class="empty-note">${t("noPlan")}</div>`;
+  } else if (S.panel === "changes") {
+    const files = Object.values(c?.files || {});
+    if (c?.turnDiff && c.s.engine === "codex") {
+      const parts = c.turnDiff.split(/^diff --git /m).filter(Boolean);
+      h = parts.map(p => { const path = (p.match(/^a\/(\S+)/) || [])[1] || "file"; return diffHtml(path, unifiedRows("diff --git " + p)); }).join("");
+    } else if (files.length) h = files.map(f => `<details class="fold"><summary>${ic("i-chev", "i chev")}<span class="mono" style="font-size:12.5px">${esc(base(f.path))}</span><span class="plus" style="font-size:11.5px">+${f.add}</span><span class="minus" style="font-size:11.5px">−${f.del}</span></summary>${diffHtml(f.path, f.rows)}</details>`).join("");
+    else h = `<div class="empty-note">${t("noChanges")}</div>`;
+  } else if (c) {
+    const s = c.s, kv = [];
+    const mo = findModel(S.models[`${s.target}|${s.engine}`] || [], s.model || c.model || "");
+    kv.push([t("agent"), ENG[s.engine]], [t("machine"), tname(s.target)], [t("model"), (mo?.name || c.model || s.model || t("defaultModel")) + (c.model && mo?.name && c.model !== mo.name ? ` (${c.model})` : "")]);
+    if (s.effort || c.effort) kv.push([t("effort"), t("eff_" + (s.effort || c.effort))]);
+    kv.push([t("cwd"), c.info?.cwd || s.cwd], [t("session"), c.info?.session || s.native_id || "–"]);
+    if (c.info?.version) kv.push(["Version", c.info.version]);
+    h += `<div class="psec"><dl class="kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd class="${/ID|cwd|目录/.test(k) ? "mono" : ""}">${esc(v)}</dd>`).join("")}</dl></div>`;
+    const ctx = ctxUse(c);
+    if (ctx) h += `<div class="psec"><h6>${t("context")}</h6><div class="bar2"><i style="width:${Math.min(100, ctx.used / ctx.max * 100)}%"></i></div><div style="font-size:12px;color:var(--muted)">${fmtN(ctx.used)} / ${fmtN(ctx.max)}</div></div>`;
+    if (s.engine === "claude" && c.usage?.cost != null) h += `<div class="psec"><h6>${t("cost")}</h6><div style="font-size:20px;font-weight:650">$${c.usage.cost.toFixed(3)}</div></div>`;
+    if (s.engine === "codex" && c.tokenUsage?.total) { const tu = c.tokenUsage.total; h += `<div class="psec"><h6>${t("tokens")}</h6><dl class="kv"><dt>in</dt><dd>${fmtN(tu.inputTokens)} (${fmtN(tu.cachedInputTokens)} cached)</dd><dt>out</dt><dd>${fmtN(tu.outputTokens)}</dd><dt>reasoning</dt><dd>${fmtN(tu.reasoningOutputTokens)}</dd></dl></div>`; }
+    const r = c.rate;
+    if (r) {
+      const rows = [];
+      if (s.engine === "claude") Object.entries(r.unifiedWindows || {}).forEach(([k, v]) => rows.push([k.replace(/_/g, " "), v.utilization * 100, v.resetsAt]));
+      else ["primary", "secondary"].forEach(k => r[k] && rows.push([r[k].windowDurationMins >= 1440 ? Math.round(r[k].windowDurationMins / 1440) + "d" : Math.round(r[k].windowDurationMins / 60) + "h", r[k].usedPercent, r[k].resetsAt]));
+      if (rows.length) h += `<div class="psec"><h6>${t("usage")}</h6>${rows.map(([n, p, at]) => `<div style="font-size:12.5px;display:flex;justify-content:space-between"><span>${esc(n)}</span><span>${Math.round(p)}%</span></div><div class="bar2"><i style="width:${p}%;${p > 80 ? "background:var(--warn)" : ""}"></i></div><div style="font-size:11.5px;color:var(--faint);margin-bottom:8px">${t("resets", at ? new Date(at * 1000).toLocaleString() : "")}</div>`).join("")}</div>`;
+    }
+  }
+  $("pbody").innerHTML = h;
+  const cnt = c ? Object.keys(c.files).length : 0;
+  $("ptabs").querySelector('[data-p="changes"] span').textContent = t("changes") + (cnt ? ` ${cnt}` : "");
+}
+
+// ======================================================================= 弹出菜单
+function closePops() { document.querySelectorAll(".pop").forEach(p => p.remove()); }
+function popMenu(anchor, items, onPick) {
+  closePops();
+  const pop = document.createElement("div"); pop.className = "pop on";
+  pop.innerHTML = items.map(it => it.sep ? `<div class="sep"></div>` : it.head ? `<div class="ph">${esc(it.head)}</div>` :
+    `<button class="opt ${it.danger ? "danger" : ""}" data-v="${esc(it.v)}"><span class="ck">${it.on ? ic("i-check") : ""}</span><span><b>${esc(it.label)}</b>${it.desc ? `<small>${esc(it.desc)}</small>` : ""}</span></button>`).join("");
+  anchor.appendChild(pop);
+  // 用窗口坐标定位（不被滚动容器裁掉）：保持在窗口内，上方放不下就向下展开
+  const a = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  const up = a.top - 14, down = innerHeight - a.bottom - 14, goDown = h > up && down > up;
+  const maxH = Math.max(160, goDown ? down : up), hh = Math.min(h, maxH);
+  Object.assign(pop.style, { position: "fixed", right: "auto", bottom: "auto", maxHeight: maxH + "px",
+    left: Math.max(8, Math.min(a.left, innerWidth - 8 - w)) + "px", top: (goDown ? a.bottom + 6 : a.top - 6 - hh) + "px" });
+  pop.onclick = e => { const b = e.target.closest(".opt"); if (!b) return; e.stopPropagation(); closePops(); onPick(b.dataset.v); };
+}
+async function onPill(kind, el) {
+  const c = S.conv[S.cur], eng = curEngine(), tg = curTarget();
+  if (kind === "machine") {
+    popMenu(el, S.targets.map(x => ({ v: x.target, on: x.target === S.target, label: tname(x.target),
+      desc: x.online === false ? t("offline") : [x.claude?.version ? "Claude " + x.claude.version.replace(/\s*\(.*\)/, "") : "Claude: " + t("notFound"), x.codex?.version ? x.codex.version.replace("codex-cli", "Codex") : "Codex: " + t("notFound")].join(" · ") })),
+      v => { S.target = v; saveDraft(); loadHistory(); loadModels(); render(); });
+  } else if (kind === "agent") {
+    popMenu(el, ["claude", "codex"].map(e => ({ v: e, on: e === S.engine, label: ENG[e] })), v => { S.engine = v; saveDraft(); loadHistory(); loadModels(); render(); });
+  } else if (kind === "mode") {
+    const cur = c ? c.s.mode : S.draft.mode[eng];
+    popMenu(el, MODES[eng].map(([v, k, , danger]) => ({ v, on: v === cur, label: t(k), desc: t(k + "D"), danger })), async v => {
+      if (MODES[eng].find(m => m[0] === v)?.[3] && !confirm(t("confirmDanger"))) return;
+      if (c) { try { await api(`/sessions/${c.s.id}/control`, { action: "mode", mode: v }); c.s.mode = v; } catch (e) { toast(e.message); } }
+      else { S.draft.mode[eng] = v; saveDraft(); }
+      renderComposerBar();
+    });
+  } else if (kind === "effort") {
+    const list = S.models[`${tg}|${eng}`] || [];
+    const mObj = findModel(list, c ? (c.s.model || "") : S.draft.model[eng]) || {};
+    const cur = c ? (c.s.effort || "") : (S.draft.effort[eng] || "");
+    popMenu(el, [{ v: "", on: !cur, label: t("effDefault"), desc: t("effDefaultD") },
+                 ...(mObj.efforts || []).map(e => ({ v: e, on: e === cur, label: t("eff_" + e), desc: t("eff_" + e + "D") }))], async v => {
+      if (c) { try { await api(`/sessions/${c.s.id}/control`, { action: "effort", effort: v }); c.s.effort = v; } catch (e) { toast(e.message); } }
+      else { S.draft.effort[eng] = v; saveDraft(); }
+      renderComposerBar();
+    });
+  } else if (kind === "model") {
+    await loadModels(tg, eng);
+    const list = S.models[`${tg}|${eng}`] || [];
+    const cur = c ? (c.s.model || "") : S.draft.model[eng];
+    const curM = findModel(list, cur);
+    const items = list.length ? list.map(m => ({ v: m.id || "", on: m === curM, label: m.name,
+        desc: [m.description, m.resolved && m.resolved !== m.name ? m.resolved : ""].filter(Boolean).join(" · ") }))
+      : [{ v: "", on: !cur, label: t("defaultModel") }];
+    popMenu(el, items, async v => {
+      if (c) { try { await api(`/sessions/${c.s.id}/control`, { action: "model", model: v }); c.s.model = v; c.model = v || c.model; } catch (e) { toast(e.message); } }
+      else { S.draft.model[eng] = v; saveDraft(); }
+      renderComposerBar(); renderPanel();
+    });
+  }
+}
+
+// ======================================================================= 动作
+async function sendMsg() {
+  const inp = $("input"), text = inp.value.trim();
+  const c = S.conv[S.cur];
+  if (!text) { if (c && (c.s.status === "running" || c.s.status === "waiting")) interrupt(); return; }
+  inp.value = ""; autosize();
+  try {
+    if (!c) {
+      const fo = $("folder"); if (fo) S.draft.cwd = fo.value.trim() || "~"; saveDraft();
+      const eng = S.engine;
+      const s = await api("/sessions", { engine: eng, target: S.target, cwd: S.draft.cwd, mode: S.draft.mode[eng], model: S.draft.model[eng], effort: S.draft.effort[eng] });
+      openSession(s);
+      await waitReady(s.id);
+      await api(`/sessions/${s.id}/send`, { text });
+    } else await api(`/sessions/${c.s.id}/send`, { text });
+  } catch (e) { toast(e.message, 5000); inp.value = text; autosize(); }
+}
+async function waitReady(id) {
+  for (let i = 0; i < 300; i++) {
+    const c = S.conv[id];
+    if (c && c.s.status !== "starting") { if (c.s.status === "error") throw new Error(c.s.error || "failed to start"); return; }
+    await new Promise(r => setTimeout(r, 200));
+  }
+}
+async function interrupt() { const c = S.conv[S.cur]; if (!c) return; try { await api(`/sessions/${c.s.id}/control`, { action: "interrupt" }); } catch (e) { toast(e.message); } }
+async function resolvePerm(rid, decision, extra = {}) {
+  const c = S.conv[S.cur]; if (!c) return;
+  try { await api(`/sessions/${c.s.id}/control`, { action: "permission", request_id: isNaN(rid) ? rid : Number(rid), decision, ...extra }); }
+  catch (e) { toast(e.message); }
+}
+function sendAnswers(rid) {
+  const c = S.conv[S.cur], b = c?.byKey["p" + rid]; if (!b) return;
+  document.querySelectorAll(`[data-ask-in="${CSS.escape(rid)}"]`).forEach(inp => { if (inp.value.trim()) b.sel[inp.dataset.q] = inp.value.trim(); });
+  if (b.engine === "claude") resolvePerm(rid, "allow", { input: { ...(b.input || {}), answers: b.sel } });
+  else resolvePerm(rid, "answer", { answers: b.sel });
+}
+async function resume(id, force) {
+  const hist = S.history[`${S.target}|${S.engine}`] || [], x = hist.find(h => h.id === id) || {};
+  toast(force ? t("takingOver") : t("loading"), force ? 8000 : 2600);
+  try {
+    const s = await api("/sessions", { engine: S.engine, target: S.target, cwd: x.cwd || "~", resume: id, title: x.title, force: !!force,
+                                       mode: S.draft.mode[S.engine], model: S.draft.model[S.engine], effort: S.draft.effort[S.engine] });
+    if (s.locked) return lockDialog(id, x, s.holders || []);
+    if (s.session) { const ex = S.sessions.find(y => y.id === s.session); if (ex) return openSession(ex); }
+    openSession(s);
+  } catch (e) { toast(e.message, 6000); }
+}
+function holderKind(h) {
+  const c = h.cmd || "";
+  if (h.spark) return t("hSpark");
+  if (/app-server/.test(c)) return /vscode-server|\.vscode/.test(c) ? t("hVscode") : t("hAppServer");
+  if (/\bexec\b/.test(c)) return t("hExec");
+  return t("hTui");
+}
+function lockDialog(titleOrId, holdersOrX, a3) {
+  // 两种用法：lockDialog(历史 id, 历史条目, holders)（从历史恢复）/ lockDialog(标题, holders, onForce)（重连）
+  let id, x, holders, onForce;
+  if (typeof a3 === "function") { x = { title: titleOrId }; holders = holdersOrX; onForce = a3; }
+  else { id = titleOrId; x = holdersOrX; holders = a3; onForce = () => resume(id, true); }
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  const dur = s => s >= 86400 ? Math.floor(s / 86400) + "d" : s >= 3600 ? Math.floor(s / 3600) + "h" : Math.max(1, Math.floor(s / 60)) + "m";
+  bg.innerHTML = `<div class="modal"><h3>${ic("i-shield")}${t("lockTitle")}</h3><p>${esc(t("lockText", x.title || id))}</p>` +
+    (holders.length ? holders.map(h => `<div class="holder"><b>${esc(holderKind(h))}</b><span class="meta">PID ${h.pid} · ${t("runningFor", dur(h.secs || 0))}</span><code>${esc(h.cmd)}</code></div>`).join("")
+      : `<div class="holder"><b>${t("hUnknown")}</b></div>`) +
+    `<p style="margin-top:12px">${t("lockWarn")}</p><div class="acts"><button class="b" data-x>${t("cancel")}</button>` +
+    `<button class="b warnb" data-force>${ic("i-x")}${t("forceTake")}</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.onclick = e => {
+    if (e.target === bg || e.target.closest("[data-x]")) bg.remove();
+    else if (e.target.closest("[data-force]")) { bg.remove(); onForce(); }
+  };
+}
+async function delHistory(id) {
+  const x = (S.history[`${S.target}|${S.engine}`] || []).find(h => h.id === id);
+  if (!confirm(t("confirmDelete", x?.title?.slice(0, 80) || id))) return;
+  try { await api("/history/delete", { target: S.target, engine: S.engine, id }); S.history[`${S.target}|${S.engine}`] = (S.history[`${S.target}|${S.engine}`] || []).filter(h => h.id !== id); renderSide(); }
+  catch (e) { toast(e.message, 5000); }
+}
+async function closeSession(id) {
+  try { await api(`/sessions/${id}/close`, {}); } catch {}
+  if (streams[id]) { streams[id].close(); delete streams[id]; }
+  delete S.conv[id];
+  if (S.cur === id) S.cur = null;
+  location.hash = ""; await loadSessions(); loadHistory(true); render();
+}
+
+// ======================================================================= SSE
+const streams = {};
+function openSession(s) {
+  S.cur = s.id;
+  if (!S.conv[s.id]) S.conv[s.id] = newConv(s);
+  history.replaceState(null, "", "#s=" + s.id);
+  connect(s.id);
+  if (!S.sessions.find(x => x.id === s.id)) S.sessions.unshift(s);
+  loadModels(s.target, s.engine);
+  document.getElementById("app").classList.remove("side-on");
+  render();
+  setTimeout(() => $("input")?.focus(), 50);
+}
+setInterval(() => document.querySelectorAll(".el[data-t0]").forEach(el => { el.textContent = fmtDur(Date.now() - Number(el.dataset.t0)); }), 1000);
+let raf = 0;
+function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderTop(); renderView(); if (S.panelDirty) { S.panelDirty = false; renderPanel(); } }); }
+function drop(id) { if (streams[id]) { streams[id].close(); delete streams[id]; } }
+function connect(id) {
+  if (streams[id]) return;
+  const c = S.conv[id];
+  const es = new EventSource(`/agents/api/sessions/${id}/events?since=${c.events}`);
+  streams[id] = es; es.seen = Date.now();
+  es.addEventListener("hello", ev => { es.seen = Date.now(); Object.assign(c.s, JSON.parse(ev.data)); maybeRevive(c); schedule(); });
+  es.addEventListener("ping", ev => {
+    es.seen = Date.now();
+    const d = JSON.parse(ev.data);
+    if (d.n > c.events) { drop(id); connect(id); return; }   // 漏收了事件：重新拉
+    if (d.status && d.status !== c.s.status) { c.s.status = d.status; schedule(); }
+  });
+  es.onmessage = ev => {
+    es.seen = Date.now();
+    const n = Number(ev.lastEventId);
+    if (n && n <= c.events) return;
+    c.events = n || c.events + 1;
+    try { onEvent(c, JSON.parse(ev.data)); } catch (err) { console.error(err); }
+    S.panelDirty = true;
+    if (S.cur === id) schedule();
+    const ss = S.sessions.find(x => x.id === id); if (ss) { ss.status = c.s.status; ss.title = c.s.title || ss.title; }
+  };
+  es.onerror = () => {
+    drop(id);
+    setTimeout(() => { if (S.conv[id] && S.cur === id && S.sessions.some(x => x.id === id)) connect(id); }, 1500);
+  };
+}
+// 看门狗：服务器每 15 秒发 ping；40 秒没收到任何东西就认为连接已悄悄断开（如端口转发 / 网络切换），重连
+setInterval(() => { for (const [id, es] of Object.entries(streams)) if (Date.now() - es.seen > 40000) { drop(id); if (S.cur === id) connect(id); } }, 5000);
+function checkStream() { const id = S.cur, es = streams[id]; if (id && (!es || Date.now() - es.seen > 20000)) { drop(id); connect(id); } }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkStream(); loadSessions(); } });
+window.addEventListener("online", checkStream);
+// 打开已断开的会话时自动重连（服务端从对话记录重建）
+async function maybeRevive(c) {
+  if (!["disconnected", "error"].includes(c.s.status) || !c.s.native_id || c.reviving) return;
+  c.reviving = true; schedule();
+  try {
+    const r = await api(`/sessions/${c.s.id}/revive`, {});
+    if (r.locked) lockDialog(c.s.title || c.s.native_id, r.holders || [], () => reviveForce(c));
+  } catch (e) { toast(t("reconnectFailed") + e.message, 6000); }
+  c.reviving = false; schedule();
+}
+async function reviveForce(c) {
+  toast(t("takingOver"), 8000);
+  try { const r = await api(`/sessions/${c.s.id}/revive`, { force: true }); if (r.locked) toast(r.message, 6000); }
+  catch (e) { toast(e.message, 6000); }
+}
+
+// ======================================================================= 数据加载
+async function loadTargets() {
+  try {
+    const r = await fetch("/api/agents"); const d = await r.json();
+    S.targets = d.map(x => ({ target: x.target, online: x.online, claude: x.claude, codex: x.codex, home: x.home }));
+  } catch { S.targets = [{ target: "local", online: true }]; }
+  if (!S.targets.find(x => x.target === S.target)) S.target = "local";
+  renderSide(); renderComposerBar();
+}
+async function loadSessions() {
+  try { S.sessions = await api("/sessions"); } catch { return; }
+  S.sessions.forEach(s => { const c = S.conv[s.id]; if (c) Object.assign(c.s, { status: c.s.status, title: s.title || c.s.title }); });
+  renderSide();
+}
+async function loadHistory(refresh) {
+  const key = `${S.target}|${S.engine}`;
+  try { S.history[key] = await api(`/history?target=${encodeURIComponent(S.target)}&engine=${S.engine}${refresh ? "&refresh=1" : ""}`); }
+  catch (e) { S.history[key] = []; }
+  renderSide(); renderRecent();
+  const other = `${S.target}|${S.engine === "claude" ? "codex" : "claude"}`;
+  if (!S.history[other]) api(`/history?target=${encodeURIComponent(S.target)}&engine=${S.engine === "claude" ? "codex" : "claude"}`).then(l => { S.history[other] = l; renderRecent(); }).catch(() => {});
+}
+async function loadModels(tg = curTarget(), eng = curEngine()) {
+  const key = `${tg}|${eng}`;
+  if (S.models[key]) return;
+  try { S.models[key] = await api(`/models?target=${encodeURIComponent(tg)}&engine=${eng}`); } catch { S.models[key] = []; }
+  renderComposerBar();
+}
+
+// ======================================================================= 事件绑定
+function autosize() { const el = $("input"); if (!el) return; el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, innerHeight * 0.4) + "px"; }
+function bindComposer() {
+  const inp = $("input");
+  inp.addEventListener("input", autosize);
+  inp.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendMsg(); }
+  });
+  autosize();
+}
+document.addEventListener("click", e => {
+  const el = e.target;
+  let x;
+  if ((x = el.closest("[data-pill]"))) { e.stopPropagation(); if (x.querySelector(".pop")) return closePops(); return onPill(x.dataset.pill, x); }
+  if (!el.closest(".pop")) closePops();
+  if ((x = el.closest("#send-btn"))) return sendMsg();
+  if ((x = el.closest("[data-target]"))) { S.target = x.dataset.target; saveDraft(); S.cur = null; history.replaceState(null, "", "#"); loadHistory(); loadModels(S.target, S.engine); return render(); }
+  if ((x = el.closest("[data-eng]"))) { S.engine = x.dataset.eng; saveDraft(); loadHistory(); if (!S.cur) loadModels(S.target, S.engine); return render(); }
+  if ((x = el.closest("[data-open]"))) { const s = S.sessions.find(y => y.id === x.dataset.open); if (s) openSession(s); return; }
+  if ((x = el.closest("[data-del]"))) { e.stopPropagation(); return delHistory(x.dataset.del); }
+  if ((x = el.closest("[data-resume]"))) return resume(x.dataset.resume);
+  if ((x = el.closest("[data-perm]"))) return resolvePerm(x.dataset.perm, x.dataset.d);
+  if ((x = el.closest("[data-ask]"))) { const c = S.conv[S.cur], b = c?.byKey["p" + x.dataset.ask]; if (b) { b.sel = b.sel || {}; b.sel[x.dataset.q] = x.dataset.o; touch(b); schedule(); } return; }
+  if ((x = el.closest("[data-ask-send]"))) return sendAnswers(x.dataset.askSend);
+  if ((x = el.closest("[data-revive]"))) { const c = S.conv[S.cur]; if (c) { c.reviving = false; maybeRevive(c); } return; }
+  if ((x = el.closest("[data-close]"))) return S.cur && closeSession(S.cur);
+  if ((x = el.closest("[data-cwd]"))) { S.draft.cwd = x.dataset.cwd; saveDraft(); const f = $("folder"); if (f) f.value = S.draft.cwd; $("input")?.focus(); return; }
+  if ((x = el.closest("[data-copy]"))) { const code = x.closest(".codeblk").querySelector("code").textContent; navigator.clipboard?.writeText(code).then(() => toast(t("copied"))); return; }
+  if ((x = el.closest("#ptabs button"))) { S.panel = x.dataset.p; return renderPanel(); }
+});
+// 工具/思考展开状态在重绘后保留
+document.addEventListener("toggle", e => {
+  const d = e.target;
+  if (d.dataset?.tool) {
+    const id = d.dataset.tool, c = S.conv[S.cur];
+    if (d.open) openTools.add(id); else openTools.delete(id);
+    const tl = c?.tools[id];
+    if (tl && d.open && !d.querySelector(".tool-body")) { d.insertAdjacentHTML("beforeend", `<div class="tool-body">${toolBody(tl)}</div>`); }
+  } else if (d.dataset?.think) { const c = S.conv[S.cur], b = c?.blocks[+d.dataset.think]; if (b) b.open = d.open; }
+}, true);
+document.addEventListener("keydown", e => {
+  const c = S.conv[S.cur];
+  if (c && Object.keys(c.pending).length && document.activeElement?.id !== "input" && !document.activeElement?.classList.contains("ask-other")) {
+    const rid = Object.keys(c.pending)[0], pb = c.pending[rid];
+    if (pb && (pb.tool === "AskUserQuestion" || pb.method === "item/tool/requestUserInput")) return;
+    if (e.key === "Enter") { e.preventDefault(); return resolvePerm(rid, "allow"); }
+    if (e.key === "Escape") { e.preventDefault(); return resolvePerm(rid, "deny"); }
+  }
+  if (e.key === "Escape" && c && c.s.status === "running") interrupt();
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); newChat(); }
+});
+function newChat() { S.cur = null; history.replaceState(null, "", "#"); render(); setTimeout(() => $("input")?.focus(), 30); }
+$("new-btn").onclick = newChat;
+$("q").oninput = renderSide;
+$("panel-btn").onclick = () => { $("app").classList.toggle("panel-on"); $("panel-btn").classList.toggle("on", $("app").classList.contains("panel-on")); try { localStorage.setItem("spark-agents-panel", $("app").classList.contains("panel-on") ? "1" : ""); } catch {} };
+$("menu-btn").onclick = () => $("app").classList.toggle("side-on");
+$("theme-btn").onclick = () => {
+  const th = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = th; $("theme-ic").setAttribute("href", th === "dark" ? "#i-sun" : "#i-moon");
+  try { localStorage.setItem("spark-theme", th); } catch {}
+};
+$("lang-btn").onclick = () => { lang = lang === "en" ? "zh" : "en"; try { localStorage.setItem("spark-lang", lang); } catch {} applyI18n(); viewMode = null; Object.values(S.conv).forEach(c => c.blocks.forEach(touch)); render(); };
+
+// ======================================================================= 启动
+(async function init() {
+  applyI18n();
+  $("theme-ic").setAttribute("href", document.documentElement.dataset.theme === "dark" ? "#i-sun" : "#i-moon");
+  try { if (localStorage.getItem("spark-agents-panel") === "1") { $("app").classList.add("panel-on"); $("panel-btn").classList.add("on"); } } catch {}
+  render();
+  loadTargets();
+  await loadSessions();
+  const m = location.hash.match(/s=(\w+)/);
+  if (m) { const s = S.sessions.find(x => x.id === m[1]); if (s) openSession(s); }
+  loadHistory(); loadModels(S.target, S.engine);
+  setInterval(loadSessions, 5000);
+  setInterval(loadTargets, 30000);
+})();
+</script>
+</body>
+</html>

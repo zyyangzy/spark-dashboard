@@ -1,0 +1,13 @@
+[Unit]
+Description=Spark Agents - full-screen Claude Code / Codex UI (http://localhost:11000/agents/)
+
+[Service]
+WorkingDirectory=%h
+Environment=PATH=%h/.local/share/mise/command-wrappers/bin:%h/.local/share/mise/shims:%h/.local/bin:/usr/local/bin:/usr/bin
+ExecStart=/usr/bin/python3 -I %h/.local/share/spark/dashboard/agents_server.py
+Restart=always
+# 只停主进程：重启服务时不连带杀掉 claude / codex 子进程之外的东西
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

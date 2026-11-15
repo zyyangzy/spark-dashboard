@@ -9,6 +9,9 @@ huggingface_hub 每次下载都写到带随机后缀的新临时文件，进程�
   - 网络错误无限重试（指数退避），只有权限/不存在这类永久错误才退出（退出码 2）
 进度写到 <job_dir>/state.json，由面板读取。
 
+设置 SPARK_LOCAL_DIR 时改为直接下载到该文件夹（保留仓库里的文件结构，完成后写 .spark-complete），
+用于远程服务器部署。SPARK_INCLUDE（逗号分隔的通配符）限定只下载部分文件。
+
 用法: hf_fetch.py <repo> <job_dir>
 """
 import fnmatch, glob, hashlib, json, os, signal, sys, threading, time
@@ -20,6 +23,9 @@ HF_HOME = os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface"))
 TOKEN = os.environ.get("HF_TOKEN", "")
 REPO_DIR = os.path.join(HF_HOME, "hub", "models--" + REPO.replace("/", "--"))
 BLOBS = os.path.join(REPO_DIR, "blobs")
+LOCAL_DIR = os.environ.get("SPARK_LOCAL_DIR")  # 设置时直接写到这个文件夹
+# 只下载匹配这些通配符的文件（逗号分隔），例如只取 GGUF 仓库里的某个量化子文件夹
+INCLUDE = [p for p in os.environ.get("SPARK_INCLUDE", "").split(",") if p]
 # vLLM 用不到的格式（仓库里有 safetensors 时跳过）
 SKIP = ["*.bin", "*.pt", "*.pth", "*.gguf", "*.onnx", "*.msgpack", "*.h5", "*.ot", "original/*", "onnx/*", "*.tflite"]
 CHUNK = 8 * 2**20
@@ -29,6 +35,7 @@ state = {"status": "running", "repo": REPO, "total": 0, "completed": 0, "files_t
          "attempt": 0, "last_error": None, "commit": None, "pid": os.getpid(), "updated": time.time()}
 lock = threading.Lock()
 done_bytes = {}  # 文件名 -> 已落盘字节数
+blob_locks = {}  # 内容相同的文件共用一个 blob（如多个空的 __init__.py）：同一时间只让一个线程下载它
 
 
 class PermanentError(Exception):
@@ -122,13 +129,25 @@ def link_snapshot(commit, rfilename, key):
 
 
 def fetch_file(commit, f):
-    name, size = f["rfilename"], f.get("size") or 0
     lfs = f.get("lfs") or {}
     key = lfs.get("sha256") or f["blobId"]
-    blob = os.path.join(BLOBS, key)
+    blob = os.path.join(LOCAL_DIR, f["rfilename"]) if LOCAL_DIR else os.path.join(BLOBS, key)
+    with lock:
+        bl = blob_locks.setdefault(blob, threading.Lock())
+    with bl:
+        _fetch_file(commit, f, key, blob)
+
+
+def _fetch_file(commit, f, key, blob):
+    name, size = f["rfilename"], f.get("size") or 0
+    lfs = f.get("lfs") or {}
+    os.makedirs(os.path.dirname(blob), exist_ok=True)
     if os.path.exists(blob) and os.path.getsize(blob) == size:  # 已完成（含之前 huggingface_hub 下好的）
         done_bytes[name] = size
-        link_snapshot(commit, name, key)
+        if not LOCAL_DIR:
+            link_snapshot(commit, name, key)
+        with lock:
+            state["files_done"] += 1
         return
     part = blob + ".spark-partial"
 
@@ -138,6 +157,8 @@ def fetch_file(commit, f):
             os.remove(part)
             have = 0
         done_bytes[name] = have
+        if size == 0 and not os.path.exists(part):  # 空文件（如空的 __init__.py）不用下载，直接建一个
+            open(part, "wb").close()
         if have < size:
             url = f"https://huggingface.co/{REPO}/resolve/{commit}/{urllib.parse.quote(name)}"
             headers = {**auth_headers(), **({"Range": f"bytes={have}-"} if have else {})}
@@ -158,7 +179,8 @@ def fetch_file(commit, f):
     retrying(attempt, name)
     done_bytes[name] = size
     save_state(last_error=None)  # 恢复正常
-    link_snapshot(commit, name, key)
+    if not LOCAL_DIR:
+        link_snapshot(commit, name, key)
     with lock:
         state["files_done"] += 1
 
@@ -172,13 +194,17 @@ def main():
     files = info.get("siblings", [])
     skip = SKIP if any(f["rfilename"].endswith(".safetensors") for f in files) else []
     files = [f for f in files if not any(fnmatch.fnmatch(f["rfilename"], p) for p in skip)]
+    if INCLUDE:
+        files = [f for f in files if any(fnmatch.fnmatch(f["rfilename"], p) for p in INCLUDE)]
     total = sum(f.get("size") or 0 for f in files)
-    os.makedirs(BLOBS, exist_ok=True)
+    target = LOCAL_DIR or BLOBS
+    os.makedirs(target, exist_ok=True)
     # huggingface_hub 留下的随机后缀半成品无法续传，删掉腾出空间
     for orphan in glob.glob(os.path.join(BLOBS, "*.*.incomplete")):
         os.remove(orphan)
-    need = total - sum(os.path.getsize(p) for p in glob.glob(os.path.join(BLOBS, "*")) if os.path.isfile(p))
-    free = os.statvfs(BLOBS).f_bavail * os.statvfs(BLOBS).f_frsize
+    have = sum(os.path.getsize(p) for p in glob.glob(os.path.join(target, "**", "*"), recursive=True) if os.path.isfile(p))
+    need = total - have
+    free = os.statvfs(target).f_bavail * os.statvfs(target).f_frsize
     if need > free:
         raise PermanentError(f"not enough disk space: need {need / 2**30:.1f} GiB, free {free / 2**30:.1f} GiB")
     save_state(total=total, files_total=len(files), commit=commit)
@@ -188,9 +214,13 @@ def main():
     with ThreadPoolExecutor(WORKERS) as pool:
         for fut in [pool.submit(fetch_file, commit, f) for f in sorted(files, key=lambda f: -(f.get("size") or 0))]:
             fut.result()
-    os.makedirs(os.path.join(REPO_DIR, "refs"), exist_ok=True)
-    with open(os.path.join(REPO_DIR, "refs", "main"), "w") as f:
-        f.write(commit)
+    if LOCAL_DIR:
+        with open(os.path.join(LOCAL_DIR, ".spark-complete"), "w") as f:
+            f.write(commit)
+    else:
+        os.makedirs(os.path.join(REPO_DIR, "refs"), exist_ok=True)
+        with open(os.path.join(REPO_DIR, "refs", "main"), "w") as f:
+            f.write(commit)
     stop.set()
     save_state(status="done", last_error=None)
 

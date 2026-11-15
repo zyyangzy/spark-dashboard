@@ -19,10 +19,15 @@ need nvidia-ctk "required for GPU containers: nvidia-container-toolkit"
 need ollama "optional: Ollama tab"
 need tailscale "optional: Network tab"
 need opencode "optional: opencode service"
+need ttyd "optional: Terminal tab and Agents terminal buttons"
+need tmux "optional: terminals that keep running after you close the browser"
+need claude "optional: Claude Code in the Agents tab / Spark Agents"
+need codex "optional: Codex in the Agents tab / Spark Agents"
 
 echo "==> Installing the dashboard to $SPARK/dashboard"
 mkdir -p "$SPARK/dashboard" "$CONF" "$UNITS" "$HOME/notebooks"
-install -m644 "$REPO"/dashboard/*.py "$REPO"/dashboard/index.html "$SPARK/dashboard/"
+install -m644 "$REPO"/dashboard/*.py "$REPO"/dashboard/*.html "$SPARK/dashboard/"
+install -m755 "$REPO"/dashboard/agent-launch.sh "$SPARK/dashboard/"
 [ -f "$CONF/Caddyfile" ] || install -m644 "$REPO/deploy/caddy/Caddyfile" "$CONF/Caddyfile"
 for t in jupyter_token vscode_token opencode_token; do
   [ -f "$CONF/$t" ] || (umask 077; python3 -c "import secrets; print(secrets.token_urlsafe(24))" > "$CONF/$t")
@@ -45,6 +50,10 @@ sudo loginctl enable-linger "$(id -un)"   # keep user services running without a
 echo "==> Starting the entry point (http://localhost:11000)"
 systemctl --user daemon-reload
 systemctl --user enable --now spark-proxy
+systemctl --user enable --now spark-agents   # Spark Agents (http://localhost:11000/agents/)
+if command -v ttyd >/dev/null; then
+  systemctl --user enable --now spark-term   # browser terminals (Terminal tab)
+fi
 
 cat <<EOF
 
@@ -54,5 +63,6 @@ Optional components (see README.md):
   JupyterLab   create ~/.local/share/spark/jupyter-venv, then: systemctl --user enable --now spark-jupyter
   VS Code web  put the VS Code CLI at ~/.local/share/spark/vscode-cli, then: systemctl --user enable --now spark-code
   opencode     systemctl --user enable --now spark-opencode
-  Power menu   $REPO/scripts/install-power-control.sh   (desktop on/off, restart, shut down)
+  Power menu   $REPO/scripts/install-power-control.sh   (desktop on/off, restart Ollama, restart, shut down)
+  HP OmniBook X 14 only: $REPO/extras/hp-omnibook-x14/install.sh   (keeps the GPU from throttling)
 EOF

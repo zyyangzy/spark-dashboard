@@ -16,6 +16,7 @@
     --text: #161a13; --muted: #6a7166; --faint: #9aa196; --line: #e4e7e0; --line-strong: #d3d8cd;
     --accent: #76b900; --accent-ink: #3e6d00; --accent-soft: rgba(118,185,0,.12);
     --bad: #d92d20; --bad-soft: rgba(217,45,32,.08); --warn: #c77700; --warn-soft: rgba(199,119,0,.1);
+    --mine: #2563eb; --mine-soft: rgba(37,99,235,.1);
     --shadow: 0 1px 2px rgba(22,26,19,.04), 0 4px 14px rgba(22,26,19,.05);
     --chip: #eef0eb;
   }
@@ -24,6 +25,7 @@
     --text: #e8ebe4; --muted: #8e9689; --faint: #636a5f; --line: #262b23; --line-strong: #343a30;
     --accent: #76b900; --accent-ink: #9ee233; --accent-soft: rgba(118,185,0,.16);
     --bad: #f0524a; --bad-soft: rgba(240,82,74,.12); --warn: #f2a93b; --warn-soft: rgba(242,169,59,.12);
+    --mine: #60a5fa; --mine-soft: rgba(96,165,250,.14);
     --shadow: none; --chip: #20241e;
   }
   * { box-sizing: border-box; }
@@ -184,6 +186,31 @@
                    padding: 6px 14px; border-radius: 8px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
   .subnav button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
   .sec { display: none; } .sec.on { display: block; }
+  /* 终端选项卡：多个网页终端（ttyd + tmux），标签页 + 分屏 */
+  .term-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .term-tabs { display: flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
+  .term-tab { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 6px 0 12px; border-radius: 9px; border: 1px solid var(--line);
+              background: var(--card); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .term-tab.on { color: var(--text); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .term-tab small { color: var(--faint); font-weight: 500; }
+  .term-tab .x { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; color: var(--faint); }
+  .term-tab .x:hover { background: var(--chip); color: var(--text); }
+  .term-grid { display: grid; gap: 10px; height: calc(100vh - 190px); min-height: 380px; }
+  .term-grid.l1 { grid-template-columns: 1fr; } .term-grid.l2 { grid-template-columns: 1fr 1fr; }
+  .term-grid.l4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+  .term-pane { display: none; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #0e100d; }
+  .term-pane.show { display: flex; } .term-pane.focus { border-color: var(--accent); }
+  .term-pane .ph { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 12px; font-size: 12.5px; color: #9aa294;
+                   background: #141712; border-bottom: 1px solid #252a22; flex: none; }
+  .term-pane .ph b { color: #e8ebe4; font-weight: 600; }
+  .term-pane .ph .grow { flex: 1; }
+  .term-pane .ph button { height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid #343a30; background: none; color: #9aa294; font: inherit; font-size: 11.5px; cursor: pointer; }
+  .term-pane .ph button:hover { color: #e8ebe4; border-color: #636a5f; }
+  .term-pane .ph button.danger:hover { color: #f0645c; border-color: #f0645c; }
+  .term-pane iframe { flex: 1; border: 0; width: 100%; min-height: 0; background: #0e100d; }
+  .term-empty { height: calc(100vh - 190px); min-height: 300px; display: grid; place-items: center; text-align: center; color: var(--muted);
+                border: 1px dashed var(--line-strong); border-radius: 12px; }
+  .term-bg { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--muted); }
 
   /* ---------- 搜索结果 ---------- */
   .results { display: flex; flex-direction: column; }
@@ -199,6 +226,32 @@
   .tags table td { padding: 7px 6px; font-size: 13px; }
 
   .jobs { display: flex; flex-direction: column; gap: 10px; }
+  /* 远程 GPU */
+  .srv { margin-top: 4px; }
+  .srv + .srv { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .srv-h { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .srv-h b { font-size: 14px; }
+  .gpus { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  .gpu { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--sunken); display: flex;
+         flex-direction: column; gap: 6px; min-width: 0; position: relative; overflow: hidden; }
+  .gpu::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--faint); }
+  .gpu.available::before { background: var(--accent); } .gpu.mine::before, .gpu.shared::before { background: var(--mine); }
+  .gpu.busy::before { background: var(--bad); }
+  .gpu.available { background: var(--accent-soft); border-color: transparent; }
+  .gpu.mine, .gpu.shared { background: var(--mine-soft); border-color: transparent; }
+  .gpu-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .gpu-top b { font-size: 13px; }
+  .gpu-name { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gpu .bar { margin: 2px 0 0; } .gpu.mine .bar i, .gpu.shared .bar i { background: var(--mine); }
+  .gpu.busy .bar i { background: var(--bad); }
+  .gpu-stats { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .gpu-users { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 16px; }
+  .pill.mine { background: var(--mine-soft); color: var(--mine); }
+  .needs-srv { display: none !important; }
+  body.has-servers .needs-srv { display: inline-flex !important; }
+  body.has-servers tr.needs-srv, body.has-servers div.needs-srv { display: block !important; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
   .job { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; font-size: 13px; }
   .job .bar { grid-column: 1 / -1; margin: 4px 0 0; }
 
@@ -240,6 +293,8 @@
   <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9z"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12 17h7"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></symbol>
 </svg>
 <header class="top"><div class="top-in">
@@ -249,6 +304,9 @@
     <button data-tab="models" data-i18n="models"></button>
     <button data-tab="docker">Docker</button>
     <button data-tab="network" data-i18n="networkTab"></button>
+    <button data-tab="servers" data-i18n="serversTab"></button>
+    <button data-tab="agents" data-i18n="agentsTab"></button>
+    <button data-tab="terminal" data-i18n="termTab"></button>
   </nav>
   <div class="grow meta" id="meta"></div>
   <div class="tools">
@@ -310,6 +368,15 @@
     </div>
   </div>
 
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><h2><svg class="i"><use href="#i-gpu"/></svg><span data-i18n="remoteGpus"></span></h2><span class="grow"></span>
+      <span class="legend"><span><i style="background:var(--accent)"></i><span data-i18n="gpuAvailable"></span></span>
+        <span><i style="background:var(--mine)"></i><span data-i18n="gpuMine"></span></span>
+        <span><i style="background:var(--bad)"></i><span data-i18n="gpuBusy"></span></span></span>
+      <button class="b sm ghost" onclick="showTab('servers')" data-i18n="manage"></button></div>
+    <div id="ov-remote"></div>
+  </div>
+
   <div class="row c2">
     <div class="card">
       <div class="card-h"><h2><svg class="i"><use href="#i-brain"/></svg><span data-i18n="activeModels"></span></h2><span class="grow"></span>
@@ -339,6 +406,15 @@
 
   <!-- Ollama -->
   <div class="sec stack" id="sec-ollama">
+    <div id="ollama-stuck"></div>
+    <div class="card needs-srv" id="ollama-remote-card">
+      <div class="card-h"><h2 data-i18n="remoteDeploys"></h2><span class="grow"></span>
+        <button class="b sm primary" onclick="openRemote('ollama')" data-i18n="deployToServer"></button></div>
+      <div class="scroll"><table>
+        <thead><tr><th data-i18n="model"></th><th data-i18n="endpoint"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
+        <tbody id="ollama-remote"></tbody>
+      </table></div>
+    </div>
     <div class="card">
       <div class="card-h"><h2 data-i18n="installedOllama"></h2><span class="grow"></span><button class="b sm ghost" onclick="loadOllama()" data-i18n="refresh"></button></div>
       <div class="scroll"><table>
@@ -361,7 +437,9 @@
   <div class="sec stack" id="sec-vllm">
     <div class="card" id="vllm-engine"></div>
     <div class="card">
-      <div class="card-h"><h2 data-i18n="deployments"></h2><span class="grow"></span><button class="b sm ghost" onclick="loadVllm()" data-i18n="refresh"></button></div>
+      <div class="card-h"><h2 data-i18n="deployments"></h2><span class="grow"></span>
+        <button class="b sm primary needs-srv" onclick="openRemote('vllm')" data-i18n="deployToServer"></button>
+        <button class="b sm ghost" onclick="loadVllm()" data-i18n="refresh"></button></div>
       <div class="scroll"><table>
         <thead><tr><th data-i18n="model"></th><th data-i18n="endpoint"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
         <tbody id="vllm-deploys"></tbody>
@@ -459,6 +537,53 @@
   </div>
 </section>
 
+<!-- ================= 服务器 ================= -->
+<section class="page" id="page-servers">
+  <div id="srv-list"></div>
+  <div class="card">
+    <div class="card-h"><h2 data-i18n="srvAdd"></h2></div>
+    <div class="form">
+      <div><label data-i18n="srvHost"></label><input id="srv-host" placeholder="gpu-server.example.edu"></div>
+      <div><label data-i18n="srvUser"></label><input id="srv-user" placeholder="username"></div>
+      <div><label data-i18n="srvName"></label><input id="srv-name" data-i18n-ph="optional"></div>
+      <div><label data-i18n="srvPort"></label><input id="srv-port" type="number" placeholder="22"></div>
+      <div><label data-i18n="srvBase"></label><input id="srv-base" class="mono" placeholder="/scratch/<user>/spark"></div>
+      <div><label data-i18n="srvPassword"></label><input id="srv-pw" type="password" autocomplete="off"></div>
+    </div>
+    <p class="note" data-i18n="srvAddNote"></p>
+    <div style="margin-top:12px"><button class="b primary" id="srv-add-btn" onclick="addServer()" data-i18n="srvAddBtn"></button></div>
+    <div id="srv-msg"></div>
+  </div>
+</section>
+
+<!-- ================= 终端 ================= -->
+<section class="page" id="page-terminal">
+  <div class="term-bar">
+    <div class="term-tabs" id="term-tabs"></div>
+    <span class="grow"></span>
+    <select id="term-target" style="height:32px;width:auto;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;font-size:13px"></select>
+    <button class="b sm primary" style="height:32px" onclick="termNew()"><svg class="i"><use href="#i-plus"/></svg><span data-i18n="termNew"></span></button>
+    <div class="subnav" id="term-layout" style="margin:0">
+      <button data-l="1" title="1">▢</button><button data-l="2" title="2">▢▢</button><button data-l="4" title="4">⊞</button>
+    </div>
+  </div>
+  <div id="term-grid" class="term-grid l1"></div>
+  <div class="term-empty" id="term-empty"><div><div style="font-size:15px;font-weight:600;margin-bottom:6px" data-i18n="termEmpty"></div><div class="note" data-i18n="termEmptyNote"></div></div></div>
+  <div class="term-bg" id="term-bg"></div>
+</section>
+
+<!-- ================= Claude Code / Codex ================= -->
+<section class="page" id="page-agents">
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><h2 data-i18n="agTitle"></h2><span class="grow"></span>
+      <a class="b primary" href="/agents/" target="_blank" data-i18n="agStudioOpen"></a>
+      <button class="b sm ghost" onclick="loadAgents(true)" data-i18n="refresh"></button></div>
+    <p class="note" style="margin-top:0" data-i18n="agStudioHint"></p>
+    <p class="note" data-i18n="agIntro"></p>
+  </div>
+  <div id="ag-list"></div>
+</section>
+
 <!-- ================= Docker ================= -->
 <section class="page" id="page-docker">
   <div class="subnav" id="docker-tabs">
@@ -474,6 +599,7 @@
       <thead><tr><th data-i18n="name"></th><th data-i18n="image"></th><th data-i18n="status"></th><th data-i18n="ports"></th><th class="r"></th></tr></thead>
       <tbody id="ctr-list"></tbody>
     </table></div>
+    <div id="docker-remote-note"></div>
   </div>
 
   <div class="sec card" id="sec-images">
@@ -535,12 +661,15 @@
   <div class="dlg-b">
     <div class="mono" id="deploy-model" style="font-weight:600;margin-bottom:16px"></div>
     <label><span data-i18n="gpuMem"></span>: <b id="gm-val"></b></label>
-    <input type="range" id="gm" min="0.1" max="0.9" step="0.05" value="0.4">
-    <p class="note" style="margin:4px 0 14px" data-i18n="gpuMemNote"></p>
-    <label data-i18n="maxLen"></label><input id="max-len" type="number" placeholder="32768">
+    <input type="range" id="gm" min="0.05" max="0.95" step="0.01" value="0.4">
+    <p class="note" style="margin:4px 0 6px" id="gm-plan" data-i18n="gpuMemNote"></p>
+    <div id="gm-warn"></div>
+    <label style="margin-top:10px;display:block" data-i18n="maxLen"></label><input id="max-len" type="number" data-i18n-ph="maxLenAuto">
     <p class="note" style="margin:4px 0 14px" data-i18n="maxLenNote"></p>
-    <label data-i18n="extraArgs"></label><input id="extra-args" class="mono" placeholder="--enable-auto-tool-choice --tool-call-parser hermes">
-    <p class="note" style="margin:4px 0 0" id="args-src"></p>
+    <label data-i18n="extraArgs"></label><textarea id="extra-args" class="mono" rows="3" placeholder="--enable-auto-tool-choice --tool-call-parser hermes"></textarea>
+    <p class="note" style="margin:4px 0 10px" id="args-src"></p>
+    <label data-i18n="envVars"></label><input id="env-vars" class="mono" placeholder="VLLM_FOO=1">
+    <div class="note" style="margin:6px 0 0" id="args-notes"></div>
     <div style="margin-top:18px;display:flex;gap:8px"><button class="b primary" id="deploy-btn" onclick="doDeploy()" data-i18n="deploy"></button></div>
     <div id="deploy-msg"></div>
   </div>
@@ -555,7 +684,7 @@
     <div id="tf-engine"></div>
     <div class="form" style="grid-template-columns:1fr 1fr;margin-top:14px">
       <div><label data-i18n="tfParallel"></label>
-        <select id="tf-parallel"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></div>
+        <input id="tf-parallel" type="number" min="1" step="1" value="8"></div>
       <div><label data-i18n="tfContext"></label>
         <select id="tf-context"><option value="32768">32K</option><option value="65536">64K</option><option value="131072">128K</option><option value="262144" selected>256K</option></select></div>
     </div>
@@ -570,6 +699,35 @@
 <dialog id="oc-dlg" class="narrow">
   <div class="dlg-h"><b>opencode</b><span class="grow"></span><button class="b sm ghost" onclick="ocDlg.close()" data-i18n="close"></button></div>
   <div class="dlg-b" id="oc-body"></div>
+</dialog>
+
+<dialog id="rdeploy" class="narrow">
+  <div class="dlg-h"><b id="rd-title"></b><span class="grow"></span><button class="b sm ghost" onclick="rdDlg.close()" data-i18n="close"></button></div>
+  <div class="dlg-b">
+    <div class="mono" id="rd-model" style="font-weight:600;margin-bottom:14px"></div>
+    <div id="rd-pick" class="form" style="grid-template-columns:auto 1fr;margin-bottom:14px">
+      <div><label data-i18n="rdEngine"></label><select id="rd-engine"><option value="vllm">vLLM</option><option value="ollama">Ollama</option></select></div>
+      <div><label data-i18n="rdModelName"></label><input id="rd-model-input" class="mono"></div>
+    </div>
+    <label data-i18n="rdServer"></label><select id="rd-server"></select>
+    <label style="margin-top:14px" data-i18n="rdGpus"></label><div id="rd-gpus" class="gpus" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))"></div>
+    <div id="rd-warn"></div>
+    <div class="form" style="grid-template-columns:1fr 1fr;margin-top:14px">
+      <div><label data-i18n="rdRport"></label><input id="rd-rport" type="number"></div>
+      <div><label data-i18n="rdLport"></label><input id="rd-lport" type="number"></div>
+    </div>
+    <label style="margin-top:14px" data-i18n="rdDir"></label><input id="rd-dir" class="mono">
+    <div id="rd-vllm">
+      <div class="form" style="grid-template-columns:1fr 1fr;margin-top:14px">
+        <div><label><span data-i18n="gpuMem"></span>: <b id="rd-gm-val"></b></label><input type="range" id="rd-gm" min="0.3" max="0.95" step="0.05" value="0.9"></div>
+        <div><label data-i18n="maxLen"></label><input id="rd-maxlen" type="number" placeholder="auto"></div>
+      </div>
+      <label style="margin-top:10px" data-i18n="extraArgs"></label><input id="rd-extra" class="mono">
+    </div>
+    <p class="note" data-i18n="rdNote"></p>
+    <div style="margin-top:14px"><button class="b primary" id="rd-btn" onclick="doRemoteDeploy()" data-i18n="deploy"></button></div>
+    <div id="rd-msg"></div>
+  </div>
 </dialog>
 
 <dialog id="hf-token" class="narrow">
@@ -603,9 +761,15 @@ const I18N = {
     fNote: "Ports are bound to localhost only. Click a port in the container list to open it — no extra forwarding needed.",
     run: "Run", running: "Starting… (first run may pull the image)", started: "Container started", close: "Close", save: "Save", clear: "Clear",
     deployTitle: "Deploy with vLLM", gpuMem: "Memory budget", gpuMemNote: "Share of the 120 GB unified memory vLLM may reserve (weights + KV cache). Leave room for Ollama and the system.",
-    maxLen: "Max context length", maxLenNote: "Blank = model default. Lower it if the model fails to fit.", extraArgs: "Extra vLLM arguments", argsSrc_readme: "Tool-calling / reasoning parsers taken from the model's README (needed by Open WebUI).",
+    maxLen: "Max context length", maxLenNote: "Blank = automatic: vLLM picks the longest context that fits the memory budget.", maxLenAuto: "auto",
+    envVars: "Environment variables", planLine: "Weights {0} GB{1} + KV cache {2} GB{3} + runtime {4} GB ≈ {5} GB · {6} GB free now",
+    planDraft: " + draft model {0} GB", planTokens: " (~{0} tokens)", profSrc_readme_spark: "Settings from the model README's DGX / RTX Spark configuration, checked against this vLLM version.",
+    profSrc_readme: "Settings from the model README's vLLM command, checked against this vLLM version.", profSrc_auto: "Settings inferred from the model files (chat template, config).",
+    loadingProfile: "Working out the defaults for this model…",
+    memShort: "Needs about {0} GB but only {1} GB is free now", memStop: " — stop {0} first.", memFree: " — free some memory first.",
+    memReduced: "Lowered to fit the {0} GB free now; the context will be shorter.", extraArgs: "Extra vLLM arguments", argsSrc_readme: "Tool-calling / reasoning parsers taken from the model's README (needed by Open WebUI).",
     argsSrc_base: "Parsers taken from the base model's README ({0}).", argsSrc_guess: "Parsers guessed from the model name — check the model page if tool calls misbehave.", deploy: "Deploy",
-    vllmTip: "Each deployment is an OpenAI-compatible API. To chat with it in Open WebUI: Admin Settings → Connections → add <code>http://127.0.0.1:&lt;port&gt;/v1</code>.",
+    vllmTip: "Open WebUI picks up every running deployment (local and on servers) automatically through the Spark model router <code>http://127.0.0.1:11020/v1</code> — just choose the model in the chat's model menu. Other OpenAI-compatible tools can use the same address.",
     hfTokenNote: "Needed only for gated models (Llama, Gemma…). Create one at <a href='https://huggingface.co/settings/tokens' target='_blank'>huggingface.co/settings/tokens</a>, and accept the model's license on its page first. Stored only on this machine.",
     tokenSet: "Token set", tokenNone: "Add token",
     // dynamic
@@ -639,6 +803,33 @@ const I18N = {
     confirmDelVol: "Delete volume {0}? Its data is lost permanently.", volDeleted: "Volume deleted", logsTitle: "{0} · last 300 lines",
     noLogs: "(no output)", error: "Error: ", pulled: "{0} pulled", cancel: "Cancel", done: "Done", failed: "Failed",
     tokenSaved: "Token saved",
+    remoteDeploys: "Running on servers", deployToServer: "Deploy a model on a server…", rdEngine: "Engine", rdModelName: "Model (Hugging Face repo for vLLM, Ollama tag for Ollama)", rdNone: "Nothing deployed on servers yet", onServer: "On server…", rdTitleVllm: "Deploy with vLLM on a server", rdTitleOllama: "Deploy with Ollama on a server",
+    rdServer: "Server", rdGpus: "GPUs (click to select)", rdRport: "Port on the server", rdLport: "Local port (forwarded here)", rdDir: "Model folder on the server",
+    rdNote: "First use installs the engine into the server's install directory (no root needed). The model is downloaded on the server, the service starts in the background, and its port is forwarded to this machine automatically.",
+    rdNoServer: "No server is online — add one in the Servers tab.", rdBusyWarn: "Some selected GPUs are in use by others — the model may not fit.",
+    rdFp4Warn: "This is an FP4 checkpoint; {0} (pre-Blackwell) cannot run FP4 — choose a BF16/FP8 version instead.",
+    rdStarted: "Deployment started. Progress shows in the list; when ready it is available at http://127.0.0.1:{0}/v1.",
+    rdInstalling: "Installing", rdPending: "Pending", rdConfirmRemove: "Stop and remove this deployment? (Downloaded files stay on the server.)",
+    tfRemoteNote: "Remote servers: TensorFold needs a GB10/N1X (aarch64) GPU and Docker, so it can't run on: {0}.", dockerRemoteNote: "Remote Docker is not available on: {0} (no Docker permission). Use the vLLM / Ollama remote deploy instead.",
+    termTab: "Terminal", termNew: "New terminal", termEmpty: "No terminal open", termEmptyNote: "Click \"New terminal\" to open a shell on this Spark or one of your servers. Terminals keep running in tmux when you close the tab.",
+    termHide: "Hide", termEnd: "End", termBg: "Running in background:", termConfirmEnd: "End terminal {0}? Anything running in it stops.",
+    agentsTab: "Agents", agTitle: "Claude Code & Codex",
+    agIntro: "Run Claude Code or Codex here or on a connected server, in a browser terminal. Sessions live in tmux: closing the tab keeps them running, and Open reconnects. Local runs on this Spark; servers run in their own environment (your ~/.bashrc).",
+    agLocal: "This Spark", agFolder: "Working folder", agNew: "New session", agLogin: "Log in", agLoggedIn: "Logged in", agNotLoggedIn: "Not logged in",
+    agNotFound: "Not found", agSetPath: "Set path", agPathPrompt: "Full path to the {0} program on {1} (leave empty to auto-detect):",
+    agSessions: "Sessions", agNoSessions: "No sessions running.", agOpen: "Open", agEnd: "End", agAttached: "open in a tab", agDetached: "running in background",
+    agConfirmEnd: "End session {0}? Anything still running in it stops.", agClaudeLoginHint: "Claude Code: run it and type /login.",
+    agChecking: "Checking…", agAuto: "auto-detected", agManual: "set manually",
+    agStudioOpen: "Open Spark Agents", agStudioHint: "Spark Agents is a full-screen chat app for Claude Code and Codex on this Spark and your servers: streaming replies, tool calls, diffs, approvals, plans and history. The terminal buttons below are a fallback.",
+    agResume: "Resume", agTerminal: "Terminal",
+    serversTab: "Servers", remoteGpus: "Remote GPUs", gpuAvailable: "Available", gpuMine: "Mine", gpuShared: "Mine + others", gpuBusy: "In use",
+    gpuHidden: "in use (process not visible)", srvConnecting: "Connecting…", srvAvail: "{0}/{1} available", srvMine: "{0} mine",
+    srvNoGpu: "No NVIDIA GPU found", srvNone: "No remote servers yet.", srvAdd: "Add a server", srvHost: "Host", srvUser: "User",
+    srvName: "Display name", srvPort: "SSH port", srvBase: "Install / data directory", srvPassword: "Password (used once, not saved)",
+    srvAddNote: "The dashboard creates its own SSH key and installs it on the server with this password once; afterwards it logs in without a password. The password is never stored.",
+    srvAddBtn: "Connect & save key", srvAdding: "Connecting and installing the SSH key…", srvAdded: "{0} connected — password-less login is set up.",
+    srvNeedPw: "This server doesn't accept the dashboard's key yet — enter your password once.", srvHostname: "Hostname", srvProcs: "Processes",
+    srvSshHint: "Same password-less login from a terminal:", srvConfirmRemove: "Remove {0} from the dashboard? (The key stays installed on the server.)",
     networkTab: "Network", tsOn: "Connected", tsOff: "Off", tsNeedsLogin: "Not logged in", tsNeedsApproval: "Awaiting approval", tsStarting: "Starting",
     tsOnlineDevices: "{0}/{1} devices online", tsLoginHint: "Log in to join your tailnet", tsLogin: "Log in", tsNotInstalled: "Tailscale is not installed.",
     tsLoginExplain: "Log in with your Tailscale account (Google, Microsoft, GitHub…). This server then joins your private network together with your other devices.",
@@ -648,7 +839,11 @@ const I18N = {
     tsSshCmd: "SSH from anywhere", version: "Version", tsServeEnable: "Your tailnet needs Serve (HTTPS certificates) turned on once. Click the button below and enable it — sharing finishes by itself afterwards.", tsServeEnableBtn: "Enable Serve on Tailscale", ocSub: "AI coding agent", ocIntro: "First visit: on the opencode page choose “Use password” and paste the password below (the browser remembers it).",
     ocPassword: "Password", copy: "Copy", copied: "Copied", ocDefault: "Default model", ocModels: "Models (auto-detected)",
     ocAuto: "Running deployments (TensorFold / vLLM) and Ollama models with tool calling are added automatically; opencode restarts when the list changes.",
-    ocOpen: "Open opencode", ocResync: "Re-detect models", ocSynced: "Models re-detected", screen: "Screen", screenOnDesc: "On — closing the lid still turns it off", screenOffDesc: "Off — stays dark even with the lid open", screenOffDone: "Screen turned off", screenOnDone: "Screen turned on", tsReauth: "Switch account / log in again", tsConfirmReauth: "Log in again (for example with another account)? The server stays configured; a new login link appears here.", tsNoOperator: "The dashboard has lost permission to control Tailscale. Run once in a terminal:",
+    ocOpen: "Open opencode", ocResync: "Re-detect models", ocSynced: "Models re-detected", stopOllama: "Stop", confirmStopOllama: "Unload Ollama's model? If it is stuck loading, the Ollama service is restarted.", ollamaUnloaded: "Ollama model unloaded", ollamaRestarted: "Ollama restarted — the stuck load is gone", ollamaLoading: "Ollama is loading a model ({0} GB on the GPU so far). If this takes long, memory is probably too tight — stop it.", endProc: "End", stopCtr: "Stop container", procEnded: "Process ended", confirmEndProc: "End {0} (PID {1})? It gets SIGTERM, then SIGKILL after 5 s.", confirmStopCtr: "Stop the container {0}? This frees its GPU memory.", confirmEndRemote: "End {0} (PID {1}) on {2}?", boost: "GPU full power", boostOnDesc: "On — power limit {0} W · SoC {1} °C", boostOffDesc: "Off — firmware lowers the limit to 45 W under load (now {0} W)",
+    boostHot: "Paused — SoC {0} °C (≥ 95 °C), firmware is cooling it", boostNoService: "spark-pl1d service is not running",
+    boostOnDone: "GPU full power on", boostOffDone: "GPU full power off",
+    boostTip: "HP firmware lowers the SoC power limit (PL1) from 80 W to 45 W after ~2 min of load, so the GPU drops to ~1,100 MHz. This keeps it at ~80 W by re-sending the performance profile (pauses at 95 °C).",
+    screen: "Screen", screenOnDesc: "On — closing the lid still turns it off", screenOffDesc: "Off — stays dark even with the lid open", screenOffDone: "Screen turned off", screenOnDone: "Screen turned on", tsReauth: "Switch account / log in again", tsConfirmReauth: "Log in again (for example with another account)? The server stays configured; a new login link appears here.", tsNoOperator: "The dashboard has lost permission to control Tailscale. Run once in a terminal:",
     tsSettings: "Settings", tsLoginFirst: "Log in to Tailscale first", tsDns: "Use Tailscale DNS (MagicDNS)", tsDnsDesc: "Reach devices by name, e.g. ssh my-mac",
     tsSsh: "Tailscale SSH", tsSshDesc: "Other tailnet devices can SSH in with their Tailscale identity (no password); access is set by your tailnet policy",
     tsRoutes: "Accept subnet routes", tsRoutesDesc: "Use LAN routes advertised by other devices", tsAdvExit: "Offer as exit node",
@@ -665,7 +860,7 @@ const I18N = {
     tfSearchPh: "Filter, e.g. nvidia, uncensored…", tfSearchNote: "Only checkpoints this engine can serve are listed: Qwen3.8-Flash-Next (qwen4_exp) quantized with NVIDIA ModelOpt (NVFP4).",
     tfRecommended: "Recommended · tested by the recipe", tfUntestedChip: "Untested", tfNoLocal: "No compatible checkpoint downloaded yet — search below",
     tfNoDeploys: "No TensorFold deployment", tfEngineTitle: "TensorFold engine", tfNeedEngine: "Engine not downloaded",
-    tfTip: "OpenAI-compatible API on port 8888 (model <code>Qwen3.8-Flash-Next</code>). In Open WebUI: Admin Settings → Connections → add <code>http://127.0.0.1:8888/v1</code>. Only one TensorFold model can run at a time.", tfTitle: "Deploy with TensorFold",
+    tfTip: "OpenAI-compatible API on port 8888 (model <code>Qwen3.8-Flash-Next</code>). It appears in Open WebUI automatically via the model router. Only one TensorFold model can run at a time.", tfTitle: "Deploy with TensorFold",
     tfIntro: "Qwen3.8-Flash-Next is too big for vLLM on 120 GB. TensorFold (MiaAI-Lab's single-Spark recipe) serves it in about 81 GB with tool calling, reasoning and vision.",
     tfParallel: "Requests at once", tfContext: "Context window", tfVision: "Image and video input (+2 GB)",
     tfForce: "Start anyway", tfUntested: "The recipe was measured with {0}. Other Qwen3.8-Flash-Next checkpoints may load, but memory use and speed are untested.", tfEngineMissing: "The TensorFold engine image is not downloaded yet (recipe author's prebuilt image, pinned by digest).",
@@ -693,9 +888,15 @@ const I18N = {
     fNote: "端口只对本机开放；在容器列表点端口号即可打开，无需额外转发。",
     run: "运行", running: "启动中（首次可能需要拉取镜像）…", started: "容器已启动", close: "关闭", save: "保存", clear: "清除",
     deployTitle: "用 vLLM 部署", gpuMem: "内存预算", gpuMemNote: "vLLM 可占用 120 GB 统一内存的比例（权重 + KV 缓存），记得给 Ollama 和系统留空间。",
-    maxLen: "最大上下文长度", maxLenNote: "留空用模型默认值；如果内存放不下就调小。", extraArgs: "额外 vLLM 参数", argsSrc_readme: "工具调用 / 推理解析器取自模型 README（Open WebUI 需要）。",
+    maxLen: "最大上下文长度", maxLenNote: "留空 = 自动：vLLM 在内存预算内选能放下的最长上下文。", maxLenAuto: "自动",
+    envVars: "环境变量", planLine: "权重 {0} GB{1} + KV 缓存 {2} GB{3} + 运行开销 {4} GB ≈ {5} GB · 当前可用 {6} GB",
+    planDraft: " + 草稿模型 {0} GB", planTokens: "（约 {0} token）", profSrc_readme_spark: "参数取自模型 README 里的 DGX / RTX Spark 配置，并已对照当前 vLLM 版本检查。",
+    profSrc_readme: "参数取自模型 README 里的 vLLM 命令，并已对照当前 vLLM 版本检查。", profSrc_auto: "参数根据模型文件（对话模板、config）推断。",
+    loadingProfile: "正在为这个模型计算默认参数…",
+    memShort: "需要约 {0} GB，但当前只有 {1} GB 可用", memStop: "——请先停掉 {0}。", memFree: "——请先释放一些内存。",
+    memReduced: "已按当前可用的 {0} GB 调低，上下文会短一些。", extraArgs: "额外 vLLM 参数", argsSrc_readme: "工具调用 / 推理解析器取自模型 README（Open WebUI 需要）。",
     argsSrc_base: "解析器取自原始模型的 README（{0}）。", argsSrc_guess: "解析器按模型名推断——如果工具调用异常，请对照模型页面修改。", deploy: "部署",
-    vllmTip: "每个部署都是 OpenAI 兼容接口。想在 Open WebUI 里聊天：管理员设置 → 外部连接 → 添加 <code>http://127.0.0.1:&lt;端口&gt;/v1</code>。",
+    vllmTip: "Open WebUI 会通过 Spark 模型路由器 <code>http://127.0.0.1:11020/v1</code> 自动发现所有运行中的部署（本机和服务器上的），直接在对话框上方的模型菜单里选就行。其他 OpenAI 兼容工具也可以用这个地址。",
     hfTokenNote: "只有受限模型（Llama、Gemma 等）需要。在 <a href='https://huggingface.co/settings/tokens' target='_blank'>huggingface.co/settings/tokens</a> 创建，并先在模型页面同意许可协议。只保存在本机。",
     tokenSet: "已设置 Token", tokenNone: "添加 Token",
     uptime: "已运行", updates: "个系统更新可用", util: "使用率", power: "功耗", clock: "频率", driver: "驱动",
@@ -728,6 +929,33 @@ const I18N = {
     confirmDelVol: "删除数据卷 {0}？里面的数据会永久丢失", volDeleted: "已删除数据卷", logsTitle: "{0} · 最近 300 行日志",
     noLogs: "（没有日志）", error: "出错了：", pulled: "{0} 拉取完成", cancel: "取消", done: "完成", failed: "失败",
     tokenSaved: "Token 已保存",
+    remoteDeploys: "运行在服务器上", deployToServer: "部署模型到服务器…", rdEngine: "引擎", rdModelName: "模型（vLLM 填 Hugging Face 仓库名，Ollama 填模型标签）", rdNone: "还没有部署到服务器上的模型", onServer: "部署到服务器…", rdTitleVllm: "用 vLLM 部署到服务器", rdTitleOllama: "用 Ollama 部署到服务器",
+    rdServer: "服务器", rdGpus: "GPU（点击选择）", rdRport: "服务器上的端口", rdLport: "本机端口（转发到这里）", rdDir: "服务器上的模型文件夹",
+    rdNote: "第一次使用会把引擎安装到服务器的安装目录（不需要 root）。模型在服务器上下载，服务在后台启动，端口自动转发到这台机器。",
+    rdNoServer: "没有在线的服务器 — 先在「服务器」页添加。", rdBusyWarn: "选中的 GPU 有别人在用，模型可能放不下。",
+    rdFp4Warn: "这是 FP4 版本；{0}（Blackwell 之前的架构）跑不了 FP4，请改选 BF16 / FP8 版本。",
+    rdStarted: "已开始部署。进度显示在列表里；就绪后可通过 http://127.0.0.1:{0}/v1 使用。",
+    rdInstalling: "安装中", rdPending: "等待中", rdConfirmRemove: "停止并删除这个部署？（服务器上已下载的文件会保留）",
+    tfRemoteNote: "远程服务器：TensorFold 需要 GB10/N1X（aarch64）GPU 和 Docker，所以不能在 {0} 上运行。", dockerRemoteNote: "远程 Docker 在 {0} 上不可用（没有 Docker 权限）。请改用 vLLM / Ollama 的远程部署。",
+    termTab: "终端", termNew: "新建终端", termEmpty: "还没有打开终端", termEmptyNote: "点「新建终端」在这台 Spark 或你的服务器上打开一个 shell。关掉网页后终端会在 tmux 里继续运行。",
+    termHide: "收起", termEnd: "结束", termBg: "后台运行中：", termConfirmEnd: "结束终端 {0}？其中正在运行的程序会停止。",
+    agentsTab: "编程助手", agTitle: "Claude Code 与 Codex",
+    agIntro: "在网页终端里运行本机或已连接服务器上的 Claude Code / Codex。会话放在 tmux 里：关掉网页会继续运行，点「打开」可重新接上。本机在这台 Spark 上运行；服务器上使用它自己的环境（你的 ~/.bashrc）。",
+    agLocal: "本机 Spark", agFolder: "工作目录", agNew: "新建会话", agLogin: "登录", agLoggedIn: "已登录", agNotLoggedIn: "未登录",
+    agNotFound: "未找到", agSetPath: "指定路径", agPathPrompt: "{1} 上 {0} 程序的完整路径（留空 = 自动检测）：",
+    agSessions: "会话", agNoSessions: "没有正在运行的会话。", agOpen: "打开", agEnd: "结束", agAttached: "已在网页中打开", agDetached: "后台运行中",
+    agConfirmEnd: "结束会话 {0}？其中正在运行的任务会停止。", agClaudeLoginHint: "Claude Code：运行后输入 /login 登录。",
+    agChecking: "检测中…", agAuto: "自动检测", agManual: "手动指定",
+    agStudioOpen: "打开 Spark Agents", agStudioHint: "Spark Agents 是 Claude Code 与 Codex 的全屏对话界面，支持本机和已连接的服务器：流式回复、工具调用、文件 diff、权限确认、计划和历史对话。下面的终端按钮作为备用。",
+    agResume: "继续对话", agTerminal: "终端",
+    serversTab: "服务器", remoteGpus: "远程 GPU", gpuAvailable: "可用", gpuMine: "我的", gpuShared: "我的 + 他人", gpuBusy: "占用中",
+    gpuHidden: "占用中（看不到进程）", srvConnecting: "连接中…", srvAvail: "{0}/{1} 可用", srvMine: "{0} 张是我的",
+    srvNoGpu: "没有找到 NVIDIA GPU", srvNone: "还没有添加远程服务器。", srvAdd: "添加服务器", srvHost: "主机", srvUser: "用户名",
+    srvName: "显示名称", srvPort: "SSH 端口", srvBase: "安装 / 数据目录", srvPassword: "密码（只用一次，不保存）",
+    srvAddNote: "面板会生成自己的 SSH 密钥，用这个密码在服务器上装一次公钥，之后就免密登录。密码不会被保存。",
+    srvAddBtn: "连接并保存密钥", srvAdding: "正在连接并安装 SSH 密钥…", srvAdded: "{0} 已连接，免密登录已设置好。",
+    srvNeedPw: "这台服务器还不认面板的密钥，请输入一次密码。", srvHostname: "主机名", srvProcs: "进程",
+    srvSshHint: "在终端里也可以同样免密登录：", srvConfirmRemove: "从面板移除 {0}？（服务器上的公钥会保留）",
     networkTab: "网络", tsOn: "已连接", tsOff: "已关闭", tsNeedsLogin: "未登录", tsNeedsApproval: "等待批准", tsStarting: "启动中",
     tsOnlineDevices: "{0}/{1} 台设备在线", tsLoginHint: "登录后加入你的私有网络", tsLogin: "登录", tsNotInstalled: "未安装 Tailscale。",
     tsLoginExplain: "用你的 Tailscale 账号登录（可用 Google、Microsoft、GitHub 等）。登录后这台服务器会和你的其他设备组成同一个私有网络。",
@@ -737,7 +965,11 @@ const I18N = {
     tsSshCmd: "在任何地方 SSH", version: "版本", tsServeEnable: "你的私有网络需要先开启一次 Serve（HTTPS 证书）。点下面的按钮去启用，之后分享会自动完成，不用再点一次。", tsServeEnableBtn: "在 Tailscale 上启用 Serve", ocSub: "AI 编程助手", ocIntro: "第一次打开时，在 opencode 页面选「Use password」，粘贴下面的密码即可（浏览器会记住）。",
     ocPassword: "密码", copy: "复制", copied: "已复制", ocDefault: "默认模型", ocModels: "模型（自动发现）",
     ocAuto: "正在运行的部署（TensorFold / vLLM）和支持工具调用的 Ollama 模型会自动加入；列表变化时 opencode 会自动重启。",
-    ocOpen: "打开 opencode", ocResync: "重新检测模型", ocSynced: "已重新检测模型", screen: "屏幕", screenOnDesc: "开启 — 合盖时仍会自动关闭", screenOffDesc: "关闭 — 开盖也保持黑屏，程序照常运行", screenOffDone: "屏幕已关闭", screenOnDone: "屏幕已打开", tsReauth: "切换账号 / 重新登录", tsConfirmReauth: "重新登录（比如换一个账号）？现有设置会保留，登录链接会显示在这里。", tsNoOperator: "面板失去了控制 Tailscale 的权限。请在终端运行一次：",
+    ocOpen: "打开 opencode", ocResync: "重新检测模型", ocSynced: "已重新检测模型", stopOllama: "停止", confirmStopOllama: "卸载 Ollama 的模型？如果它卡在加载中，会重启 Ollama 服务。", ollamaUnloaded: "已卸载 Ollama 模型", ollamaRestarted: "已重启 Ollama，卡住的加载已清除", ollamaLoading: "Ollama 正在加载模型（已占用 GPU {0} GB）。如果一直加载不完，多半是内存不够，可以停止它。", endProc: "结束", stopCtr: "停止容器", procEnded: "进程已结束", confirmEndProc: "结束 {0}（PID {1}）？先发 SIGTERM，5 秒后仍未退出则强制结束。", confirmStopCtr: "停止容器 {0}？会释放它占用的 GPU 内存。", confirmEndRemote: "结束 {2} 上的 {0}（PID {1}）？", boost: "GPU 满功率", boostOnDesc: "开启 — 功耗上限 {0} W · SoC {1} °C", boostOffDesc: "关闭 — 负载下固件会把上限降到 45 W（当前 {0} W）",
+    boostHot: "已暂停 — SoC {0} °C（≥ 95 °C），等固件降温", boostNoService: "spark-pl1d 服务未运行",
+    boostOnDone: "已开启 GPU 满功率", boostOffDone: "已关闭 GPU 满功率",
+    boostTip: "HP 固件在负载约 2 分钟后把 SoC 功耗上限（PL1）从 80 W 降到 45 W，GPU 随之降到约 1,100 MHz。开启后通过重新发送性能档位把它保持在约 80 W（SoC 达到 95 °C 时暂停）。",
+    screen: "屏幕", screenOnDesc: "开启 — 合盖时仍会自动关闭", screenOffDesc: "关闭 — 开盖也保持黑屏，程序照常运行", screenOffDone: "屏幕已关闭", screenOnDone: "屏幕已打开", tsReauth: "切换账号 / 重新登录", tsConfirmReauth: "重新登录（比如换一个账号）？现有设置会保留，登录链接会显示在这里。", tsNoOperator: "面板失去了控制 Tailscale 的权限。请在终端运行一次：",
     tsSettings: "设置", tsLoginFirst: "请先登录 Tailscale", tsDns: "使用 Tailscale DNS（MagicDNS）", tsDnsDesc: "可以用名字访问设备，比如 ssh my-mac",
     tsSsh: "Tailscale SSH", tsSshDesc: "私有网络里的其他设备用 Tailscale 身份免密码 SSH 登录，权限由你的 tailnet 策略决定",
     tsRoutes: "接受子网路由", tsRoutesDesc: "使用其他设备共享的局域网路由", tsAdvExit: "作为出口节点",
@@ -754,7 +986,7 @@ const I18N = {
     tfSearchPh: "筛选，如 nvidia、uncensored…", tfSearchNote: "只列出这个引擎能跑的检查点：用 NVIDIA ModelOpt（NVFP4）量化的 Qwen3.8-Flash-Next（qwen4_exp）。",
     tfRecommended: "推荐 · 方案实测", tfUntestedChip: "未测试", tfNoLocal: "还没有下载可用的检查点，在下面搜索",
     tfNoDeploys: "还没有 TensorFold 部署", tfEngineTitle: "TensorFold 引擎", tfNeedEngine: "引擎未下载",
-    tfTip: "OpenAI 兼容接口在 8888 端口（模型名 <code>Qwen3.8-Flash-Next</code>）。在 Open WebUI：管理员设置 → 外部连接 → 添加 <code>http://127.0.0.1:8888/v1</code>。同一时间只能运行一个 TensorFold 模型。", tfTitle: "用 TensorFold 部署",
+    tfTip: "OpenAI 兼容接口在 8888 端口（模型名 <code>Qwen3.8-Flash-Next</code>）。会通过模型路由器自动出现在 Open WebUI 里。同一时间只能运行一个 TensorFold 模型。", tfTitle: "用 TensorFold 部署",
     tfIntro: "Qwen3.8-Flash-Next 用 vLLM 在 120 GB 上放不下。TensorFold（MiaAI-Lab 的单机方案）约用 81 GB，支持工具调用、推理和图像/视频。",
     tfParallel: "同时处理的请求数", tfContext: "上下文窗口", tfVision: "图像和视频输入（多占 2 GB）",
     tfForce: "仍然启动", tfUntested: "方案作者实测的是 {0}。其他 Qwen3.8-Flash-Next 版本可能也能加载，但内存占用和速度未经测试。", tfEngineMissing: "TensorFold 引擎镜像还没下载（方案作者的预构建镜像，按 digest 锁定）。",
@@ -893,6 +1125,9 @@ function showTab(tab) {
   if (tab === "models") showModelSec(showModelSec.cur || "ollama");
   if (tab === "docker") showSec(showSec.cur || "containers");
   if (tab === "network") { loadTs(); loadNetcheck(); }
+  if (tab === "servers" || tab === "overview") loadServers();
+  if (tab === "agents") loadAgents();
+  if (tab === "terminal") termShow();
   if (tab === "overview") redrawCharts();
   try { localStorage.setItem("spark-tab", tab); } catch {}
   history.replaceState(null, "", "#" + tab);
@@ -1002,8 +1237,14 @@ function rerender() {
   if ($("page-network").classList.contains("on")) renderLocalNet(n, inet);
 
   // GPU 进程
-  put("gpu-apps", rowsOr((g?.apps ?? []).map(a => `<li><span><span class="chip">${a.type === "G" ? "Graphics" : "Compute"}</span>${esc(a.name)} <span class="faint small">${a.pid}</span></span>` +
-    `<span class="muted small">${a.mem_mib != null ? (a.mem_mib >= 1024 ? (a.mem_mib / 1024).toFixed(1) + " GB" : a.mem_mib + " MB") : ""}</span></li>`), t("noGpuProcs")));
+  put("gpu-apps", rowsOr((g?.apps ?? []).map(a => {
+    const ctr = a.container && (s.containers || []).find(c => c.id === a.container);
+    const btn = a.container ? `<button class="b sm danger" onclick="killGpu('${a.pid}', '${esc(ctr ? ctr.name : a.container)}', true)">${t("stopCtr")}</button>`
+      : a.user === "ollama" ? `<button class="b sm danger" onclick="stopOllamaRunner('${a.pid}')">${t("stopOllama")}</button>`
+      : a.own && (a.type || "").includes("C") ? `<button class="b sm danger" onclick="killGpu('${a.pid}', '${esc(a.name)}')">${t("endProc")}</button>` : "";
+    return `<li><span title="${esc(a.name)} · PID ${a.pid}${ctr ? " · " + esc(ctr.name) : ""}"><span class="chip">${a.type === "G" ? "Graphics" : "Compute"}</span><span style="overflow:hidden;text-overflow:ellipsis">${esc(a.name)} <span class="faint small">${a.pid}${ctr ? " · " + esc(ctr.name) : a.user && !a.own ? " · " + esc(a.user) : ""}</span></span></span>` +
+      `<span style="display:flex;align-items:center;gap:8px;flex:none"><span class="muted small" style="white-space:nowrap">${a.mem_mib != null ? (a.mem_mib >= 1024 ? (a.mem_mib / 1024).toFixed(1) + " GB" : a.mem_mib + " MB") : ""}</span>${btn}</span></li>`;
+  }), t("noGpuProcs")));
   if (!s.services) return;
 
   // 服务
@@ -1016,7 +1257,9 @@ function rerender() {
   }).join(""));
 
   // 快捷操作
-  const d = s.desktop || {}, ctl = d.control, sc = s.screen || {};
+  const d = s.desktop || {}, ctl = d.control, sc = s.screen || {}, bo = s.boost || {};
+  const boDesc = !bo.service ? t("boostNoService") : !bo.on ? t("boostOffDesc", fmt1(bo.pl1_w))
+    : bo.action === "hot" ? t("boostHot", fmt1(bo.soc_c)) : t("boostOnDesc", fmt1(bo.pl1_w), fmt1(bo.soc_c));
   put("quick", `
     <div class="launchers">
     <a class="action launch" href="${WEBUI}" target="_blank" title="${t("openWebuiSub")}">${icon("chat")}<b>${t("openWebui")}</b></a>
@@ -1028,6 +1271,8 @@ function rerender() {
       <span class="txt"><b>${t("desktop")}</b><span>${d.active ? t("desktopOn") : t("desktopOff")}</span></span><span class="switch ${d.active ? "on" : ""}"></span></button>
     <button class="action toggle" onclick="setScreen(${!sc.off})" ${sc.service === false ? "disabled" : ""}>${icon("sun")}
       <span class="txt"><b>${t("screen")}</b><span>${sc.off ? t("screenOffDesc") : t("screenOnDesc")}</span></span><span class="switch ${sc.off ? "" : "on"}"></span></button>
+    <button class="action toggle" onclick="setBoost(${!bo.on})" ${bo.service ? "" : "disabled"} title="${t("boostTip")}">${icon("bolt")}
+      <span class="txt"><b>${t("boost")}</b><span>${boDesc}</span></span><span class="switch ${bo.on && bo.service ? "on" : ""}"></span></button>
     <button class="action" onclick="sysAction('reboot')" ${ctl ? "" : "disabled"}>${icon("restart")}<b>${t("restart")}</b><span>${t("restartSub")}</span></button>
     <button class="action danger" onclick="sysAction('poweroff')" ${ctl ? "" : "disabled"}>${icon("power")}<b>${t("shutdown")}</b><span>${t("shutdownSub")}</span></button>`);
   put("quick-note", ctl ? "" : `${t("needControl")} <code>~/.local/share/spark/install-power-control.sh</code>`);
@@ -1036,14 +1281,36 @@ function rerender() {
   put("ov-models", rowsOr([
     ...s.models_loaded.map(x => `<li><span><i class="dot on"></i>${esc(x.name)}<span class="chip">Ollama</span></span><span class="muted small">${gib(x.size)}</span></li>`),
     ...s.vllm.map(x => `<li><span><i class="dot on"></i>${esc(x.model)}<span class="chip a">${x.engine === "tensorfold" ? "TensorFold" : "vLLM"}</span></span><span>${portLinks(x.ports)}</span></li>`),
+    ...remoteData.filter(r => r.ready).map(r => `<li><span><i class="dot on"></i>${esc(r.model)}<span class="chip a">${r.engine === "vllm" ? "vLLM" : "Ollama"}</span><span class="chip" style="color:var(--mine)">@ ${esc(r.server)}</span></span><span>${portLinks([r.lport])}</span></li>`),
   ], t("noModels")));
   const running = s.containers.filter(c => c.state === "running");
   put("ov-containers", rowsOr(running.map(c => `<li><span><i class="dot on"></i>${esc(c.name)} <span class="faint small mono">${esc(c.image)}</span></span><span>${portLinks(c.ports)}</span></li>`), t("noCtrs")));
 }
 
+async function killGpu(pid, name, container) {
+  if (!confirm(container ? t("confirmStopCtr", name) : t("confirmEndProc", name, pid))) return;
+  await act("/api/gpu/kill", { pid }, container ? t("stoppedMsg") : t("procEnded"), () => setTimeout(tick, 1500));
+}
+async function stopOllamaRunner(pid) {
+  if (!confirm(t("confirmStopOllama"))) return;
+  toast(t("working"), 15000);
+  try { const r = await api("/api/gpu/kill", { pid }); toast(r.how === "restarted" ? t("ollamaRestarted") : t("ollamaUnloaded")); }
+  catch (e) { toast(e.message === "NO_CONTROL" ? t("needControl") + " install-power-control.sh" : t("error") + e.message, 8000); }
+  setTimeout(() => { tick(); loadOllama(); }, 2000);
+}
+async function killRemote(server, pid, name) {
+  if (!confirm(t("confirmEndRemote", name, pid, server))) return;
+  toast(t("working"));
+  await act("/api/servers/kill", { server, pid }, t("procEnded"), loadServers);
+}
 async function toggleDesktop(on) {
   if (!confirm(on ? t("confirmDesktopOn") : t("confirmDesktopOff"))) return;
   if (await act("/api/system", { action: on ? "desktop-on" : "desktop-off" }, on ? t("desktopOnDone") : t("desktopOffDone"))) setTimeout(tick, 2500);
+}
+const fmt1 = v => v == null ? "–" : Math.round(v);
+async function setBoost(on) {
+  await act("/api/boost", { on }, on ? t("boostOnDone") : t("boostOffDone"));
+  setTimeout(tick, 1200);
 }
 async function setScreen(off) {
   await act("/api/screen", { off }, off ? t("screenOffDone") : t("screenOnDone"));
@@ -1087,6 +1354,11 @@ async function loadOllama() {
   let ms;
   try { ms = await api("/api/ollama/models"); } catch (e) { put("ollama-list", trOr([], t("ollamaDown"), 6)); return; }
   installed = new Set(ms.map(m => m.name));
+  // Ollama 有模型进程在跑、但列表里没有已加载的模型 → 正在加载（可能卡住）
+  const runner = ((stats?.gpu?.apps) || []).find(a => a.user === "ollama");
+  put("ollama-stuck", runner && !ms.some(m => m.loaded) ? `<div class="msg info" style="margin-bottom:16px;display:flex;align-items:center;gap:12px">` +
+    `<span class="grow">${t("ollamaLoading", runner.mem_mib ? (runner.mem_mib / 1024).toFixed(1) : "?")}</span>` +
+    `<button class="b sm danger" onclick="stopOllamaRunner('${runner.pid}')">${t("stopOllama")}</button></div>` : "");
   put("ollama-list", trOr(ms.map(m => `<tr><td><b>${esc(m.name)}</b><div class="faint small">${esc(m.family || "")}</div></td><td>${esc(m.params)}</td>` +
     `<td class="muted mono small">${esc(m.quant)}</td><td class="r">${size(m.size)}</td>` +
     `<td>${m.loaded ? `<span class="pill ok"><i class="dot on"></i>${t("loaded")}</span>` : `<span class="muted">${t("notLoaded")}</span>`}</td>` +
@@ -1144,6 +1416,7 @@ async function ollamaTags(name, btn) {
   catch (e) { box.querySelector(".tags").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
   box.querySelector(".tags").innerHTML = `<table>${tags.map(x => `<tr><td class="mono"><b>${esc(x.tag)}</b></td><td class="muted">${esc(x.size)}</td>` +
     `<td class="muted">${esc(x.ctx)} ${t("context")}</td><td class="muted">${esc(x.inputs)}</td><td class="r">` +
+    `<button class="b sm needs-srv" onclick="openRemote('ollama','${esc(x.tag)}')">${t("onServer")}</button> ` +
     (installed.has(x.tag) ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm primary" data-ollama-tag="${esc(x.tag)}" onclick="pullOllama('${esc(x.tag)}')">${t("download")}</button>`) +
     `</td></tr>`).join("") || `<tr><td class="empty">${t("noResults")}</td></tr>`}</table>`;
 }
@@ -1169,7 +1442,7 @@ async function loadVllm() {
       `<button class="b sm" onclick="showLogs('${c.id}','${esc(c.name)}')">${t("logs")}</button>` +
       (on ? `<button class="b sm" onclick="ctrAct('${c.id}','stop',null,loadVllm)">${t("stop")}</button>` : `<button class="b sm" onclick="ctrAct('${c.id}','start',null,loadVllm)">${t("start")}</button>`) +
       `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${esc(c.name)}',loadVllm)">${t("remove")}</button></div></td></tr>`;
-  }), t("noDeploys"), 4));
+  }).concat(remoteRows("vllm")), t("noDeploys"), 4));
   let local = [];
   try { local = await api("/api/hf/local"); } catch {}
   hfLocal = new Set(local.map(m => m.id));
@@ -1179,6 +1452,7 @@ async function loadVllm() {
     return `<tr><td><a class="mono" href="https://huggingface.co/${esc(m.id)}" target="_blank"><b>${esc(m.id)}</b></a></td><td class="r">${size(m.size)}</td><td>${st}</td><td><div class="acts">` +
       (m.complete && m.engine === "tensorfold" ? `<button class="b sm primary" onclick="openTfDeploy('${esc(m.id)}')">${t("deployTf")}</button>` : "") +
       (m.complete && m.engine !== "tensorfold" ? `<button class="b sm primary" onclick="openDeploy('${esc(m.id)}')">${t("deploy")}</button>` : "") +
+      (m.engine !== "tensorfold" ? `<button class="b sm needs-srv" onclick="openRemote('vllm','${esc(m.id)}')">${t("onServer")}</button>` : "") +
       (!m.complete && !m.downloading ? `<button class="b sm" onclick="hfDownload('${esc(m.id)}')">${t("resume")}</button>` : "") +
       (!m.downloading ? `<button class="b sm danger" onclick="act('/api/hf/delete',{repo:'${esc(m.id)}'},t('deletedDone','${esc(m.id)}'),loadVllm,t('confirmDelHf','${esc(m.id)}'))">${t("del")}</button>` : "") +
       `</div></td></tr>`;
@@ -1206,7 +1480,7 @@ async function hfSearch() {
       <div><a class="name mono" href="https://huggingface.co/${esc(r.id)}" target="_blank">${esc(r.id)}</a>
         ${params ? `<span class="chip a">${params}</span>` : ""}${r.dtypes.slice(0, 3).map(x => `<span class="chip">${esc(x)}</span>`).join("")}
         ${r.gated ? `<span class="chip" style="color:var(--warn)">${icon("key")} ${t("gated")}</span>` : ""}</div>
-      <div class="side">${have ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm primary" onclick="hfDownload('${esc(r.id)}', this)">${icon("down")} ${t("download")}</button>`}</div>
+      <div class="side"><button class="b sm needs-srv" onclick="openRemote('vllm','${esc(r.id)}')">${t("onServer")}</button>${have ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm primary" onclick="hfDownload('${esc(r.id)}', this)">${icon("down")} ${t("download")}</button>`}</div>
       <div class="foot"><span>${icon("down")} ${compact(r.downloads)}</span><span>${icon("heart")} ${compact(r.likes)}</span>
         ${r.task ? `<span>${esc(r.task)}</span>` : ""}${r.library ? `<span>${esc(r.library)}</span>` : ""}
         ${r.updated ? `<span>${icon("clock")} ${date(r.updated)}</span>` : ""}</div></div>`;
@@ -1221,23 +1495,36 @@ async function hfDownload(repo, btn) {
 }
 
 const deployDlg = $("deploy");
-$("gm").oninput = () => $("gm-val").textContent = `${Math.round($("gm").value * 100)}% ≈ ${Math.round($("gm").value * 120)} GB`;
+$("gm").oninput = () => $("gm-val").textContent = `${Math.round($("gm").value * 100)}% ≈ ${Math.round($("gm").value * 120.2)} GB`;
 function openDeploy(repo) {
   if (!vstat?.present) { toast(t("needEngine"), 4000); return; }
-  $("deploy-model").textContent = repo; $("deploy-msg").innerHTML = ""; $("gm").oninput();
-  $("extra-args").value = ""; $("args-src").textContent = "…"; deployDlg.showModal();
-  // 预填工具调用 / 推理解析器（Open WebUI 需要）
-  api("/api/vllm/recommend?model=" + encodeURIComponent(repo)).then(r => {
+  $("deploy-model").textContent = repo; $("deploy-msg").innerHTML = ""; $("gm-warn").innerHTML = ""; $("args-notes").innerHTML = "";
+  $("extra-args").value = ""; $("env-vars").value = ""; $("max-len").value = ""; $("args-src").textContent = t("loadingProfile");
+  $("gm-plan").textContent = ""; $("deploy-btn").disabled = true; deployDlg.showModal();
+  // 每个模型的推荐参数：预留显存按 权重 + KV + 开销 计算，运行参数取自 README 或模型文件，并对照当前 vLLM 版本
+  api("/api/vllm/profile?model=" + encodeURIComponent(repo)).then(r => {
     if ($("deploy-model").textContent !== repo) return;
-    if (!$("extra-args").value) $("extra-args").value = r.args;
-    $("args-src").textContent = t("argsSrc_" + r.source, r.base || "");
-  }).catch(() => $("args-src").textContent = "");
+    const p = r.plan;
+    $("gm").value = r.gpu_mem; $("gm").oninput();
+    $("gm-plan").textContent = t("planLine", p.weights_gb, p.draft_gb ? t("planDraft", p.draft_gb) : "", p.kv_gb,
+      p.kv_tokens ? t("planTokens", p.kv_tokens.toLocaleString()) : "", p.overhead_gb, p.need_gb, p.avail_gb);
+    const w = r.warn, wt = !w ? "" : w.code === "short" ? t("memShort", w.need, w.avail) + (w.stop?.length ? t("memStop", w.stop.join(", ")) : t("memFree")) : t("memReduced", w.avail);
+    $("gm-warn").innerHTML = w ? `<div class="msg ${w.code === "short" ? "err" : "info"}" style="margin:6px 0 0">${esc(wt)}</div>` : "";
+    $("extra-args").value = r.extra;
+    $("env-vars").value = Object.entries(r.env || {}).map(([k, v]) => `${k}=${v}`).join(" ");
+    $("args-src").textContent = t("profSrc_" + r.source.replace("-", "_"));
+    $("args-notes").innerHTML = (r.notes || []).map(n => {
+      const [kind, ...rest] = n.split(":"), txt = rest.join(":");
+      return `<div>${kind === "skip" ? "⊘" : kind === "warn" ? "⚠" : "✓"} <span class="mono" style="font-size:11.5px">${esc(txt)}</span></div>`;
+    }).join("");
+  }).catch(e => { $("args-src").textContent = e.message; }).finally(() => { $("deploy-btn").disabled = false; });
 }
 async function doDeploy() {
   const btn = $("deploy-btn"); btn.disabled = true;
   try {
+    const env = Object.fromEntries($("env-vars").value.trim().split(/\s+/).filter(x => x.includes("=")).map(x => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)]));
     const r = await api("/api/vllm/deploy", { model: $("deploy-model").textContent, gpu_mem: +$("gm").value,
-      max_len: $("max-len").value || null, extra: $("extra-args").value });
+      max_len: $("max-len").value || null, extra: $("extra-args").value.replace(/\s*\n\s*/g, " "), env });
     $("deploy-msg").innerHTML = `<div class="msg ok">${t("deployed", r.port)}</div>`;
     setTimeout(() => { deployDlg.close(); loadVllm(); }, 1500);
   } catch (e) { $("deploy-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
@@ -1252,6 +1539,8 @@ async function saveHfToken(clear) {
 
 // =============== Docker ===============
 async function loadContainers() {
+  const noDocker = srvData.filter(x => x.info && !x.info.docker).map(x => esc(x.name));
+  put("docker-remote-note", noDocker.length ? `<p class="note">${t("dockerRemoteNote", noDocker.join(", "))}</p>` : "");
   let cs;
   try { cs = await api("/api/docker/containers"); } catch (e) { put("ctr-list", trOr([], t("dockerErr") + esc(e.message), 5)); return; }
   put("ctr-list", trOr(cs.map(c => {
@@ -1345,6 +1634,7 @@ function tfRender() {
 }
 async function tfRefresh() { try { tfStat = await api("/api/tf/status"); tfRender(); } catch (e) { $("tf-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; } }
 ["tf-context", "tf-parallel", "tf-vision"].forEach(id => $(id).onchange = tfRender);
+$("tf-parallel").oninput = tfRender;
 function openTfDeploy(repo) {
   $("tf-model").textContent = repo; $("tf-msg").innerHTML = ""; $("tf-force").checked = false;
   tfDlg.showModal(); tfRefresh();
@@ -1381,7 +1671,9 @@ async function loadTf() {
     (st.present ? `<span class="pill ok"><i class="dot on"></i>${t("ready")}</span>` : `<span class="pill warn">${st.pulling ? t("downloading") : t("tfNeedEngine")}</span>`) + `</div>` +
     (st.present ? `<div class="muted">${t("tfEngineReady", `<span class="mono">${esc(st.image)}</span>`)}</div>`
      : st.pulling ? `<div class="muted">${t("tfEnginePulling")}</div>`
-     : `<div class="muted">${t("tfEngineMissing")}</div><div style="margin-top:12px"><button class="b primary" onclick="tfPrepare()">${icon("down")} ${t("getEngine")}</button></div>`));
+     : `<div class="muted">${t("tfEngineMissing")}</div><div style="margin-top:12px"><button class="b primary" onclick="tfPrepare()">${icon("down")} ${t("getEngine")}</button></div>`) +
+    (srvData.some(x => x.info && (x.info.arch !== "aarch64" || !x.info.docker))
+      ? `<p class="note">${t("tfRemoteNote", srvData.filter(x => x.info && (x.info.arch !== "aarch64" || !x.info.docker)).map(x => esc(x.name)).join(", "))}</p>` : ""));
   put("tf-deploys", trOr(vs.deployments.filter(c => c.engine === "tensorfold").map(c => {
     const on = c.state === "running", port = c.ports[0];
     const stp = !on ? `<span class="pill">${t("stopped")}</span>` : c.ready ? `<span class="pill ok"><i class="dot on"></i>${t("ready")}</span>` : `<span class="pill warn"><i class="dot warn"></i>${t("loadingState")}</span>`;
@@ -1505,7 +1797,8 @@ async function loadTs() {
      : d.serve_pending ? `<div class="msg info" style="margin-top:12px">${t("working")}</div>` : "") +
     (d.serve_error ? `<div class="msg err" style="margin-top:12px">${esc(d.serve_error)}</div>` : "") +
     (d.serving && base ? `<dl class="kv" style="margin-top:12px"><dt>${t("tsServeDash")}</dt><dd><a class="mono" href="${base}/" target="_blank">${esc(base)}/</a></dd>` +
-      `<dt>Open WebUI</dt><dd><a class="mono" href="${base}:8443/" target="_blank">${esc(base)}:8443/</a></dd></dl>` : "") +
+      `<dt>Open WebUI</dt><dd><a class="mono" href="${base}:8443/" target="_blank">${esc(base)}:8443/</a></dd>` +
+      `<dt>opencode</dt><dd><a class="mono" href="/open/opencode" target="_blank">${esc(base)}:10000/</a></dd></dl>` : "") +
     `<p class="note">${t("tsServeNote")}</p>`);
 }
 
@@ -1567,6 +1860,346 @@ async function opencodeInfo() {
   if (!ocDlg.open) ocDlg.showModal();
 }
 
+// =============== 远程服务器 / GPU ===============
+let srvData = [];
+const gpuStatus = st => ({ available: ["ok", t("gpuAvailable")], mine: ["mine", t("gpuMine")], shared: ["mine", t("gpuShared")], busy: ["bad", t("gpuBusy")] }[st] || ["", st]);
+function gpuTile(g, me) {
+  const [cls, label] = gpuStatus(g.status), p = g.mem_total ? 100 * g.mem_used / g.mem_total : 0;
+  const users = g.users.length ? g.users.map(u => u === me ? `<b style="color:var(--mine)">${esc(u)}</b>` : esc(u)).join(", ") : (g.status === "busy" ? t("gpuHidden") : "");
+  return `<div class="gpu ${g.status}" title="${esc(g.procs.map(x => `${x.user} · pid ${x.pid} · ${x.cmd || ""} · ${((x.mem_mib || 0) / 1024).toFixed(1)} GB`).join("\n"))}">
+    <div class="gpu-top"><b>GPU ${g.index}</b><span class="pill ${cls}">${label}</span></div>
+    <div class="gpu-name">${esc(g.name)}</div>
+    <div class="bar"><i style="width:${p}%"></i></div>
+    <div class="gpu-stats"><span>${(g.mem_used / 1024).toFixed(1)} / ${(g.mem_total / 1024).toFixed(0)} GB</span><span>${Math.round(g.util)}% · ${g.temp ?? "–"}°C</span></div>
+    <div class="gpu-users">${users}</div></div>`;
+}
+function srvHeader(sv, extra = "") {
+  const state = sv.online === null || sv.online === undefined ? `<span class="pill">${t("srvConnecting")}</span>`
+    : sv.online ? `<span class="pill ok"><i class="dot on"></i>${t("online")}</span>` : `<span class="pill bad">${t("offline")}</span>`;
+  const counts = sv.total ? `<span class="pill ok">${t("srvAvail", sv.available, sv.total)}</span>` + (sv.mine ? ` <span class="pill mine">${t("srvMine", sv.mine)}</span>` : "") : "";
+  return `<div class="srv-h"><b>${esc(sv.name)}</b><span class="faint small mono">${esc(sv.user)}@${esc(sv.host)}</span>${state}${counts}<span class="grow"></span>${extra}</div>`;
+}
+function renderRemoteOverview() {
+  put("ov-remote", srvData.length ? srvData.map(sv => `<div class="srv">${srvHeader(sv)}` +
+      (sv.gpus?.length ? `<div class="gpus">${sv.gpus.map(g => gpuTile(g, sv.user)).join("")}</div>`
+        : `<div class="empty">${sv.error ? esc(sv.error) : t("srvNoGpu")}</div>`) + `</div>`).join("")
+    : `<div class="empty">${t("srvNone")} <button class="b sm" onclick="showTab('servers')">${t("srvAdd")}</button></div>`);
+}
+function renderServersPage() {
+  put("srv-list", srvData.map(sv => {
+    const i = sv.info || {};
+    const meta = [i.hostname && `${t("srvHostname")}: <span class="mono">${esc(i.hostname)}</span>`, i.arch && `${esc(i.arch)}`,
+      i.cpus && `${i.cpus} CPU`, i.mem_total && `${t("memory")} ${gib(i.mem_avail)} / ${gib(i.mem_total)} ${t("free").toLowerCase()}`,
+      i.disk_free != null && `<span class="mono">${esc(sv.base)}</span> ${gib(i.disk_free)} ${t("free").toLowerCase()}`,
+      i.docker !== undefined && `Docker ${i.docker ? "✓" : "✗"}`].filter(Boolean).join(" · ");
+    const rows = (sv.gpus || []).map(g => {
+      const [cls, label] = gpuStatus(g.status), p = g.mem_total ? 100 * g.mem_used / g.mem_total : 0;
+      return `<tr><td><b>GPU ${g.index}</b><div class="faint small">${esc(g.name)}</div></td>` +
+        `<td style="min-width:160px"><div class="small">${(g.mem_used / 1024).toFixed(1)} / ${(g.mem_total / 1024).toFixed(0)} GB</div><div class="bar"><i style="width:${p}%"></i></div></td>` +
+        `<td class="r">${Math.round(g.util)}%</td><td class="r">${g.temp ?? "–"}°C</td><td><span class="pill ${cls}">${label}</span></td>` +
+        `<td class="small">${g.procs.map(x => `<div style="display:flex;align-items:center;gap:6px;margin:2px 0"><span class="${x.user === sv.user ? "" : "muted"}" style="${x.user === sv.user ? "color:var(--mine);font-weight:600" : ""}">${esc(x.user)}</span> <span class="faint mono">${esc(x.cmd || "")} · ${x.pid} · ${((x.mem_mib || 0) / 1024).toFixed(1)} GB</span>` +
+          (x.user === sv.user ? `<button class="b sm danger" style="height:22px;padding:0 7px" onclick="killRemote('${esc(sv.name)}','${x.pid}','${esc(x.cmd || "")}')">${t("endProc")}</button>` : "") + `</div>`).join("") || (g.status === "busy" ? `<span class="faint">${t("gpuHidden")}</span>` : "")}</td></tr>`;
+    }).join("");
+    return `<div class="card" style="margin-bottom:16px">` + srvHeader(sv,
+        (sv.online ? `<button class="b sm primary" onclick="openRemote(null, '', '${esc(sv.name)}')">${t("deployToServer")}</button>` : "") +
+        `<button class="b sm ghost" onclick="refreshServer('${esc(sv.name)}')">${t("refresh")}</button>` +
+        `<button class="b sm danger" onclick="act('/api/servers/remove',{name:'${esc(sv.name)}'},t('removed'),loadServers,t('srvConfirmRemove','${esc(sv.name)}'))">${t("remove")}</button>`) +
+      (meta ? `<div class="muted small" style="margin-bottom:10px">${meta}</div>` : "") +
+      (sv.error && !sv.online ? `<div class="msg err">${esc(sv.error)}</div>` : "") +
+      (rows ? `<div class="scroll"><table><thead><tr><th>GPU</th><th>${t("memory")}</th><th class="r">${t("util")}</th><th class="r">°C</th><th>${t("status")}</th><th>${t("srvProcs")}</th></tr></thead><tbody>${rows}</tbody></table></div>` : "") +
+      `<p class="note">${t("srvSshHint")} <code>ssh -F ~/.config/spark/ssh_config spark-${esc(sv.name)}</code></p></div>`;
+  }).join(""));
+}
+async function loadServers() {
+  try { srvData = await api("/api/servers"); } catch { return; }
+  document.body.classList.toggle("has-servers", srvData.some(x => x.online));
+  renderRemoteOverview();
+  if ($("page-servers").classList.contains("on")) renderServersPage();
+}
+async function refreshServer(name) {
+  toast(t("working"));
+  try { srvData = await api("/api/servers/refresh", { name }); renderRemoteOverview(); renderServersPage(); } catch (e) { toast(t("error") + e.message); }
+}
+async function addServer() {
+  const btn = $("srv-add-btn"); btn.disabled = true; $("srv-msg").innerHTML = `<div class="msg info">${t("srvAdding")}</div>`;
+  try {
+    const r = await api("/api/servers/add", { host: $("srv-host").value, user: $("srv-user").value, name: $("srv-name").value,
+      port: $("srv-port").value, base: $("srv-base").value, password: $("srv-pw").value });
+    $("srv-pw").value = "";
+    $("srv-msg").innerHTML = `<div class="msg ok">${t("srvAdded", esc(r.name))}</div>`;
+    await refreshServer(r.name);
+  } catch (e) {
+    $("srv-msg").innerHTML = `<div class="msg err">${e.message === "NEED_PASSWORD" ? t("srvNeedPw") : esc(e.message)}</div>`;
+  }
+  $("srv-pw").value = ""; btn.disabled = false;
+}
+setInterval(() => { if ($("page-overview").classList.contains("on") || $("page-servers").classList.contains("on")) loadServers(); }, 5000);
+
+// =============== 终端（多个网页终端，ttyd + tmux）===============
+// 每个终端 = tmux 会话 ag-shell-<id>（本机或经 SSH 在服务器上），关掉网页继续运行；打开的终端和布局记在浏览器里
+let term = { open: [], active: null, layout: 1 };
+try { Object.assign(term, JSON.parse(localStorage.getItem("spark-terms") || "{}")); } catch {}
+const termKey = x => `${x.target}|${x.sess}`;
+const termSave = () => { try { localStorage.setItem("spark-terms", JSON.stringify(term)); } catch {} };
+const termName = x => (x.target === "local" ? "Spark" : x.target) + " · " + x.sess.replace(/^shell-/, "");
+function termShow() {
+  const sel = $("term-target"), opts = [["local", t("agLocal")], ...srvData.map(s => [s.name, s.name])];
+  const cur = sel.value || "local";
+  sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join(""); sel.value = opts.some(o => o[0] === cur) ? cur : "local";
+  termRender(); loadAgents();
+}
+function termNew() {
+  const target = $("term-target").value || "local";
+  const n = 1 + Math.max(0, ...term.open.map(x => +(x.sess.match(/^shell-(\d+)/) || [0, 0])[1]));
+  const x = { target, sess: `shell-${n}-${Date.now().toString(36).slice(-3)}` };
+  term.open.push(x); term.active = termKey(x); termSave(); termRender();
+}
+function termOpen(target, sess) {
+  if (!term.open.some(x => x.target === target && x.sess === sess)) term.open.push({ target, sess });
+  term.active = `${target}|${sess}`; termSave(); termRender();
+}
+function termHide(key) {
+  term.open = term.open.filter(x => termKey(x) !== key);
+  if (term.active === key) term.active = term.open.length ? termKey(term.open[term.open.length - 1]) : null;
+  document.querySelector(`.term-pane[data-k="${CSS.escape(key)}"]`)?.remove();
+  termSave(); termRender(); setTimeout(loadAgents, 500);
+}
+async function termEnd(key) {
+  const x = term.open.find(y => termKey(y) === key) || { target: key.split("|")[0], sess: key.split("|")[1] };
+  if (!confirm(t("termConfirmEnd", termName(x)))) return;
+  try { await api("/api/agents/action", { target: x.target, action: "kill", session: "ag-" + x.sess }); } catch (e) { toast(t("error") + e.message); }
+  termHide(key);
+}
+function termRender() {
+  const grid = $("term-grid");
+  if (!term.open.some(x => termKey(x) === term.active)) term.active = term.open[0] ? termKey(term.open[0]) : null;
+  // 每个终端只建一个 iframe（切换标签 / 布局不断开重连）
+  term.open.forEach(x => {
+    const k = termKey(x);
+    if (grid.querySelector(`.term-pane[data-k="${CSS.escape(k)}"]`)) return;
+    const pane = document.createElement("div"); pane.className = "term-pane"; pane.dataset.k = k;
+    const q = [x.target, "shell", x.sess, "~"].map(a => "arg=" + encodeURIComponent(a)).join("&");
+    pane.innerHTML = `<div class="ph"><b>${esc(termName(x))}</b><span class="grow"></span>` +
+      `<button data-i18n="termHide" onclick="termHide('${esc(k)}')">${t("termHide")}</button><button class="danger" data-i18n="termEnd" onclick="termEnd('${esc(k)}')">${t("termEnd")}</button></div>` +
+      `<iframe src="/term/?${q}" allow="clipboard-read; clipboard-write"></iframe>`;
+    pane.addEventListener("mousedown", () => { if (term.active !== k) { term.active = k; termSave(); termRender(); } });
+    grid.appendChild(pane);
+  });
+  // 显示哪些：当前标签开始，按布局取 1 / 2 / 4 个
+  // 分屏：标签按每 1 / 2 / 4 个分一页，显示当前标签所在的那一页（窗格顺序与标签一致）
+  const keys = term.open.map(termKey), n = Math.min(term.layout, keys.length);
+  const start = n ? Math.floor(Math.max(0, keys.indexOf(term.active)) / term.layout) * term.layout : 0;
+  const visible = new Set(keys.slice(start, start + term.layout));
+  const shown = visible.size;
+  grid.className = `term-grid l${shown >= 3 ? 4 : shown || 1}`;
+  grid.querySelectorAll(".term-pane").forEach(p => {
+    p.classList.toggle("show", visible.has(p.dataset.k)); p.classList.toggle("focus", p.dataset.k === term.active && n > 1);
+    p.style.order = keys.indexOf(p.dataset.k);
+  });
+  $("term-empty").style.display = term.open.length ? "none" : "";
+  grid.style.display = term.open.length ? "" : "none";
+  $("term-tabs").innerHTML = term.open.map(x => { const k = termKey(x); return `<button class="term-tab ${visible.has(k) ? "on" : ""}" onclick="termOpen('${esc(x.target)}','${esc(x.sess)}')">` +
+    `${esc(termName(x))}<span class="x" onclick="event.stopPropagation();termHide('${esc(k)}')">✕</span></button>`; }).join("");
+  document.querySelectorAll("#term-layout button").forEach(b => b.classList.toggle("on", +b.dataset.l === term.layout));
+  // 后台还在运行、但没在这里打开的终端
+  const openKeys = new Set(keys);
+  const bg = (agData || []).flatMap(a => (a.sessions || []).filter(s => s.name.startsWith("ag-shell-")).map(s => ({ target: a.target, sess: s.name.slice(3) })))
+    .filter(x => !openKeys.has(termKey(x)));
+  put("term-bg", bg.length ? `<span>${t("termBg")}</span>` + bg.map(x => `<button class="b sm" onclick="termOpen('${esc(x.target)}','${esc(x.sess)}')">${esc(termName(x))}</button>` +
+    `<button class="b sm ghost" title="${t("termEnd")}" onclick="termEnd('${esc(termKey(x))}')">✕</button>`).join("") : "");
+}
+document.querySelectorAll("#term-layout button").forEach(b => b.onclick = () => { term.layout = +b.dataset.l; termSave(); termRender(); });
+
+// =============== Claude Code / Codex ===============
+let agData = [];
+const AG_TOOLS = [["claude", "Claude Code"], ["codex", "Codex"]];
+const agFolder = {};  // 目标 -> 输入框里的工作目录（重绘时保留）
+async function loadAgents(refresh) {
+  try { agData = await api("/api/agents" + (refresh ? "?refresh=1" : "")); } catch { return; }
+  renderAgents();
+  if (refresh) setTimeout(() => loadAgents(), 4000);
+}
+function agOpen(target, tool, sess, cwd) {
+  const q = [target, tool, sess, cwd || "~"].map(a => "arg=" + encodeURIComponent(a)).join("&");
+  window.open("/term/?" + q, "_blank");
+  setTimeout(() => loadAgents(true), 3000);
+}
+function agNew(target, tool) {
+  const cwd = (agFolder[target] ?? "").trim() || "~";
+  agOpen(target, tool, `${tool}-${Date.now().toString(36).slice(-5)}`, cwd);
+}
+async function agSetPath(target, tool, cur) {
+  const v = prompt(t("agPathPrompt", tool, target === "local" ? t("agLocal") : target), cur || "");
+  if (v === null) return;
+  try { agData = await api("/api/agents/action", { target, action: "path", tool, path: v.trim() }); renderAgents(); } catch (e) { toast(t("error") + e.message, 6000); }
+}
+async function agKill(target, session) {
+  if (!confirm(t("agConfirmEnd", session.replace(/^ag-/, "")))) return;
+  try { agData = await api("/api/agents/action", { target, action: "kill", session }); renderAgents(); } catch (e) { toast(t("error") + e.message, 6000); }
+}
+function renderAgents() {
+  if ($("page-terminal").classList.contains("on")) termRender();
+  // 正在输入工作目录时不重绘，免得打断输入
+  if (document.activeElement?.classList.contains("ag-folder")) return;
+  put("ag-list", agData.map(a => {
+    const sv = srvData.find(x => x.name === a.target);
+    const tg = esc(a.target), title = a.target === "local" ? t("agLocal") : esc(a.target);
+    const state = a.online === null || a.online === undefined ? `<span class="pill">${t("agChecking")}</span>`
+      : a.online ? `<span class="pill ok"><i class="dot on"></i>${t("online")}</span>` : `<span class="pill bad">${t("offline")}</span>`;
+    const tools = AG_TOOLS.map(([k, label]) => {
+      const x = a[k] || {}, manual = !!a.paths?.[k];
+      const ver = x.version ? esc(x.version.replace(/\s*\(Claude Code\)/, "").replace(/^codex-cli\s*/, "")) : "";
+      const login = !a.online ? "" : !x.path ? `<span class="pill bad">${t("agNotFound")}</span>`
+        : x.logged_in ? `<span class="pill ok">${t("agLoggedIn")}</span>` : `<span class="pill warn">${t("agNotLoggedIn")}</span>`;
+      const btns = !a.online || !x.path ? "" :
+        `<button class="b sm" title="${t("agTerminal")}" onclick="agNew('${tg}','${k}')">${t("agTerminal")}</button>` +
+        `<button class="b sm ghost" onclick="agNew('${tg}','${k}-resume')">${t("agResume")}</button>` +
+        (!x.logged_in && k === "codex" ? `<button class="b sm" onclick="agOpen('${tg}','codex-login','codex-login','~')">${t("agLogin")}</button>` : "");
+      return `<tr><td><b>${label}</b>${ver ? ` <span class="faint small mono">${ver}</span>` : ""}</td><td>${login}` +
+        (!x.logged_in && x.path && k === "claude" ? `<div class="faint small">${t("agClaudeLoginHint")}</div>` : "") + `</td>` +
+        `<td class="small"><span class="mono faint" style="word-break:break-all">${esc(x.path || "")}</span>` +
+        (a.online ? ` <span class="faint">· ${manual ? t("agManual") : t("agAuto")}</span> <a href="#" onclick="agSetPath('${tg}','${k}','${esc(a.paths?.[k] || "")}');return false">${t("agSetPath")}</a>` : "") +
+        `</td><td class="r" style="white-space:nowrap">${btns}</td></tr>`;
+    }).join("");
+    const sessions = (a.sessions || []).filter(s => !s.name.startsWith("ag-shell-")).map(s => {
+      const name = s.name.replace(/^ag-/, ""), tool = (name.match(/^(codex-login|claude-resume|codex-resume)/) || [name.split("-")[0]])[0];
+      return `<tr><td class="mono">${esc(name)}</td><td class="mono small faint" style="word-break:break-all">${esc(s.cwd || "")}</td>` +
+        `<td class="small">${s.attached ? `<span class="pill ok">${t("agAttached")}</span>` : `<span class="pill">${t("agDetached")}</span>`}` +
+        ` <span class="faint">${new Date(s.created * 1000).toLocaleString()}</span></td>` +
+        `<td class="r" style="white-space:nowrap"><button class="b sm" onclick="agOpen('${tg}','${esc(tool)}','${esc(name)}','')">${t("agOpen")}</button>` +
+        `<button class="b sm danger" onclick="agKill('${tg}','${esc(s.name)}')">${t("agEnd")}</button></td></tr>`;
+    }).join("");
+    const host = a.target === "local" ? (a.home ? `<span class="faint small mono">${esc(a.arch || "")}</span>` : "")
+      : sv ? `<span class="faint small mono">${esc(sv.user)}@${esc(sv.host)}</span>` : "";
+    return `<div class="card" style="margin-bottom:16px"><div class="srv-h"><b>${title}</b>${host}${state}<span class="grow"></span>` +
+        `<button class="b sm ghost" onclick="loadAgents(true)">${t("refresh")}</button></div>` +
+      (a.error && !a.online ? `<div class="msg err">${esc(a.error)}</div>` : "") +
+      `<div class="scroll"><table><tbody>${tools}</tbody></table></div>` +
+      (a.online ? `<div class="form" style="margin-top:12px"><div><label>${t("agFolder")}</label>` +
+        `<input class="mono ag-folder" value="${esc(agFolder[a.target] ?? "~")}" oninput="agFolder['${tg}']=this.value" placeholder="~"></div></div>` : "") +
+      `<h3 style="margin:16px 0 6px;font-size:14px">${t("agSessions")}</h3>` +
+      (sessions ? `<div class="scroll"><table><tbody>${sessions}</tbody></table></div>` : `<div class="faint small">${t("agNoSessions")}</div>`) +
+      `</div>`;
+  }).join(""));
+}
+setInterval(() => { if ($("page-agents").classList.contains("on") || $("page-terminal").classList.contains("on")) loadAgents(); }, 5000);
+
+// =============== 远程部署 ===============
+let remoteData = [];
+const rdDlg = $("rdeploy");
+let rd = { engine: "vllm", model: "", gpus: new Set(), sugg: null };
+const isFp4 = m => /(nv|mx)?fp4/i.test(m);
+async function loadRemote() {
+  try { remoteData = await api("/api/remote"); } catch { return; }
+  put("ollama-remote", trOr(remoteRows("ollama"), t("rdNone"), 4));
+
+}
+function remoteState(r) {
+  const p = r.dl?.total ? ` ${Math.round(100 * r.dl.completed / r.dl.total)}%` : "";
+  const m = { ready: ["ok", t("ready")], stopped: ["", t("stopped")], failed: ["bad", t("failed")], installing: ["warn", t("rdInstalling")],
+    downloading: ["warn", t("downloading") + p], starting: ["warn", t("loadingState")], loading: ["warn", t("loadingState")],
+    serving: ["warn", t("loadingState")], pending: ["warn", t("rdPending")] }[r.state] || ["warn", r.state];
+  return `<span class="pill ${m[0]}">${m[1]}</span>` + (r.detail && r.state !== "ready" ? `<div class="faint small" style="max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(r.detail)}">${esc(r.detail)}</div>` : "");
+}
+function remoteRows(engine) {
+  return remoteData.filter(r => r.engine === engine).map(r => {
+    const on = r.state !== "stopped";
+    return `<tr><td><b>${esc(r.model)}</b> <span class="chip" style="color:var(--mine)">@ ${esc(r.server)}</span>` +
+      `<div class="faint small mono">GPU ${r.gpus.join(",")} · ${esc(r.dir)}</div></td>` +
+      `<td class="mono small">http://127.0.0.1:${r.lport}/v1<div class="faint">${esc(r.server)}:${r.rport}</div></td><td>${remoteState(r)}</td><td><div class="acts">` +
+      `<button class="b sm" onclick="remoteLogs('${esc(r.id)}')">${t("logs")}</button>` +
+      (on ? `<button class="b sm" onclick="remoteAct('${esc(r.id)}','stop')">${t("stop")}</button>` : `<button class="b sm" onclick="remoteAct('${esc(r.id)}','start')">${t("start")}</button>`) +
+      `<button class="b sm danger" onclick="remoteAct('${esc(r.id)}','remove',t('rdConfirmRemove'))">${t("remove")}</button></div></td></tr>`;
+  });
+}
+async function remoteAct(id, action, confirmText) { await act("/api/remote/action", { id, action }, t("working"), () => { loadRemote(); loadVllm(); }, confirmText); }
+async function remoteLogs(id) {
+  showLogs.id = null; $("logs-title").textContent = t("logsTitle", id);
+  if (!logs.open) logs.showModal();
+  $("logs-body").textContent = "…";
+  try { $("logs-body").textContent = (await api("/api/remote/logs?id=" + encodeURIComponent(id))).logs || t("noLogs"); } catch (e) { $("logs-body").textContent = t("error") + e.message; }
+  $("logs-body").scrollTop = 1e9;
+}
+async function openRemote(engine, model = "", server = "") {
+  const pick = !model;  // 从通用入口打开：自己选引擎、填模型名
+  engine = engine || "vllm";
+  rd = { engine, model, gpus: new Set(), sugg: null, pick };
+  $("rd-pick").style.display = pick ? "" : "none"; $("rd-model").style.display = pick ? "none" : "";
+  $("rd-engine").value = engine; $("rd-model-input").value = "";
+  rdEnginePlaceholder();
+  $("rd-title").textContent = engine === "vllm" ? t("rdTitleVllm") : t("rdTitleOllama");
+  $("rd-model").textContent = model; $("rd-msg").innerHTML = ""; $("rd-warn").innerHTML = "";
+  $("rd-vllm").style.display = engine === "vllm" ? "" : "none";
+  const online = srvData.filter(x => x.online);
+  $("rd-server").innerHTML = online.map(x => `<option value="${esc(x.name)}">${esc(x.name)} — ${t("srvAvail", x.available, x.total)}</option>`).join("");
+  if (!online.length) { $("rd-msg").innerHTML = `<div class="msg err">${t("rdNoServer")}</div>`; }
+  $("rd-extra").value = "";
+  if (engine === "vllm") api("/api/vllm/recommend?model=" + encodeURIComponent(model)).then(r => { if (!$("rd-extra").value) $("rd-extra").value = r.args; }).catch(() => {});
+  if (server && online.some(x => x.name === server)) $("rd-server").value = server;
+  rdDlg.showModal();
+  if (online.length) await rdServerChanged();
+}
+function rdEnginePlaceholder() {
+  $("rd-model-input").placeholder = $("rd-engine").value === "vllm" ? "Qwen/Qwen3-8B" : "qwen3:8b";
+}
+$("rd-engine").onchange = () => {
+  rd.engine = $("rd-engine").value; rdEnginePlaceholder();
+  $("rd-title").textContent = rd.engine === "vllm" ? t("rdTitleVllm") : t("rdTitleOllama");
+  $("rd-vllm").style.display = rd.engine === "vllm" ? "" : "none";
+  if ($("rd-server").value) rdServerChanged();
+};
+$("rd-model-input").oninput = debounce(() => {
+  rd.model = $("rd-model-input").value.trim();
+  if (rd.sugg) {
+    $("rd-dir").value = rd.engine === "vllm" ? `${rd.sugg.base}/models/${rd.model.replace(/[^\w.-]+/g, "--")}` : `${rd.sugg.base}/ollama-models`;
+    rdRenderGpus();
+  }
+  if (rd.engine === "vllm" && rd.model.includes("/"))
+    api("/api/vllm/recommend?model=" + encodeURIComponent(rd.model)).then(r => { $("rd-extra").value = r.args; }).catch(() => {});
+}, 500);
+async function rdServerChanged() {
+  const server = $("rd-server").value;
+  try { rd.sugg = await api(`/api/remote/suggest?server=${encodeURIComponent(server)}&engine=${rd.engine}`); } catch (e) { $("rd-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
+  const g = rd.sugg.gpus;
+  rd.gpus = new Set(g.filter(x => x.status === "available").slice(0, 1).map(x => x.index));
+  $("rd-rport").value = rd.sugg.rport; $("rd-lport").value = rd.sugg.lport;
+  $("rd-dir").value = rd.engine === "vllm" ? `${rd.sugg.base}/models/${(rd.model || "MODEL").replace(/[^\w.-]+/g, "--")}` : `${rd.sugg.base}/ollama-models`;
+  rdRenderGpus();
+}
+function rdRenderGpus() {
+  const me = srvData.find(x => x.name === $("rd-server").value)?.user;
+  $("rd-gpus").innerHTML = rd.sugg.gpus.map(g => {
+    const [cls, label] = gpuStatus(g.status), sel = rd.gpus.has(g.index);
+    return `<button type="button" class="gpu ${g.status}" style="cursor:pointer;text-align:left;font:inherit;color:inherit;${sel ? "outline:2px solid var(--accent);outline-offset:1px" : ""}" onclick="rdToggle(${g.index})">
+      <div class="gpu-top"><b>${sel ? "☑" : "☐"} GPU ${g.index}</b><span class="pill ${cls}">${label}</span></div>
+      <div class="gpu-name">${esc(g.name)} · ${(g.mem_total / 1024).toFixed(0)} GB</div>
+      <div class="gpu-stats"><span>${(g.mem_used / 1024).toFixed(1)} GB ${t("used").toLowerCase()}</span><span>${Math.round(g.util)}%</span></div></button>`;
+  }).join("") || `<div class="empty">${t("srvNoGpu")}</div>`;
+  const chosen = rd.sugg.gpus.filter(g => rd.gpus.has(g.index));
+  const warns = [];
+  if (chosen.some(g => g.status === "busy" || g.status === "shared")) warns.push(t("rdBusyWarn"));
+  if (rd.engine === "vllm" && isFp4(rd.model) && chosen.some(g => (g.cc || 0) < 10)) warns.push(t("rdFp4Warn", esc(chosen.map(g => g.name)[0] || "")));
+  $("rd-warn").innerHTML = warns.map(w => `<div class="msg err">${w}</div>`).join("");
+}
+function rdToggle(i) { rd.gpus.has(i) ? rd.gpus.delete(i) : rd.gpus.add(i); rdRenderGpus(); }
+$("rd-server").onchange = rdServerChanged;
+$("rd-gm").oninput = () => $("rd-gm-val").textContent = Math.round($("rd-gm").value * 100) + "%";
+$("rd-gm").oninput();
+async function doRemoteDeploy() {
+  const btn = $("rd-btn"); btn.disabled = true;
+  try {
+    if (rd.pick) rd.model = $("rd-model-input").value.trim();
+    if (!rd.model) { $("rd-model-input").focus(); btn.disabled = false; return; }
+    const r = await api("/api/remote/deploy", { server: $("rd-server").value, engine: rd.engine, model: rd.model, gpus: [...rd.gpus],
+      rport: +$("rd-rport").value, lport: +$("rd-lport").value, dir: $("rd-dir").value,
+      gpu_mem: +$("rd-gm").value, max_len: $("rd-maxlen").value || null, extra: $("rd-extra").value });
+    $("rd-msg").innerHTML = `<div class="msg ok">${t("rdStarted", r.lport)}</div>`;
+    setTimeout(() => { rdDlg.close(); loadRemote(); loadVllm(); }, 1800);
+  } catch (e) { $("rd-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  btn.disabled = false;
+}
+setInterval(() => { if ($("page-models").classList.contains("on") || $("page-overview").classList.contains("on")) loadRemote(); }, 5000);
+
 // =============== 启动 ===============
 setTheme(document.documentElement.dataset.theme || "dark");
 applyI18n();
@@ -1575,8 +2208,9 @@ let startTab = "overview";
 try { startTab = localStorage.getItem("spark-tab") || startTab; } catch {}
 const hashTab = location.hash.slice(1);
 if (["ollama", "vllm", "tensorfold"].includes(hashTab)) { showModelSec.cur = hashTab; showTab("models"); }
-else showTab(["overview", "models", "docker", "network"].includes(hashTab) ? hashTab : startTab);
+else showTab(["overview", "models", "docker", "network", "servers", "agents", "terminal"].includes(hashTab) ? hashTab : startTab);
 tick(); setInterval(tick, 1000);
+loadServers(); loadRemote();
 pollJobs(); setInterval(pollJobs, 1500);
 setInterval(() => {
   if (!$("page-models").classList.contains("on")) return;

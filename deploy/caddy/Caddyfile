@@ -31,6 +31,18 @@ http://:11000 {
 		}
 	}
 
+	# Spark Agents: full-screen Claude Code / Codex app (SSE needs immediate flushing)
+	handle /agents* {
+		reverse_proxy 127.0.0.1:11005 {
+			flush_interval -1
+		}
+	}
+
+	# Browser terminals (ttyd): Terminal tab and the Agents tab's terminal buttons
+	handle /term* {
+		reverse_proxy 127.0.0.1:11004
+	}
+
 	handle /jupyter/* {
 		reverse_proxy 127.0.0.1:11001
 	}

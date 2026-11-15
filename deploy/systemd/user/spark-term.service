@@ -1,0 +1,13 @@
+[Unit]
+Description=Spark web terminal for Claude Code / Codex (http://localhost:11000/term/), opened from the dashboard Agents tab
+
+[Service]
+WorkingDirectory=%h
+Environment=PATH=%h/.local/share/mise/command-wrappers/bin:%h/.local/share/mise/shims:%h/.local/bin:/usr/local/bin:/usr/bin:/opt/cuda/bin
+Environment=TERM=xterm-256color
+# -a 网址传参（agent_term.py 严格校验）；-O 拒绝其他网站发起的 WebSocket；-b 配合 Caddy 子路径
+ExecStart=/usr/bin/ttyd -i 127.0.0.1 -p 11004 -b /term -a -W -O -t fontSize=14 -t disableLeaveAlert=true -t titleFixed=Spark\x20Terminal -t 'theme={"background":"#0e100d","foreground":"#e8ebe4","cursor":"#76b900","selectionBackground":"#2f4a10"}' /usr/bin/python3 -I %h/.local/share/spark/dashboard/agent_term.py
+Restart=always
+
+[Install]
+WantedBy=default.target

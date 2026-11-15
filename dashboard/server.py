@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Spark Dashboard 后端：DGX Dashboard 的轻量替代。
 # 系统/网络监控 + Ollama / vLLM 模型管理 + Docker 管理，经 Caddy (端口 11000) 统一对外。
-import glob, html, pwd, http.client, json, os, re, shlex, shutil, socket, subprocess, threading, time
+import glob, html, pwd, signal, http.client, json, os, re, shlex, shutil, socket, subprocess, threading, time
 import urllib.request, uuid, xml.etree.ElementTree as ET
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote, urlencode
@@ -634,13 +634,18 @@ def vllm_deploy(spec):
     args = ["vllm", "serve", repo, "--host", "0.0.0.0", "--port", "8000",
             "--gpu-memory-utilization", str(float(spec.get("gpu_mem") or 0.4)),
             "--served-model-name", repo]
+    extra = spec.get("extra") or ""
     if spec.get("max_len"):
         args += ["--max-model-len", str(int(spec["max_len"]))]
-    extra = spec.get("extra") or ""
-    if "--tool-call-parser" not in extra:  # Open WebUI 需要工具调用；没填就按模型自动补上
+    elif "--max-model-len" not in extra:
+        # 没指定就让 vLLM 按分到的显存自动选能放下的最大上下文（否则显存给得少时会因 KV cache 不够起不来）
+        args += ["--max-model-len", "-1"]
+    # Open WebUI 需要工具调用；聊天模型没填就按模型自动补上（语音识别 / 向量等模型不需要）
+    if "--tool-call-parser" not in extra and vllm_model_task(repo) == "chat":
         extra = f"{extra} {vllm_recommend(repo)['args']}".strip()
     args += shlex.split(extra)
-    env = ["HF_HUB_OFFLINE=1"]
+    env = ["HF_HUB_OFFLINE=1"] + [f"{k}={v}" for k, v in (spec.get("env") or {}).items()
+                                  if re.fullmatch(r"VLLM_[A-Z0-9_]+", k) and re.fullmatch(r"[\w.,:/=-]{1,200}", str(v))]
     token = read_file(HF_TOKEN_FILE)
     if token:
         env.append(f"HF_TOKEN={token}")
@@ -666,6 +671,28 @@ def _readme_flags(text):
     return (tool and tool.group(1), reason and reason.group(1), base and base.group(1))
 
 
+def vllm_model_task(repo):
+    """chat / asr / embed / rerank：按本地 config.json 的架构名与 README 的 pipeline_tag 判断。"""
+    snaps = os.path.join(hf_repo_dir(repo), "snapshots")
+    archs, tag = "", ""
+    for snap in sorted(os.listdir(snaps)) if os.path.isdir(snaps) else []:
+        try:
+            with open(os.path.join(snaps, snap, "config.json")) as f:
+                archs = " ".join(json.load(f).get("architectures") or [])
+        except (OSError, ValueError):
+            pass
+        m = re.search(r"^pipeline_tag:\s*(\S+)", read_file(os.path.join(snaps, snap, "README.md")) or "", re.M)
+        tag = m.group(1) if m else tag
+    probe = f"{archs} {tag} {repo}".lower()
+    if re.search(r"asr|whisper|speech|ctc|automatic-speech-recognition|audio-to-text|transcri", probe):
+        return "asr"
+    if re.search(r"rerank|text-classification|sequenceclassification", probe):
+        return "rerank"
+    if re.search(r"embed|sentence-similarity|feature-extraction", probe):
+        return "embed"
+    return "chat"
+
+
 def _local_readme(repo):
     snaps = os.path.join(hf_repo_dir(repo), "snapshots")
     for snap in sorted(os.listdir(snaps)) if os.path.isdir(snaps) else []:
@@ -679,7 +706,7 @@ def _guess_flags(repo):
     n = repo.lower()
     rules = [  # (名称匹配, 工具解析器, 推理解析器)
         (r"qwen3[.-]?coder", "qwen3_coder", None),
-        (r"qwen3\.[5-9]|qwen3-next|qwen3\.\d+-flash", "qwen3_xml", "qwen3"),
+        (r"qwen3\.[5-9]|qwen3-next|qwen3\.\d+-flash", "qwen3_coder", "qwen3"),  # 对话模板是 <function=...> 格式
         (r"qwen3", "hermes", "qwen3"),
         (r"qwen2|qwq", "hermes", None),
         (r"gpt-oss", "openai", "openai_gptoss"),
@@ -707,7 +734,13 @@ def _guess_flags(repo):
 
 def vllm_recommend(repo):
     """从模型 README（本地 → 原始模型）读取推荐的解析器，读不到再按模型名推断。"""
-    tool, reason, base = _readme_flags(_local_readme(repo))
+    text = _local_readme(repo)
+    if not text:
+        try:
+            text = fetch(f"https://huggingface.co/{repo}/raw/main/README.md", timeout=8, headers=hf_headers())
+        except Exception:
+            text = ""
+    tool, reason, base = _readme_flags(text)
     source = "readme" if tool else None
     if not tool and base:
         try:
@@ -724,6 +757,248 @@ def vllm_recommend(repo):
     if reason:
         args += f" --reasoning-parser {reason}"
     return {"tool": tool, "reasoning": reason, "source": source, "base": base, "args": args}
+
+
+# ---------- vLLM 部署配置：按模型给出正确的默认参数 ----------
+# 来源（按优先级）：README 里最适合单机的 `vllm serve` 命令（提到 DGX/RTX Spark、GB10 的优先）→ 对话模板 / config.json 推断。
+# 参数、解析器、架构都对照当前 vLLM 镜像实际支持的列表（vllm-args-*.txt / vllm-caps-*.json，由 `vllm serve --help=all`
+# 与注册表导出）；预留显存 = 权重 + KV cache 预算 + 运行开销，并且不超过当前可用内存。
+
+VLLM_ARGS_FILE = os.path.join(HOME, ".local/share/spark/vllm-args-26.10.txt")
+VLLM_CAPS_FILE = os.path.join(HOME, ".local/share/spark/vllm-caps-26.10.json")
+# 面板自己管理、或单卡上没意义的参数
+VLLM_MANAGED = {"--host", "--port", "--served-model-name", "--gpu-memory-utilization", "--tensor-parallel-size", "-tp",
+                "--data-parallel-size", "-dp", "--pipeline-parallel-size", "-pp", "--enable-expert-parallel",
+                "--max-model-len", "--api-key", "--download-dir", "--uvicorn-log-level"}
+GIB = 2 ** 30
+
+
+def _vllm_caps():
+    args = set(read_file(VLLM_ARGS_FILE).split())
+    try:
+        with open(VLLM_CAPS_FILE) as f:
+            caps = json.load(f)
+    except (OSError, ValueError):
+        caps = {}
+    return args, set(caps.get("archs") or []), set(caps.get("tool") or []), set(caps.get("reasoning") or [])
+
+
+def _snapshot(repo):
+    d = hf_repo_dir(repo)
+    ref = read_file(os.path.join(d, "refs", "main")).strip()
+    snap = os.path.join(d, "snapshots", ref) if ref else ""
+    if not os.path.isdir(snap):
+        snaps = sorted(glob.glob(os.path.join(d, "snapshots", "*")))
+        snap = snaps[-1] if snaps else ""
+    return snap
+
+
+def _weights_bytes(snap):
+    return sum(os.stat(p).st_size for p in glob.glob(os.path.join(snap, "**", "*"), recursive=True)
+               if p.endswith((".safetensors", ".bin", ".pt", ".pth")) and os.path.exists(p))
+
+
+def _text_cfg(cfg):
+    for k in ("text_config", "llm_config", "language_config", "thinker_config"):
+        if isinstance(cfg.get(k), dict):
+            sub = cfg[k]
+            return sub.get("text_config") if isinstance(sub.get("text_config"), dict) else sub
+    return cfg
+
+
+def _kv_per_token(cfg):
+    """每个 token 的 KV cache 字节数（bf16）；混合架构只算注意力层。算不出返回 None。"""
+    t = _text_cfg(cfg)
+    layers = t.get("num_hidden_layers")
+    pattern = t.get("layer_types") or t.get("layers_block_type")
+    if isinstance(pattern, list) and pattern:
+        layers = sum(1 for x in pattern if "attention" in str(x) and "linear" not in str(x))
+    elif isinstance(t.get("hybrid_override_pattern"), str):
+        layers = t["hybrid_override_pattern"].count("*")
+    heads = t.get("num_attention_heads")
+    kvh = t.get("num_key_value_heads") or heads
+    hd = t.get("head_dim") or (t.get("hidden_size") // heads if t.get("hidden_size") and heads else None)
+    if not (layers and kvh and hd):
+        return None
+    return 2 * layers * kvh * hd * 2
+
+
+def _readme_serve(text):
+    """挑出最适合单机的 `vllm serve` 命令，返回 (参数 token 列表, 环境变量, 来源说明)。"""
+    exports = dict(re.findall(r"^\s*export\s+([A-Z][A-Z0-9_]*)=[\"']?([^\s\"']+)", text, re.M))
+    best, best_score = None, -99
+    for m in re.finditer(r"```[^\n]*\n(.*?)```", text, re.S):
+        block = m.group(1)
+        if "vllm serve" not in block:
+            continue
+        cmd = re.sub(r"\\\s*\n", " ", block[block.index("vllm serve"):].split("\n\n")[0]).splitlines()[0]
+        ctx = text[max(0, m.start() - 2500):m.start()].lower()
+        ctx = ctx[ctx.rfind("\n#"):] if "\n#" in ctx else ctx  # 只看所在小节
+        score = 1 if best is None else 0
+        if re.search(r"dgx spark|rtx spark|gb10|single (gpu|node)", ctx):
+            score += 4
+        if re.search(r"vllm serve\s+\.\.\.|\s\.\.\.\s", cmd):  # `vllm serve ... --x` 这类片段只是示意（如超长上下文扩展）
+            score -= 10
+        if re.search(r"--(tensor-parallel-size|data-parallel-size|tp)[ =]?([2-9]|\d\d)", cmd):
+            score -= 4
+        if score > best_score:
+            pre = block[:block.index("vllm serve")]
+            env = dict(re.findall(r"\b([A-Z][A-Z0-9_]*)=([^\s\\]+)", pre.splitlines()[-1] if pre.strip() else ""))
+            best, best_score = (cmd, env, "readme-spark" if score >= 4 else "readme"), score
+    if not best or best_score < -5:
+        return [], {}, None, exports
+    cmd, env, src = best
+    try:
+        toks = shlex.split(cmd.replace("\t", " "))
+    except ValueError:
+        toks = cmd.split()
+    return toks[3:] if len(toks) > 2 else [], env, src, exports  # 去掉 vllm serve <model>
+
+
+def _template_parsers(snap, cfg):
+    tpl = read_file(os.path.join(snap, "chat_template.jinja"))
+    if not tpl:
+        try:
+            with open(os.path.join(snap, "tokenizer_config.json")) as f:
+                tpl = str(json.load(f).get("chat_template") or "")
+        except (OSError, ValueError):
+            tpl = ""
+    tool = "qwen3_coder" if "<function=" in tpl else "hermes" if "<tool_call>" in tpl else None
+    reason = "qwen3" if "<think>" in tpl and str(cfg.get("model_type", "")).startswith("qwen") else None
+    return tool, reason
+
+
+def _mem_info():
+    info = {}
+    for line in read_file("/proc/meminfo").splitlines():
+        k, _, v = line.partition(":")
+        info[k] = int(v.split()[0]) * 1024 if v.split() else 0
+    return info.get("MemTotal", 0), info.get("MemAvailable", 0)
+
+
+def vllm_profile(repo):
+    """一个已下载模型的推荐部署参数：预留显存、运行参数、环境变量，以及每一项的来由。"""
+    snap = _snapshot(repo)
+    if not snap:
+        raise RuntimeError("model is not downloaded")
+    try:
+        with open(os.path.join(snap, "config.json")) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        cfg = {}
+    sup_args, sup_archs, sup_tool, sup_reason = _vllm_caps()
+    task = vllm_model_task(repo)
+    notes, flags, env = [], [], {}
+    archs = cfg.get("architectures") or []
+    if sup_archs and archs and not any(a in sup_archs for a in archs):
+        notes.append(f"warn:architecture {archs[0]} is not in this vLLM image's model registry — it will probably fail to load")
+
+    # 1) README 推荐命令
+    toks, renv, src, exports = _readme_serve(_local_readme(repo))
+    i = 0
+    while i < len(toks):
+        tk = toks[i]
+        if not tk.startswith("-"):
+            i += 1
+            continue
+        name, _, inline = tk.partition("=")
+        val = inline or (toks[i + 1] if i + 1 < len(toks) and not toks[i + 1].startswith("--") else None)
+        i += 1 if inline or val is None else 2
+        base = name.split(".")[0].replace("_", "-")
+        if base in VLLM_MANAGED or name in VLLM_MANAGED:
+            continue
+        if val and "$" in val:  # 引用 README 里的变量（如草稿模型）
+            var = re.search(r"\$\{?([A-Z_][A-Z0-9_]*)", val).group(1)
+            real = exports.get(var)
+            if real and re.fullmatch(r"[\w.-]+/[\w.-]+", real) and _snapshot(real):
+                val = real
+            else:
+                notes.append(f"skip:{name} {val} — needs {real or var}" + (" (download it first)" if real else ""))
+                continue
+        if sup_args and base not in sup_args:
+            notes.append(f"skip:{name} — not supported by this vLLM version")
+            continue
+        if base == "--tool-call-parser" and sup_tool and val not in sup_tool:
+            notes.append(f"skip:{name} {val} — parser not in this vLLM version")
+            continue
+        if base == "--reasoning-parser" and sup_reason and val not in sup_reason:
+            notes.append(f"skip:{name} {val} — parser not in this vLLM version")
+            continue
+        flags.append([name, val])
+    dropped = {n.split(":", 1)[1].split()[0].split(".")[0].replace("_", "-") for n in notes if n.startswith("skip:")}
+    for g in dropped:
+        gone = [f for f in flags if f[0].split(".")[0].replace("_", "-") == g]
+        if gone:
+            flags = [f for f in flags if f not in gone]
+            notes.append(f"skip:{g}.* — the rest of this group is dropped too")
+    for k, v in {**renv, **{k: v for k, v in exports.items() if k.startswith("VLLM_")}}.items():
+        if k.startswith("VLLM_") and "$" not in v:
+            env[k] = v
+    have = {f[0].split(".")[0].replace("_", "-") for f in flags}
+
+    # 2) 补充推断的参数
+    if cfg.get("auto_map") and "--trust-remote-code" not in have:
+        flags.append(["--trust-remote-code", None])
+        notes.append("auto:--trust-remote-code — the model ships custom code (auto_map)")
+    if task == "chat" and "--tool-call-parser" not in have:
+        ttool, treason = _template_parsers(snap, cfg)
+        rec = vllm_recommend(repo)
+        tool = ttool or rec["tool"]
+        if tool and (not sup_tool or tool in sup_tool):
+            flags += [["--enable-auto-tool-choice", None], ["--tool-call-parser", tool]]
+            notes.append(f"auto:--tool-call-parser {tool} — from the " + ("chat template" if ttool else "model name"))
+        reason = treason or rec["reasoning"]
+        if reason and "--reasoning-parser" not in have and (not sup_reason or reason in sup_reason):
+            flags.append(["--reasoning-parser", reason])
+    elif task != "chat":
+        notes.append(f"auto:{task} model — chat tool / reasoning parsers are not used")
+    if "--tool-call-parser" in have and "--enable-auto-tool-choice" not in have:
+        flags.append(["--enable-auto-tool-choice", None])
+    # 并发上限：vLLM 默认 256，单机自用用不到。混合架构（DeltaNet / Mamba 层）每个并发还要一块状态缓存，
+    # 预算小时 256 放不下会直接起不来（max_num_seqs exceeds available Mamba cache blocks）
+    if "--max-num-seqs" not in have and task in ("chat", "asr"):
+        t0 = _text_cfg(cfg)
+        pattern = " ".join(map(str, t0.get("layer_types") or t0.get("layers_block_type") or [])) + str(t0.get("hybrid_override_pattern") or "")
+        hybrid = bool(re.search(r"linear|mamba|M", pattern)) or "mamba" in json.dumps(cfg).lower()[:20000]
+        flags.append(["--max-num-seqs", "8" if hybrid else "16"])
+        notes.append(f"auto:--max-num-seqs {'8' if hybrid else '16'} — " + ("hybrid model: each concurrent request needs its own state cache"
+                                                                          if hybrid else "enough for single-machine use"))
+
+    # 3) 预留显存（统一内存：vLLM 按 比例 × 总内存 申请，启动时必须有这么多空闲）
+    total, avail = _mem_info()
+    weights = _weights_bytes(snap)
+    kvpt = _kv_per_token(cfg)
+    t = _text_cfg(cfg)
+    max_pos = t.get("max_position_embeddings") or t.get("max_seq_len") or 131072
+    target_tokens = min(max_pos, 131072)
+    kv = min(max(kvpt * target_tokens, 4 * GIB), 24 * GIB) if kvpt else min(max(0.2 * weights, 4 * GIB), 16 * GIB)
+    vision = any(k in cfg for k in ("vision_config", "visual", "audio_config")) or "VL" in repo
+    overhead = 4 * GIB + (2 * GIB if vision else 0)
+    spec = next((f[1] for f in flags if f[0].replace("_", "-").startswith("--speculative-config") and f[1]
+                 and re.fullmatch(r"[\w.-]+/[\w.-]+", f[1])), None)
+    draft = _weights_bytes(_snapshot(spec)) if spec else 0
+    need = weights + draft + kv + overhead
+    util = need / total if total else 0.4
+    readme_util = next((float(v) for k, v in re.findall(r"(--gpu-memory-utilization)[ =]([\d.]+)", " ".join(toks))), None)
+    if src == "readme-spark" and readme_util:
+        util = max(util, min(readme_util, 0.95))
+    cap = (avail - 3 * GIB) / total if total else 0.9
+    minimum = (weights + draft + overhead + 2 * GIB) / total if total else 0
+    warn = None
+    if util > cap:
+        if cap < minimum:  # 现在放不下：保持正确的需求值，提示先停掉占内存的模型
+            running = [c["labels"].get("spark.model") or c["name"] for c in containers()
+                       if c["state"] == "running" and is_model_container(c)]
+            warn = {"code": "short", "need": round(need / GIB), "avail": round(avail / GIB), "stop": running}
+        else:
+            warn = {"code": "reduced", "avail": round(avail / GIB)}
+            util = cap
+    util = min(max(round(util + 0.005, 2), 0.05), 0.95)
+    return {"gpu_mem": util, "max_len": None, "extra": " ".join(n if v is None else f"{n} {shlex.quote(v)}" for n, v in flags),
+            "env": env, "notes": notes, "warn": warn, "source": src or "auto", "task": task,
+            "plan": {"weights_gb": round(weights / GIB, 1), "draft_gb": round(draft / GIB, 1), "kv_gb": round(kv / GIB, 1),
+                     "overhead_gb": round(overhead / GIB, 1), "need_gb": round(need / GIB, 1), "total_gb": round(total / GIB, 1),
+                     "avail_gb": round(avail / GIB, 1), "kv_tokens": int(kv // kvpt) if kvpt else None}}
 
 
 def is_model_container(c):
@@ -884,8 +1159,9 @@ def tf_deploy(spec):
     context = int(spec.get("context") or 262144)
     parallel = int(spec.get("parallel") or 2)
     vision = bool(spec.get("vision", True))
-    if not (1 <= context <= 262144 and 1 <= parallel <= 5):
-        raise RuntimeError("context must be ≤ 262144 and parallel 1–5")
+    # parallel 不设上限：放不下时 TensorFold 启动时会自己拒绝（见容器日志）
+    if not (1 <= context <= 262144 and parallel >= 1):
+        raise RuntimeError("context must be ≤ 262144 and parallel ≥ 1")
     labels = tf_image()
     if labels is None:
         raise RuntimeError("ENGINE_MISSING")
@@ -1068,7 +1344,8 @@ def ts_up(args, retried=False):
 
 ts_serve_state = {"running": False, "enable_url": None, "error": None}
 TS_SERVE = [["--https=443", "http://127.0.0.1:11000"],   # 面板
-            ["--https=8443", "http://127.0.0.1:8080"]]   # Open WebUI
+            ["--https=8443", "http://127.0.0.1:8080"],   # Open WebUI
+            ["--https=10000", "http://127.0.0.1:4096"]]  # opencode（有密码保护）
 
 
 def ts_serve_on():
@@ -1168,13 +1445,23 @@ def opencode_desired():
                               "name": f"Spark · {'TensorFold' if engine == 'tensorfold' else 'vLLM'} :{port}",
                               "options": {"baseURL": f"http://127.0.0.1:{port}/v1"}, "models": models}
             order += [(0 if engine == "tensorfold" else 1, f"{pid}/{mid}") for mid in models]
+    for r in remote_deployments_view():
+        if not r["ready"]:
+            continue
+        pid = f"spark-remote-{r['server']}-{r['lport']}"
+        label = f"{r['model']} ({'vLLM' if r['engine'] == 'vllm' else 'Ollama'} @ {r['server']})"
+        providers[pid] = {"npm": "@ai-sdk/openai-compatible", "name": f"Spark · {r['server']} :{r['lport']}",
+                          "options": {"baseURL": f"http://127.0.0.1:{r['lport']}/v1"},
+                          "models": {r["model"]: {"name": label, "tool_call": True}}}
+        order.append((3, f"{pid}/{r['model']}"))
     tags = try_ollama("/api/tags") or {}
     om = {}
     for m in tags.get("models", []):
         tools, ctx = _ollama_model_info(m)
         if tools:  # opencode 要靠工具调用读写文件、执行命令
             om[m["name"]] = {"name": f"{m['name']} (Ollama)", "tool_call": True,
-                             **({"limit": {"context": int(ctx), "output": 8192}} if ctx else {})}
+                             # Ollama 按请求的上下文分配内存，模型标称的 256K 很容易撑爆统一内存
+                             **({"limit": {"context": min(int(ctx), 32768), "output": 8192}} if ctx else {})}
     if om:
         providers["spark-ollama"] = {"npm": "@ai-sdk/openai-compatible", "name": "Spark · Ollama",
                                      "options": {"baseURL": "http://127.0.0.1:11434/v1"}, "models": om}
@@ -1205,6 +1492,688 @@ def opencode_status():
             "models": [f"{pid}/{mid}" for pid, p in (cfg.get("provider") or {}).items() for mid in p.get("models", {})]}
 
 
+# ---------- 远程服务器：SSH 免密登录 + GPU 监控 ----------
+# 面板专用密钥 ~/.ssh/id_spark 与 ssh 配置 ~/.config/spark/ssh_config（ControlMaster 复用连接，轮询很轻）。
+# 添加服务器时用一次性密码经 ssh-copy-id 装上公钥，密码不落盘。
+
+SSH_DIR = os.path.join(HOME, ".ssh")
+SSH_KEY = os.path.join(SSH_DIR, "id_spark")
+SSH_CFG = os.path.join(CONF, "ssh_config")
+SERVERS_FILE = os.path.join(CONF, "servers.json")
+remote_state = {}  # 服务器名 -> 最近一次轮询结果
+
+
+def servers():
+    return _read_json(SERVERS_FILE, [])
+
+
+def ssh_alias(srv):
+    return "spark-" + srv["name"]
+
+
+def write_ssh_config(lst):
+    lines = []
+    for srv in lst:
+        lines += [f"Host {ssh_alias(srv)}", f"  HostName {srv['host']}", f"  User {srv['user']}",
+                  f"  Port {srv.get('port', 22)}", f"  IdentityFile {SSH_KEY}", "  IdentitiesOnly yes",
+                  "  ControlMaster auto", f"  ControlPath {SSH_DIR}/cm-spark-%C", "  ControlPersist 10m",
+                  "  ServerAliveInterval 30", "  StrictHostKeyChecking accept-new",
+                  f"  UserKnownHostsFile {os.path.join(CONF, 'known_hosts')}", ""]
+    os.makedirs(CONF, exist_ok=True)
+    with open(os.open(SSH_CFG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write("\n".join(lines))
+
+
+def save_servers(lst):
+    _write_json(SERVERS_FILE, lst)
+    write_ssh_config(lst)
+
+
+def ensure_ssh_key():
+    if not os.path.exists(SSH_KEY):
+        os.makedirs(SSH_DIR, mode=0o700, exist_ok=True)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "spark-dashboard", "-f", SSH_KEY],
+                       check=True, capture_output=True)
+
+
+def ssh_cmd(srv, *args):
+    return ["ssh", "-F", SSH_CFG, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", ssh_alias(srv), *args]
+
+
+def remote_run(srv, script, timeout=30):
+    r = subprocess.run(ssh_cmd(srv, "bash -s"), input=script, capture_output=True, text=True, timeout=timeout)
+    return r.returncode, r.stdout, r.stderr.strip()
+
+
+def server_add(body):
+    host = (body.get("host") or "").strip()
+    user = (body.get("user") or "").strip()
+    if not re.fullmatch(r"[\w.-]+", host) or not re.fullmatch(r"[\w.-]+", user):
+        raise RuntimeError("invalid host or user")
+    name = re.sub(r"[^a-zA-Z0-9-]", "", body.get("name") or host.split(".")[0])[:32] or "server"
+    base = (body.get("base") or f"/scratch/{user}/spark").rstrip("/")
+    if not re.fullmatch(r"/[\w./-]+", base):
+        raise RuntimeError("invalid base directory")
+    srv = {"name": name, "host": host, "user": user, "port": int(body.get("port") or 22), "base": base}
+    save_servers([x for x in servers() if x["name"] != name] + [srv])
+    ensure_ssh_key()
+    if remote_run(srv, "true", timeout=20)[0] == 0:
+        return {"ok": True, "name": name, "key": "already installed"}
+    password = body.get("password") or ""
+    if not password:
+        raise RuntimeError("NEED_PASSWORD")
+    # 一次性 askpass：密码只经环境变量传给这一次 ssh-copy-id
+    askpass = os.path.join(CONF, ".askpass.sh")
+    with open(os.open(askpass, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o700), "w") as f:
+        f.write('#!/bin/sh\nprintf "%s\\n" "$SPARK_SSH_PASSWORD"\n')
+    env = {**os.environ, "SSH_ASKPASS": askpass, "SSH_ASKPASS_REQUIRE": "force", "SPARK_SSH_PASSWORD": password,
+           "DISPLAY": os.environ.get("DISPLAY", ":0")}
+    try:
+        r = subprocess.run(["ssh-copy-id", "-F", SSH_CFG, "-i", SSH_KEY + ".pub",
+                            "-o", "ControlMaster=no", "-o", "ControlPath=none", ssh_alias(srv)],
+                           env=env, capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL,
+                           start_new_session=True)
+    finally:
+        env.pop("SPARK_SSH_PASSWORD", None)
+    if remote_run(srv, "true", timeout=20)[0] != 0:
+        msg = (r.stderr or r.stdout or "").strip().splitlines()
+        raise RuntimeError("key install failed: " + (msg[-1] if msg else "check the password"))
+    return {"ok": True, "name": name, "key": "installed"}
+
+
+def server_remove(name):
+    srv = next((x for x in servers() if x["name"] == name), None)
+    if srv:
+        subprocess.run(["ssh", "-F", SSH_CFG, "-O", "exit", ssh_alias(srv)], capture_output=True, timeout=10)
+    save_servers([x for x in servers() if x["name"] != name])
+    remote_state.pop(name, None)
+
+
+GPU_PROBE = r"""
+echo '##INFO'; hostname; uname -m; nproc; awk '/MemTotal|MemAvailable/{print $2}' /proc/meminfo
+d="$BASE"; while [ ! -d "$d" ]; do d=$(dirname "$d"); done; df -Pk "$d" | tail -1
+if docker info >/dev/null 2>&1; then echo docker_ok; else echo docker_no; fi
+echo '##GPU'; nvidia-smi --query-gpu=index,uuid,name,memory.total,memory.used,utilization.gpu,temperature.gpu,compute_cap --format=csv,noheader,nounits 2>/dev/null
+echo '##APPS'; nvidia-smi --query-compute-apps=gpu_uuid,pid,used_memory --format=csv,noheader,nounits 2>/dev/null
+echo '##PS'; pids=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null | tr -d ' ' | paste -sd, -)
+[ -n "$pids" ] && ps -o pid=,user:32=,etimes=,comm= -p "$pids" 2>/dev/null
+echo '##END'
+"""
+
+
+def parse_probe(srv, out):
+    sec, data = None, {"INFO": [], "GPU": [], "APPS": [], "PS": []}
+    for line in out.splitlines():
+        if line.startswith("##"):
+            sec = line[2:]
+            continue
+        if sec in data and line.strip():
+            data[sec].append(line.strip())
+    info = data["INFO"]
+    disk = info[5].split() if len(info) > 5 else []
+    ps = {}
+    for line in data["PS"]:
+        parts = line.split(None, 3)
+        if len(parts) >= 3:
+            ps[parts[0]] = {"user": parts[1], "secs": int(parts[2]) if parts[2].isdigit() else None,
+                            "cmd": parts[3] if len(parts) > 3 else ""}
+    apps = {}
+    for line in data["APPS"]:
+        uuid_, pid, mem = [x.strip() for x in line.split(",")]
+        apps.setdefault(uuid_, []).append({"pid": pid, "mem_mib": num(mem), **ps.get(pid, {"user": "?"})})
+    gpus = []
+    for line in data["GPU"]:
+        idx, uuid_, name, total, used, util, temp, cap = [x.strip() for x in line.split(",")]
+        procs = apps.get(uuid_, [])
+        users = sorted({p["user"] for p in procs})
+        mine = srv["user"] in users
+        others = [u for u in users if u != srv["user"]]
+        used_mib, util_pct = num(used) or 0, num(util) or 0
+        if mine and others:
+            status = "shared"
+        elif mine:
+            status = "mine"
+        elif others or used_mib > 1024 or util_pct > 5:
+            status = "busy"          # 别人在用（或看不到进程但显存/算力被占）
+        else:
+            status = "available"
+        gpus.append({"index": int(idx), "name": name.replace("NVIDIA ", ""), "mem_total": num(total), "mem_used": used_mib,
+                     "cc": num(cap),
+                     "util": util_pct, "temp": num(temp), "status": status, "users": users, "procs": procs})
+    return {"online": True, "error": None, "updated": time.time(), "gpus": gpus,
+            "info": {"hostname": info[0] if info else None, "arch": info[1] if len(info) > 1 else None,
+                     "cpus": int(info[2]) if len(info) > 2 and info[2].isdigit() else None,
+                     "mem_total": int(info[3]) * 1024 if len(info) > 3 and info[3].isdigit() else None,
+                     "mem_avail": int(info[4]) * 1024 if len(info) > 4 and info[4].isdigit() else None,
+                     "disk_free": int(disk[3]) * 1024 if len(disk) > 3 and disk[3].isdigit() else None,
+                     "docker": "docker_ok" in info}}
+
+
+def poll_server(srv):
+    try:
+        poll_remote_deps(srv)
+    except Exception:
+        pass
+    try:
+        code, out, err = remote_run(srv, f"BASE={shlex.quote(srv['base'])}\n" + GPU_PROBE, timeout=25)
+        if code != 0 or "##END" not in out:
+            raise RuntimeError(err.splitlines()[-1] if err else f"ssh exit {code}")
+        remote_state[srv["name"]] = parse_probe(srv, out)
+    except Exception as e:
+        old = remote_state.get(srv["name"], {})
+        remote_state[srv["name"]] = {**old, "online": False, "error": str(e)[:200], "updated": time.time()}
+
+
+def remote_poll_loop():
+    while True:
+        lst = servers()
+        threads = [threading.Thread(target=poll_server, args=(srv,), daemon=True) for srv in lst]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+        time.sleep(10)
+
+
+def remote_gpu_kill(server, pid):
+    srv = server_by_name(server)
+    pid = str(int(pid))
+    procs = [x for g in (remote_state.get(server, {}).get("gpus") or []) for x in g["procs"]]
+    proc = next((x for x in procs if x["pid"] == pid), None)
+    if not proc or proc.get("user") != srv["user"]:
+        raise RuntimeError("only your own GPU processes on this server can be ended")
+    remote_run(srv, f"kill {pid} 2>/dev/null; for i in 1 2 3 4 5; do kill -0 {pid} 2>/dev/null || exit 0; sleep 1; done; kill -9 {pid}",
+               timeout=30)
+    poll_server(srv)
+    return {"ok": True}
+
+
+def servers_view():
+    out = []
+    for srv in servers():
+        st = remote_state.get(srv["name"], {"online": None})
+        gpus = st.get("gpus") or []
+        out.append({**srv, **st, "available": sum(1 for g in gpus if g["status"] == "available"),
+                    "mine": sum(1 for g in gpus if g["status"] in ("mine", "shared")), "total": len(gpus)})
+    return out
+
+
+# ---------- Claude Code / Codex：本机与远程服务器上的网页终端会话 ----------
+# 网页终端由 ttyd（用户服务 spark-term，/term/）提供，每次连接调用 agent_term.py，
+# 在 tmux 会话里运行（关掉网页继续运行）。这里只负责探测版本/登录状态、列出和结束会话。
+
+AGENT_LAUNCH = os.path.join(HERE, "agent-launch.sh")
+AGENTS_FILE = os.path.join(CONF, "agents.json")  # 手动指定的程序路径 {目标: {"claude": 路径, "codex": 路径}}
+agent_state = {}  # 目标 -> 最近一次探测结果
+agent_busy = set()
+
+
+def _agent_parse(out):
+    line = next((x for x in out.splitlines() if x.startswith("@@SPARK@@")), None)
+    if not line:
+        raise RuntimeError("no status")
+    return json.loads(line[len("@@SPARK@@"):])
+
+
+def agent_probe(target):
+    over = _read_json(AGENTS_FILE, {}).get(target) or {}
+    args = ["status", over.get("claude", ""), over.get("codex", "")]
+    try:
+        if target == "local":
+            r = subprocess.run(["bash", "-i", AGENT_LAUNCH, *args], capture_output=True, text=True, errors="replace", timeout=60,
+                               stdin=subprocess.DEVNULL,
+                               env={**os.environ, **USER_ENV, "PATH": f"{HOME}/.local/share/mise/command-wrappers/bin:"
+                                    f"{HOME}/.local/share/mise/shims:{HOME}/.local/bin:/usr/local/bin:/usr/bin"})
+        else:
+            srv = server_by_name(target)
+            with open(AGENT_LAUNCH) as f:
+                r = subprocess.run(ssh_cmd(srv, "bash -i -s " + " ".join(shlex.quote(a) for a in args)),
+                                   input=f.read(), capture_output=True, text=True, errors="replace", timeout=90)
+        agent_state[target] = {**_agent_parse(r.stdout), "online": True, "error": None, "updated": time.time()}
+    except Exception as e:
+        agent_state[target] = {**agent_state.get(target, {}), "online": False, "error": str(e)[:200],
+                               "updated": time.time()}
+    finally:
+        agent_busy.discard(target)
+
+
+def agents_view(refresh=False):
+    """立即返回缓存；超过 20 秒（或要求刷新）就在后台重新探测。"""
+    out = []
+    for t in ["local"] + [s["name"] for s in servers()]:
+        st = agent_state.get(t)
+        if (refresh or not st or time.time() - st["updated"] > 20) and t not in agent_busy:
+            agent_busy.add(t)
+            threading.Thread(target=agent_probe, args=(t,), daemon=True).start()
+        out.append({"target": t, "paths": _read_json(AGENTS_FILE, {}).get(t) or {}, **(st or {"online": None})})
+    return out
+
+
+def agent_action(body):
+    target = body.get("target") or ""
+    if target != "local":
+        srv = server_by_name(target)
+    if body.get("action") == "kill":
+        sess = body.get("session") or ""
+        if not re.fullmatch(r"ag-[A-Za-z0-9_-]{1,40}", sess):
+            raise RuntimeError("invalid session")
+        cmd = f"tmux kill-session -t {shlex.quote(sess)}"
+        if target == "local":
+            subprocess.run(["sh", "-c", cmd], env={**os.environ, **USER_ENV}, capture_output=True, timeout=20)
+        else:
+            remote_run(srv, cmd, timeout=30)
+    elif body.get("action") == "path":  # 手动指定程序路径（留空 = 自动检测）
+        tool, path = body.get("tool"), (body.get("path") or "").strip()
+        if tool not in ("claude", "codex") or (path and not re.fullmatch(r"/[\w./+@-]{1,300}", path)):
+            raise RuntimeError("invalid path")
+        cfg = _read_json(AGENTS_FILE, {})
+        cfg.setdefault(target, {})[tool] = path
+        if not path:
+            cfg[target].pop(tool)
+        _write_json(AGENTS_FILE, cfg)
+    else:
+        raise RuntimeError("unknown action")
+    agent_probe(target)
+    return agents_view()
+
+
+
+# ---------- 远程部署（vLLM / Ollama）：自动安装、下载、启动、端口转发回本机 ----------
+# 每个部署 = 远程 <base>/deploy/<id>/run.sh（setsid nohup 后台运行，SSH 断开、面板重启都不影响），
+# 依次：按需安装 → 下载模型 → 启动服务，每步写 status.json。本机用 systemd-run 的 ssh -L 单元把端口转发回来。
+
+REMOTE_FILE = os.path.join(CONF, "remote.json")
+remote_live = {}  # 部署 id -> 最近一次远程探测结果
+
+
+def remote_deps():
+    return _read_json(REMOTE_FILE, [])
+
+
+def save_remote_deps(lst):
+    _write_json(REMOTE_FILE, lst)
+
+
+def server_by_name(name):
+    srv = next((x for x in servers() if x["name"] == name), None)
+    if not srv:
+        raise RuntimeError(f"unknown server {name}")
+    return srv
+
+
+def remote_put(srv, path, content, mode="600"):
+    code, out, err = remote_run(srv, f"mkdir -p {shlex.quote(os.path.dirname(path))} && cat > {shlex.quote(path)} "
+                                     f"<<'SPARK_EOF'\n{content}\nSPARK_EOF\nchmod {mode} {shlex.quote(path)}", timeout=60)
+    if code != 0:
+        raise RuntimeError(f"upload failed: {err}")
+
+
+RUN_COMMON = r"""set -u
+B=__BASE__; D=$B/deploy/__ID__
+mkdir -p "$D" "$B/bin" "$B/cache/tmp"
+cd "$D"
+# 缓存全部放在 base 下，避免占用家目录配额
+export UV_CACHE_DIR=$B/cache/uv UV_PYTHON_INSTALL_DIR=$B/python XDG_CACHE_HOME=$B/cache TMPDIR=$B/cache/tmp
+export PIP_CACHE_DIR=$B/cache/pip HF_HOME=$B/hf
+[ -f "$D/env" ] && . "$D/env"
+st() { printf '{"step":"%s","detail":"%s","time":%s}\n' "$1" "${2:-}" "$(date +%s)" > "$D/status.json"; }
+fail() { st failed "$1"; exit 1; }
+if ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]__RPORT__$"; then fail "port __RPORT__ is already in use on this server"; fi
+"""
+
+RUN_VLLM = r"""
+if [ ! -x "$B/vllm-venv/bin/vllm" ]; then
+  st installing "uv"
+  [ -x "$B/bin/uv" ] || { curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$B/bin" UV_NO_MODIFY_PATH=1 sh >> log 2>&1; } || fail "uv install failed"
+  st installing "Python 3.12 + vLLM (several GB, first time only)"
+  "$B/bin/uv" venv --python 3.12 "$B/vllm-venv" >> log 2>&1 || fail "venv creation failed"
+  "$B/bin/uv" pip install --python "$B/vllm-venv/bin/python" vllm >> log 2>&1 || fail "pip install vllm failed (see log)"
+fi
+# vLLM 启动时编译内核要用 ninja（服务器上通常没有）；pip 版自带二进制，无需 root
+if [ ! -x "$B/vllm-venv/bin/ninja" ]; then
+  st installing "ninja"
+  "$B/bin/uv" pip install --python "$B/vllm-venv/bin/python" ninja >> log 2>&1 || fail "pip install ninja failed (see log)"
+fi
+export PATH="$B/vllm-venv/bin:$PATH"
+# 服务器通常没装 CUDA 开发包（无 nvcc），不能现场编译 FlashInfer 内核：先下载预编译内核，再关掉需要 JIT 的采样器
+if [ ! -f "$B/vllm-venv/.kernels" ]; then
+  st installing "prebuilt kernels"
+  vllm download-kernels >> log 2>&1 && touch "$B/vllm-venv/.kernels"
+fi
+command -v nvcc >/dev/null || export VLLM_USE_FLASHINFER_SAMPLER=0
+M=__MODEL_DIR__
+if [ ! -f "$M/.spark-complete" ]; then
+  st downloading ""
+  SPARK_LOCAL_DIR="$M" python3 "$B/bin/hf_fetch.py" __REPO__ "$D/dl" >> log 2>&1 || fail "download failed (see log)"
+fi
+st starting ""
+export CUDA_VISIBLE_DEVICES=__GPUS__
+exec "$B/vllm-venv/bin/vllm" serve "$M" --served-model-name __REPO__ --host 127.0.0.1 --port __RPORT__ __ARGS__ >> log 2>&1
+"""
+
+RUN_OLLAMA = r"""
+O=$B/ollama/bin/ollama
+if [ ! -x "$O" ]; then
+  st installing "Ollama (first time only)"
+  a=amd64; [ "$(uname -m)" = aarch64 ] && a=arm64
+  mkdir -p "$B/ollama"
+  { curl -fsSL "https://ollama.com/download/ollama-linux-$a.tgz" | tar -xz -C "$B/ollama"; } >> log 2>&1 \
+    || { curl -fsSL "https://ollama.com/download/ollama-linux-$a.tar.zst" | tar --zstd -x -C "$B/ollama"; } >> log 2>&1 \
+    || fail "Ollama download failed (see log)"
+  [ -x "$O" ] || fail "Ollama binary not found after install"
+fi
+export OLLAMA_HOST=127.0.0.1:__RPORT__ OLLAMA_MODELS=__MODEL_DIR__ OLLAMA_KEEP_ALIVE=-1 CUDA_VISIBLE_DEVICES=__GPUS__
+# 关掉 Vulkan：CUDA_VISIBLE_DEVICES 管不住它，否则 Ollama 会把模型放到别的（可能是别人的）GPU 上
+export GGML_VK_VISIBLE_DEVICES=-1 OLLAMA_VULKAN=0
+mkdir -p "$OLLAMA_MODELS"
+st starting "ollama serve"
+"$O" serve >> log 2>&1 &
+SP=$!
+for i in $(seq 90); do curl -s "http://$OLLAMA_HOST/api/version" >/dev/null && break; sleep 1; done
+st downloading ""
+"$O" pull __REPO__ > pull.log 2>&1 || { kill $SP; fail "ollama pull failed (see log)"; }
+st loading ""
+curl -s "http://$OLLAMA_HOST/api/generate" -d '{"model":"'__REPO__'","keep_alive":-1}' >/dev/null
+st serving ""
+wait $SP
+"""
+
+
+def remote_deploy(body):
+    srv = server_by_name(body["server"])
+    engine = body.get("engine")
+    if engine not in ("vllm", "ollama"):
+        raise RuntimeError("remote engine must be vllm or ollama")
+    model = body["model"].strip()
+    if not re.fullmatch(r"[\w./:-]+", model):
+        raise RuntimeError("invalid model name")
+    gpus = sorted({int(g) for g in body.get("gpus") or []})
+    if not gpus:
+        raise RuntimeError("choose at least one GPU")
+    rport = int(body.get("rport") or (8000 if engine == "vllm" else 11434))
+    lport = int(body.get("lport") or rport)
+    if not (1024 <= rport <= 65535 and 1024 <= lport <= 65535):
+        raise RuntimeError("ports must be 1024–65535")
+    if any(d["lport"] == lport for d in remote_deps()) or (port_open(lport) and not body.get("force_port")):
+        raise RuntimeError(f"local port {lport} is already in use — pick another local port")
+    folder = re.sub(r"[^\w.-]+", "--", model)
+    default_dir = f"{srv['base']}/models/{folder}" if engine == "vllm" else f"{srv['base']}/ollama-models"
+    model_dir = (body.get("dir") or default_dir).rstrip("/")
+    if not re.fullmatch(r"/[\w./-]+", model_dir):
+        raise RuntimeError("invalid model directory")
+    did = f"{engine}-{folder.lower()[:40]}-{rport}"
+    args = ""
+    if engine == "vllm":
+        extra = body.get("extra") or ""
+        if "--tool-call-parser" not in extra:
+            extra = f"{extra} {vllm_recommend(model)['args']}".strip()
+        args = (f"--tensor-parallel-size {len(gpus)} --gpu-memory-utilization {float(body.get('gpu_mem') or 0.9)} "
+                + (f"--max-model-len {int(body['max_len'])} " if body.get("max_len") else "")
+                + " ".join(shlex.quote(a) for a in shlex.split(extra)))
+    script = (RUN_COMMON + (RUN_VLLM if engine == "vllm" else RUN_OLLAMA)) \
+        .replace("__BASE__", shlex.quote(srv["base"])).replace("__ID__", did) \
+        .replace("__RPORT__", str(rport)).replace("__MODEL_DIR__", shlex.quote(model_dir)) \
+        .replace("__REPO__", shlex.quote(model)).replace("__GPUS__", ",".join(map(str, gpus))).replace("__ARGS__", args)
+    d = f"{srv['base']}/deploy/{did}"
+    remote_put(srv, f"{d}/run.sh", script, "700")
+    if engine == "vllm":
+        with open(os.path.join(HERE, "hf_fetch.py")) as f:
+            remote_put(srv, f"{srv['base']}/bin/hf_fetch.py", f.read(), "700")
+    token = read_file(HF_TOKEN_FILE)
+    remote_put(srv, f"{d}/env", f"export HF_TOKEN={shlex.quote(token)}" if token else "", "600")
+    rec = {"id": did, "server": srv["name"], "engine": engine, "model": model, "rport": rport, "lport": lport,
+           "gpus": gpus, "dir": model_dir, "created": time.time(), "want": "running"}
+    save_remote_deps([x for x in remote_deps() if x["id"] != did] + [rec])
+    remote_start(rec)
+    return rec
+
+
+def remote_dir(rec):
+    return f"{server_by_name(rec['server'])['base']}/deploy/{rec['id']}"
+
+
+def remote_start(rec):
+    srv = server_by_name(rec["server"])
+    d = shlex.quote(remote_dir(rec))
+    code, out, err = remote_run(srv, f"cd {d} && rm -f status.json && (setsid nohup bash run.sh > /dev/null 2>&1 < /dev/null & echo $! > pid)",
+                                timeout=30)
+    if code != 0:
+        raise RuntimeError(err or "failed to start")
+
+
+def remote_stop(rec):
+    srv = server_by_name(rec["server"])
+    d = shlex.quote(remote_dir(rec))
+    remote_run(srv, f"p=$(cat {d}/pid 2>/dev/null) && kill -- -$p 2>/dev/null; sleep 1; kill -9 -- -$p 2>/dev/null; true", timeout=30)
+    subprocess.run(["systemctl", "--user", "stop", f"spark-fwd-{rec['id']}"], env={**os.environ, **USER_ENV},
+                   capture_output=True)
+
+
+def remote_action(body):
+    lst = remote_deps()
+    rec = next((x for x in lst if x["id"] == body.get("id")), None)
+    if not rec:
+        raise RuntimeError("unknown deployment")
+    act = body.get("action")
+    if act == "stop":
+        rec["want"] = "stopped"
+        remote_stop(rec)
+    elif act == "start":
+        rec["want"] = "running"
+        remote_start(rec)
+    elif act == "remove":
+        remote_stop(rec)
+        lst = [x for x in lst if x["id"] != rec["id"]]
+        remote_live.pop(rec["id"], None)
+    else:
+        raise RuntimeError("unknown action")
+    save_remote_deps([x if x["id"] != rec["id"] else rec for x in lst])
+    return {"ok": True}
+
+
+def remote_logs(did):
+    rec = next((x for x in remote_deps() if x["id"] == did), None)
+    if not rec:
+        raise RuntimeError("unknown deployment")
+    d = shlex.quote(remote_dir(rec))
+    code, out, err = remote_run(server_by_name(rec["server"]),
+                                f"tail -n 200 {d}/log 2>/dev/null; [ -f {d}/pull.log ] && tail -c 2000 {d}/pull.log | tr '\\r' '\\n' | tail -n 5",
+                                timeout=30)
+    return re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", out)
+
+
+def _fwd_alive(did):
+    return subprocess.run(["systemctl", "--user", "is-active", f"spark-fwd-{did}"], capture_output=True, text=True,
+                          env={**os.environ, **USER_ENV}).stdout.strip() in ("active", "activating")
+
+
+def ensure_forward(rec, srv):
+    if _fwd_alive(rec["id"]):
+        return
+    subprocess.run(["systemd-run", "--user", "--unit", f"spark-fwd-{rec['id']}", "--collect", "-q",
+                    "-p", "Restart=always", "-p", "RestartSec=5",
+                    "ssh", "-F", SSH_CFG, "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+                    "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ServerAliveInterval=15",
+                    "-L", f"127.0.0.1:{rec['lport']}:127.0.0.1:{rec['rport']}", ssh_alias(srv)],
+                   env={**os.environ, **USER_ENV}, capture_output=True, timeout=30)
+
+
+def _local_ready(rec):
+    path = "/v1/models" if rec["engine"] == "vllm" else "/api/ps"
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{rec['lport']}{path}", timeout=2) as r:
+            data = json.load(r)
+        if rec["engine"] == "ollama":
+            return any(m.get("name", "").split(":")[0] == rec["model"].split(":")[0] for m in data.get("models", []))
+        return True
+    except Exception:
+        return False
+
+
+def poll_remote_deps(srv):
+    """探测这台服务器上的所有部署：进程是否在、当前步骤、下载进度；在跑的确保端口转发。"""
+    recs = [r for r in remote_deps() if r["server"] == srv["name"]]
+    if not recs:
+        return
+    parts = []
+    for r in recs:
+        d = shlex.quote(f"{srv['base']}/deploy/{r['id']}")
+        parts.append(f"echo '##DEP {r['id']}'; p=$(cat {d}/pid 2>/dev/null); "
+                     f"if [ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null; then echo alive; else echo dead; fi; "
+                     f"(cat {d}/status.json 2>/dev/null || echo '{{}}') | tr -d '\\n'; echo; "
+                     f"(cat {d}/dl/state.json 2>/dev/null || echo '{{}}') | tr -d '\\n'; echo; "
+                     f"tail -c 600 {d}/pull.log 2>/dev/null | tr '\\r' '\\n' | grep -v '^\\s*$' | tail -n 1; echo")
+    code, out, err = remote_run(srv, "\n".join(parts), timeout=30)
+    if code != 0:
+        return
+    for chunk in out.split("##DEP ")[1:]:
+        lines = chunk.split("\n")
+        did, alive = lines[0].strip(), lines[1].strip() == "alive"
+        rec = next((r for r in recs if r["id"] == did), None)
+        if not rec:
+            continue
+        def j(x):
+            try:
+                return json.loads(x)
+            except ValueError:
+                return {}
+        status, dl = j(lines[2]), j(lines[3])
+        pull = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", lines[4] if len(lines) > 4 else "").strip()
+        if alive and rec.get("want") == "running" and status.get("step") in ("starting", "loading", "serving", "downloading"):
+            ensure_forward(rec, srv)
+        remote_live[did] = {"alive": alive, "step": status.get("step"), "detail": status.get("detail") or pull,
+                            "dl": {k: dl.get(k) for k in ("completed", "total", "status", "last_error")} if dl else None,
+                            "updated": time.time()}
+
+
+def remote_suggest(server, engine):
+    """部署对话框的默认值：该服务器上没被占用的远程端口、本机空闲端口、可用 GPU。"""
+    srv = server_by_name(server)
+    used_r = {d["rport"] for d in remote_deps() if d["server"] == server}
+    used_l = {d["lport"] for d in remote_deps()}
+    rport = next(p for p in range(8000 if engine == "vllm" else 11434, 65000) if p not in used_r)
+    start_l = rport if engine == "vllm" else 21434  # 本机 11434 已被本地 Ollama 占用
+    lport = next(p for p in range(start_l, 65000) if p not in used_l and not port_open(p))
+    st = remote_state.get(server, {})
+    return {"rport": rport, "lport": lport, "base": srv["base"], "gpus": st.get("gpus") or [],
+            "arch": (st.get("info") or {}).get("arch"), "online": st.get("online")}
+
+
+def remote_deployments_view():
+    out = []
+    for r in remote_deps():
+        live = remote_live.get(r["id"], {})
+        fwd = _fwd_alive(r["id"])
+        ready = bool(fwd and live.get("alive") and _local_ready(r))
+        if r.get("want") == "stopped":
+            state = "stopped"
+        elif ready:
+            state = "ready"
+        elif live.get("step") == "failed" or (live and not live.get("alive")):
+            state = "failed"
+        else:
+            state = live.get("step") or "pending"
+        out.append({**r, "state": state, "ready": ready, "forward": fwd, "detail": live.get("detail"), "dl": live.get("dl")})
+    return out
+
+
+# ---------- 模型路由器：把所有运行中的 LLM 服务汇总成一个 OpenAI 兼容入口 ----------
+# Open WebUI / 其他客户端只需连 http://127.0.0.1:11020/v1：/v1/models 返回所有可用模型，
+# 请求按 model 字段转发到对应端口（本机 vLLM / TensorFold，远程部署经转发后的本机端口）。
+# 本机 Ollama 不在其中（Open WebUI 有原生 Ollama 连接）。
+
+ROUTER_PORT = 11020
+_routes = {"time": 0, "map": {}}  # 对外模型名 -> (后端 base url, 后端模型名, 来源)
+
+
+def router_routes():
+    if time.time() - _routes["time"] < 5:
+        return _routes["map"]
+    found = []
+    try:
+        for d in vllm_deployments():
+            if d["state"] == "running" and d["ready"] and d["ports"]:
+                found.append((f"http://127.0.0.1:{d['ports'][0]}", "spark", d["engine"]))
+    except Exception:
+        pass
+    for r in remote_deployments_view():
+        if r["ready"]:
+            found.append((f"http://127.0.0.1:{r['lport']}", r["server"], r["engine"]))
+    routes = {}
+    for base, where, engine in found:
+        for m in _openai_models(int(base.rsplit(":", 1)[1])):
+            name = m["id"] if where == "spark" else f"{m['id']} @ {where}"
+            if name in routes:
+                name = f"{m['id']} @ {where}:{base.rsplit(':', 1)[1]}"
+            routes[name] = (base, m["id"], f"{engine} @ {where}")
+    _routes.update(time=time.time(), map=routes)
+    return routes
+
+
+class RouterHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"  # 流式响应直接写到连接关闭
+
+    def log_message(self, *a):
+        pass
+
+    def _send_json(self, obj, status=200):
+        body = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.rstrip("/") in ("/v1/models", "/models"):
+            self._send_json({"object": "list", "data": [
+                {"id": name, "object": "model", "created": 0, "owned_by": src}
+                for name, (_, _, src) in sorted(router_routes().items())]})
+        else:
+            self._send_json({"error": {"message": "not found"}}, 404)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            return self._send_json({"error": {"message": "invalid JSON"}}, 400)
+        routes = router_routes()
+        target = routes.get(body.get("model"))
+        if not target:
+            _routes["time"] = 0  # 可能刚部署：刷新一次再找
+            target = router_routes().get(body.get("model"))
+        if not target:
+            return self._send_json({"error": {"message": f"model {body.get('model')!r} is not running"}}, 404)
+        base, real_id, _ = target
+        body["model"] = real_id
+        host, port = base.split("//")[1].split(":")
+        path = self.path if self.path.startswith("/v1/") else "/v1" + self.path
+        conn = http.client.HTTPConnection(host, int(port), timeout=3600)
+        try:
+            conn.request("POST", path, body=json.dumps(body).encode(),
+                         headers={"Content-Type": "application/json",
+                                  "Authorization": self.headers.get("Authorization", "Bearer none")})
+            resp = conn.getresponse()
+            self.send_response(resp.status)
+            for k, v in resp.getheaders():
+                if k.lower() in ("content-type", "cache-control"):
+                    self.send_header(k, v)
+            self.end_headers()
+            while chunk := resp.read1(65536):  # 边收边转发（SSE 流式输出）
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:
+            try:
+                self._send_json({"error": {"message": f"backend error: {e}"}}, 502)
+            except Exception:
+                pass
+        finally:
+            conn.close()
+
+
 # ---------- 系统 ----------
 
 SCREEN_FLAG = os.path.join(CONF, "screen_off")
@@ -1216,6 +2185,21 @@ def screen_state():
     if bl:
         lit = read_file(os.path.join(bl, "brightness"), "0") != "0" and read_file(os.path.join(bl, "bl_power"), "0") == "0"
     return {"off": os.path.exists(SCREEN_FLAG), "lit": lit, "service": run("systemctl", "is-active", "lid-backlight").strip() == "active"}
+
+
+PL1_OFF_FLAG = os.path.join(CONF, "pl1_boost_off")
+
+
+def boost_state():
+    """GPU 性能保持（spark-pl1d，root 服务）：读它写的状态文件；用户目录下的开关文件控制启停。"""
+    try:
+        with open("/run/spark-pl1.json") as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        st = {}
+    fresh = bool(st) and time.time() - st.get("time", 0) < 30
+    return {"service": fresh, "on": not os.path.exists(PL1_OFF_FLAG), "pl1_w": st.get("pl1_w"), "soc_c": st.get("soc_c"),
+            "resets": st.get("resets"), "action": st.get("action"), "error": st.get("error")}
 
 
 def desktop_state():
@@ -1266,6 +2250,77 @@ def internet_check():
             return {"ok": True, "latency": round((time.time() - t) * 1000)}
     except OSError:
         return {"ok": False, "latency": None}
+
+
+def proc_owner(pid):
+    """进程属主，以及它是否在某个 Docker 容器里（容器内进程以 root 运行，要通过停止容器来结束）。"""
+    out = {"user": None, "container": None}
+    try:
+        with open(f"/proc/{pid}/status") as f:
+            uid = int(next(l for l in f if l.startswith("Uid:")).split()[1])
+        out["user"] = pwd.getpwuid(uid).pw_name
+        out["own"] = uid == os.getuid()
+        with open(f"/proc/{pid}/cgroup") as f:
+            m = re.search(r"docker[-/]([0-9a-f]{64})", f.read())
+        if m:
+            out["container"] = m.group(1)[:12]
+    except (OSError, StopIteration, KeyError, ValueError):
+        pass
+    return out
+
+
+def ollama_force_stop(pid):
+    """Ollama 的模型进程属于 ollama 用户：先用 API 卸载所有模型；卸不掉（比如卡在加载中）就重启 Ollama 服务。"""
+    for m in (try_ollama("/api/ps") or {}).get("models", []):
+        try:
+            ollama("/api/generate", {"model": m["name"], "keep_alive": 0}, timeout=30)
+        except Exception:
+            pass
+    for _ in range(10):
+        if not os.path.exists(f"/proc/{pid}"):
+            return {"ok": True, "how": "unloaded"}
+        time.sleep(0.5)
+    if not desktop_state()["control"]:
+        raise RuntimeError("NO_CONTROL")
+    subprocess.run(["sudo", "-n", SPARK_CTL, "restart-ollama"], capture_output=True, timeout=60)
+    return {"ok": True, "how": "restarted"}
+
+
+def gpu_kill(pid):
+    """只允许结束当前在用 GPU 的进程：自己的计算进程发 SIGTERM（5 秒后仍在则 SIGKILL）；容器内进程停止容器。"""
+    app = next((a for a in ((sampler.data.get("gpu") or {}).get("apps") or []) if a["pid"] == str(pid)), None)
+    if not app:
+        raise RuntimeError("not a current GPU process")
+    if app.get("container"):
+        docker("POST", f"/containers/{app['container']}/stop?t=30", timeout=60)
+        return {"ok": True, "stopped_container": app["container"]}
+    if app.get("user") == "ollama":
+        return ollama_force_stop(pid)
+    if not app.get("own") or "C" not in (app.get("type") or ""):
+        raise RuntimeError("only your own compute processes can be ended here")
+    pid = int(pid)
+    # 属于 Restart=always 的 systemd 用户服务时，直接杀进程会被立刻拉起，改为停止整个服务
+    try:
+        m = re.search(r"/user@\d+\.service/(?:[^/]+\.slice/)*([^/]+\.service)$", open(f"/proc/{pid}/cgroup").read().strip())
+    except OSError:
+        m = None
+    if m:
+        unit = m.group(1)
+        r = subprocess.run(["systemctl", "--user", "stop", unit], env={**os.environ, **USER_ENV},
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            raise RuntimeError(r.stderr.strip() or f"failed to stop {unit}")
+        return {"ok": True, "stopped_service": unit}
+    os.kill(pid, signal.SIGTERM)
+
+    def force():
+        time.sleep(5)
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    threading.Thread(target=force, daemon=True).start()
+    return {"ok": True}
 
 
 class Sampler:
@@ -1326,9 +2381,10 @@ class Sampler:
             root = ET.fromstring(run("nvidia-smi", "-q", "-x"))
             for p in root.iter("process_info"):
                 mem = (p.findtext("used_memory") or "").split()
-                apps.append({"pid": p.findtext("pid"), "type": p.findtext("type"),
+                pid = p.findtext("pid")
+                apps.append({"pid": pid, "type": p.findtext("type"),
                              "name": os.path.basename(p.findtext("process_name") or ""),
-                             "mem_mib": num(mem[0]) if mem else None})
+                             "mem_mib": num(mem[0]) if mem else None, **proc_owner(pid)})
         except ET.ParseError:
             pass
         return {"name": name, "util": num(util), "temp": num(temp), "power": num(power),
@@ -1406,6 +2462,7 @@ class Sampler:
                          for c in ctrs if is_model_container(c) and c["state"] == "running"],
                 "desktop": desktop_state(),
                 "screen": screen_state(),
+                "boost": boost_state(),
                 "tailscale": ts_brief(),
                 "net": net,
                 "hostname": os.uname().nodename,
@@ -1436,6 +2493,9 @@ class Sampler:
 
 
 sampler = Sampler()
+if os.path.exists(SERVERS_FILE):
+    write_ssh_config(servers())
+threading.Thread(target=remote_poll_loop, daemon=True).start()
 
 
 # ---------- HTTP ----------
@@ -1498,6 +2558,16 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/api/hf/search":
                 query, task = q.get("q", ""), q.get("task", "llm")
                 self._json(cached(("hf", query, task), 300, lambda: hf_search(query, task)))
+            elif p == "/api/agents":
+                self._json(agents_view(refresh=q.get("refresh") == "1"))
+            elif p == "/api/servers":
+                self._json(servers_view())
+            elif p == "/api/remote":
+                self._json(remote_deployments_view())
+            elif p == "/api/remote/suggest":
+                self._json(remote_suggest(q["server"], q.get("engine", "vllm")))
+            elif p == "/api/remote/logs":
+                self._json({"logs": remote_logs(q["id"])})
             elif p == "/api/opencode":
                 self._json(opencode_status())
             elif p == "/api/tailscale/status":
@@ -1513,6 +2583,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(hf_local())
             elif p == "/api/hf/token":
                 self._json({"set": bool(read_file(HF_TOKEN_FILE))})
+            elif p == "/api/vllm/profile":
+                self._json(vllm_profile(q["model"]))
             elif p == "/api/vllm/recommend":
                 self._json(vllm_recommend(q["model"]))
             elif p == "/api/vllm/status":
@@ -1540,14 +2612,19 @@ class Handler(BaseHTTPRequestHandler):
                 with urllib.request.urlopen(req, timeout=10) as r:
                     code = json.load(r)["code"]
                 host = self.headers.get("Host", "localhost")
-                port = host.rsplit(":", 1)[1] if ":" in host else "80"
+                hostname = host.rsplit(":", 1)[0]
+                if hostname.endswith(".ts.net"):  # 通过 tailnet 分享访问：opencode 在 :10000
+                    target = f"https://{hostname}:10000"
+                else:
+                    target = f"http://opencode.localhost:{host.rsplit(':', 1)[1] if ':' in host else '80'}"
                 self.send_response(302)
-                self.send_header("Location", f"http://opencode.localhost:{port}/auth/connect/{quote(code, safe='')}")
+                self.send_header("Location", f"{target}/auth/connect/{quote(code, safe='')}")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
             elif p == "/open/code":
+                folder = f"&folder={quote(q['folder'])}" if q.get("folder") else ""
                 self.send_response(302)
-                self.send_header("Location", f"/code/?tkn={read_file(VSCODE_TOKEN_FILE)}")
+                self.send_header("Location", f"/code/?tkn={read_file(VSCODE_TOKEN_FILE)}{folder}")
                 self.end_headers()
             elif p == "/open/jupyter":
                 self.send_response(302)
@@ -1580,6 +2657,26 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(start_download("ollama", body["name"].strip()))
             if path == "/api/hf/download":
                 return self._json(start_download("hf", body["repo"].strip()))
+            if path == "/api/remote/deploy":
+                return self._json(remote_deploy(body))
+            if path == "/api/remote/action":
+                return self._json(remote_action(body))
+            if path == "/api/gpu/kill":
+                return self._json(gpu_kill(body["pid"]))
+            if path == "/api/servers/kill":
+                return self._json(remote_gpu_kill(body["server"], body["pid"]))
+            if path == "/api/servers/add":
+                return self._json(server_add(body))
+            if path == "/api/servers/remove":
+                server_remove(body["name"])
+                return self._json({"ok": True})
+            if path == "/api/agents/action":
+                return self._json(agent_action(body))
+            if path == "/api/servers/refresh":
+                for srv in servers():
+                    if not body.get("name") or srv["name"] == body["name"]:
+                        poll_server(srv)
+                return self._json(servers_view())
             if path == "/api/opencode/sync":
                 opencode_sync(force=True)
                 return self._json(opencode_status())
@@ -1625,6 +2722,13 @@ class Handler(BaseHTTPRequestHandler):
                     open(SCREEN_FLAG, "w").close()
                 elif os.path.exists(SCREEN_FLAG):
                     os.remove(SCREEN_FLAG)
+            elif path == "/api/boost":
+                # 由 root 运行的 spark-pl1d 读取这个开关文件
+                if body.get("on"):
+                    if os.path.exists(PL1_OFF_FLAG):
+                        os.remove(PL1_OFF_FLAG)
+                else:
+                    open(PL1_OFF_FLAG, "w").close()
             elif path == "/api/system":
                 action = body.get("action")
                 if action not in ("desktop-on", "desktop-off", "reboot", "poweroff"):
@@ -1684,4 +2788,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", ROUTER_PORT), RouterHandler).serve_forever,
+                     daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

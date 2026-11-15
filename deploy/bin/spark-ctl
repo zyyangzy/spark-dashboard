@@ -11,7 +11,8 @@ case "$1" in
     systemctl set-default graphical.target
     systemctl stop getty@tty1
     systemctl start display-manager ;;
+  restart-ollama) systemctl restart ollama ;;   # 结束卡住的 Ollama 模型加载
   reboot)   systemctl reboot ;;
   poweroff) systemctl poweroff ;;
-  *) echo "usage: spark-ctl desktop-on|desktop-off|reboot|poweroff" >&2; exit 2 ;;
+  *) echo "usage: spark-ctl desktop-on|desktop-off|restart-ollama|reboot|poweroff" >&2; exit 2 ;;
 esac

@@ -1,0 +1,12 @@
+[Unit]
+Description=Spark: keep the HP OmniBook X 14 SoC PL1 power limit at ~80 W (prevents GPU throttling, NVIDIA open-gpu-kernel-modules #1521)
+
+[Service]
+ExecStart=/usr/local/sbin/spark-pl1d
+# 面板「性能」开关：用户目录下存在这个文件就暂停
+Environment=SPARK_PL1_OFF_FLAG=@HOME@/.config/spark/pl1_boost_off
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
