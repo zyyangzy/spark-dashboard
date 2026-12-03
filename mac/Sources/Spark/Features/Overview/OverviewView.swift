@@ -18,7 +18,7 @@ struct OverviewView: View {
             ScrollView {
                 if let s = store.stats {
                     let w = geo.size.width - Spark.pagePadding * 2
-                    let wide = w > 1050, medium = w > 700
+                    let wide = w > 1000, medium = w > 680
                     VStack(spacing: Spark.gridSpacing) {
                         EqualRows(columns: wide ? 4 : 2) {
                             GPUCard(stats: s)
@@ -26,13 +26,27 @@ struct OverviewView: View {
                             MemoryCard(stats: s)
                             StorageCard(stats: s)
                         }
-                        EqualRows(columns: wide ? 3 : medium ? 2 : 1) {
-                            NetworkCard(stats: s)
-                            VStack(spacing: Spark.gridSpacing) {
-                                ServicesCard(stats: s)
-                                ProcessesCard(stats: s)
+                        if wide {
+                            EqualRows(columns: 3) {
+                                NetworkCard(stats: s)
+                                VStack(spacing: Spark.gridSpacing) {
+                                    ServicesCard(stats: s)
+                                    ProcessesCard(stats: s)
+                                }
+                                QuickActionsCard(stats: s, showShare: $showShare)
                             }
-                            QuickActionsCard(stats: s, showShare: $showShare)
+                        } else {
+                            // 两列时：网络 + 快捷操作 | 服务 + GPU 进程（不让某张卡独占半行）
+                            EqualRows(columns: medium ? 2 : 1) {
+                                VStack(spacing: Spark.gridSpacing) {
+                                    NetworkCard(stats: s).fixedSize(horizontal: false, vertical: true)
+                                    QuickActionsCard(stats: s, showShare: $showShare)
+                                }
+                                VStack(spacing: Spark.gridSpacing) {
+                                    ServicesCard(stats: s).fixedSize(horizontal: false, vertical: true)
+                                    ProcessesCard(stats: s)
+                                }
+                            }
                         }
                         RemoteGPUsCard(servers: servers, open: { app.page = .servers })
                         EqualRows(columns: medium ? 2 : 1) {
