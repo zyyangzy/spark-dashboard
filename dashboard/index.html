@@ -796,6 +796,43 @@
     /* 手机：让出底部悬浮的胶囊标签栏（10px 间距 + 62px 高 + 安全区） */
     #page-agents.on { height: calc(100vh - 78px - env(safe-area-inset-bottom)); height: calc(100dvh - 78px - env(safe-area-inset-bottom)); }
   }
+  /* ---------- 部署配方编辑器（分组行 + 开关 / 选择，沿用 .glist / .grow-row / .switch） ---------- */
+  .rc-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .rc-head > .mono { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+  .rc-head > .pill, .rc-head > .b { flex: none; white-space: nowrap; }
+  .rc-h { font-size: 12px; font-weight: 500; color: var(--muted); margin: 16px 4px 6px; }
+  .rrow { cursor: default; min-height: 48px; padding: 6px 12px 6px 14px; gap: 10px; }
+  .rrow:hover { background: none; }
+  .grow-row.rrow::before { content: ""; position: absolute; top: 0; right: 0; left: 14px; border-top: .5px solid var(--line-strong); }
+  .grow-row.rrow.first::before { display: none; }
+  .rrow.sub { padding-left: 30px; min-height: 42px; }
+  .rrow.sub::before { left: 30px !important; }
+  .rrow .gr-txt small .mono { font-size: 11px; }
+  .rrow select, .rrow input:not([type=range]) { width: auto; height: 30px; flex: none; background-color: var(--card); font-size: 13px; }
+  .rrow select { max-width: 160px; min-width: 0; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' viewBox='0 0 10 14' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5l3-3 3 3M2 9l3 3 3-3'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center; }
+  .rrow input[type=number] { width: 96px; padding: 0 8px; text-align: right; }
+  .rrow input[type=number]::placeholder { text-align: right; }
+  .rrow .rc-val { flex: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .rc-ctl { display: flex; align-items: center; gap: 8px; flex: none; }
+  .sw-btn { border: 0; background: none; padding: 0; margin: 0; cursor: pointer; display: inline-flex; flex: none; border-radius: 13px; }
+  .sw-btn:disabled { cursor: not-allowed; opacity: .55; }
+  .sw-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .rc-slider { padding: 0 14px 10px; }
+  .rc-slider input { width: 100%; }
+  .rc-adv { margin-top: 14px; }
+  .rc-adv summary { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--accent-ink); padding: 4px; list-style: none; }
+  .rc-adv summary::-webkit-details-marker { display: none; }
+  .rc-adv summary::before { content: "›"; display: inline-block; width: 14px; transition: transform .2s var(--ease); }
+  .rc-adv[open] summary::before { transform: rotate(90deg); }
+  .rc-btns { display: flex; gap: 8px; margin-top: 18px; align-items: center; }
+  .rc-btns .grow { flex: 1; }
+  .chip.rc-mark { color: var(--accent-ink); }
+  @media (max-width: 680px) {
+    .rrow select, .rrow input:not([type=range]) { height: 34px; font-size: 16px; }
+    .rrow select { max-width: 136px; padding-right: 26px; background-position: right 9px center; }
+    .rrow input[type=number] { width: 84px; }
+    .rc-lock { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -1213,20 +1250,28 @@
 </dialog>
 
 <dialog id="deploy" class="narrow">
-  <div class="dlg-h"><b data-i18n="deployTitle"></b><span class="grow"></span><button class="b sm ghost" onclick="deployDlg.close()" data-i18n="close"></button></div>
-  <div class="dlg-b">
-    <div class="mono" id="deploy-model" style="font-weight:600;margin-bottom:16px"></div>
-    <label><span data-i18n="gpuMem"></span>: <b id="gm-val"></b></label>
-    <input type="range" id="gm" min="0.05" max="0.95" step="0.01" value="0.4">
-    <p class="note" style="margin:4px 0 6px" id="gm-plan" data-i18n="gpuMemNote"></p>
+  <div class="dlg-h"><b data-i18n="rcTitle"></b><span class="grow"></span><button class="b sm ghost" onclick="deployDlg.close()" data-i18n="close"></button></div>
+  <div class="dlg-b rc">
+    <div class="rc-head"><span class="mono" id="deploy-model"></span><span class="pill" id="rc-badge"></span><span class="grow"></span>
+      <button class="b sm ghost" id="rc-reset" onclick="recipeReset()" data-i18n="rcReset"></button></div>
+    <p class="note one" style="margin:2px 0 12px" id="args-src"></p>
+    <div id="rc-fixes"></div>
+    <div id="rc-feat-wrap"><h4 class="rc-h" data-i18n="rcFeatures"></h4><div class="glist" id="rc-feat"></div></div>
+    <h4 class="rc-h" data-i18n="rcPerf"></h4>
+    <div class="glist">
+      <div class="grow-row rrow first rc-mem"><span class="gr-txt"><b data-i18n="gpuMem"></b><small id="gm-plan"></small></span><b class="rc-val" id="gm-val"></b></div>
+      <div class="rc-slider"><input type="range" id="gm" min="0.05" max="0.95" step="0.01" value="0.4"></div>
+      <div id="rc-perf"></div>
+    </div>
     <div id="gm-warn"></div>
-    <label style="margin-top:10px;display:block" data-i18n="maxLen"></label><input id="max-len" type="number" data-i18n-ph="maxLenAuto">
-    <p class="note" style="margin:4px 0 14px" data-i18n="maxLenNote"></p>
-    <label data-i18n="extraArgs"></label><textarea id="extra-args" class="mono" rows="3" placeholder="--enable-auto-tool-choice --tool-call-parser hermes"></textarea>
-    <p class="note" style="margin:4px 0 10px" id="args-src"></p>
-    <label data-i18n="envVars"></label><input id="env-vars" class="mono" placeholder="VLLM_FOO=1">
-    <div class="note" style="margin:6px 0 0" id="args-notes"></div>
-    <div style="margin-top:18px;display:flex;gap:8px"><button class="b primary" id="deploy-btn" onclick="doDeploy()" data-i18n="deploy"></button></div>
+    <details class="rc-adv" id="rc-adv"><summary data-i18n="rcAdvanced"></summary>
+      <label style="margin-top:10px" data-i18n="extraArgs"></label><textarea id="extra-args" class="mono" rows="4" spellcheck="false"></textarea>
+      <p class="note" style="margin:4px 0 10px" data-i18n="rcArgsNote"></p>
+      <label data-i18n="envVars"></label><input id="env-vars" class="mono" placeholder="VLLM_FOO=1" spellcheck="false">
+      <div class="note" style="margin:8px 0 0" id="args-notes"></div>
+    </details>
+    <div class="rc-btns"><button class="b" id="rc-save" onclick="recipeSave()" data-i18n="rcSave"></button><span class="grow"></span>
+      <button class="b primary" id="deploy-btn" onclick="doDeploy()" data-i18n="deploy"></button></div>
     <div id="deploy-msg"></div>
   </div>
 </dialog>
@@ -1316,6 +1361,21 @@ const I18N = {
     fVolumes: "Mounts (host-path:container-path or volume:path per line)", fCmd: "Command (blank = image default)", fGpu: "Use GPU",
     fNote: "Ports are bound to localhost only. Click a port in the container list to open it — no extra forwarding needed.",
     run: "Run", running: "Starting… (first run may pull the image)", started: "Container started", close: "Close", save: "Save", clear: "Clear",
+    rcTitle: "Deployment recipe", rcRecommended: "Recommended", rcCustom: "Customized", rcReset: "Reset to recommended", rcResetDone: "Back to the recommended recipe",
+    rcSave: "Save recipe", rcSaved: "Recipe saved", rcRestart: "Restart with recipe", rcRestartTip: "Recreate this deployment from the model's recipe (same port). The model reloads.",
+    rcConfirmRestart: "Recreate {0} from this recipe?\n\nThe model is unloaded and loaded again (a few minutes). Its port and model name stay the same.",
+    rcRestarted: "Recreated on port {0}. Loading takes a few minutes — watch Logs.", rcFeatures: "Capabilities", rcPerf: "Performance", rcAdvanced: "Advanced: all vLLM arguments",
+    rcTools: "Tool calling", rcToolParser: "Tool call parser", rcToolsWhy: "Always on · WebUI, opencode", rcToolsTip: "Always on: Open WebUI sends tool_choice=\"auto\" and opencode works through tool calls, so every chat model is started with --enable-auto-tool-choice and a matching --tool-call-parser. You can change the parser.",
+    rcWhy_readme: "Parser: from the model README", rcWhy_template: "Parser: from the chat template", rcWhy_name: "Parser: guessed from the model name", rcWhy_base: "Parser: from the base model README",
+    rcThinking: "Thinking", rcThinkingWhy: "Off: answers without thinking", rcReasoning: "Reasoning parser", rcReasoningWhy: "Splits thinking from answer", rcReasoningNone: "None for this model", rcReasoningTip: "Separates the model's thoughts from the answer so clients can show or hide them. Recommended: {0}",
+    rcThinkingTip: "Off sets enable_thinking=false as the default for every request (faster, shorter answers). Clients can still turn thinking on per request.", rcKvTip: "fp8 halves KV cache memory: about twice the context fits in the same budget, with slightly lower quality.", rcNone: "none",
+    rcMM: "Multimodal input", rcMMWhy: "{0} · off saves {1} GB", rcMod_image: "Images", rcMod_video: "Videos", rcMod_audio: "Audio", rcPerReq: "{0} per request", rcDefault: "default", rcLimTip: "Maximum items of this kind in one request. Blank = vLLM default; 0 turns this input off.",
+    rcSpec: "Speculative decoding (MTP)", rcSpecWhy_readme: "From the README · faster replies", rcSpecWhy_readme_alt: "README variant · faster, more memory", rcSpecWhy_config: "Model has MTP layers · untested",
+    rcCtx: "Context length", rcCtxWhy: "Blank = auto · max {0}", rcSeqs: "Concurrent requests", rcSeqsWhy: "Handled at the same time", rcSeqsWhyHybrid: "Hybrid: state cache per request",
+    rcKv: "KV cache precision", rcKvWhy: "fp8 fits 2× the context", rcAuto: "auto", rcPrefix: "Prefix caching", rcPrefixWhy: "Reuses shared prompt prefixes",
+    rcMemShort: "≈ {0} GB needed · {1} GB free now", rcArgsNote: "The switches above edit these flags; flags typed here update the switches. Tool calling flags are always kept for chat models.",
+    rcFixes: "Tool calling was added automatically: {0}", rcToolsBad: "No tools", rcToolsBadTip: "Not started with tool calling — Open WebUI tools / opencode won't work",
+    rcRecipeBtn: "Recipe", rcRecipeTip: "View or adjust this model's deployment recipe", rcCustomChip: "Custom recipe",
     deployTitle: "Deploy with vLLM", gpuMem: "Memory budget", gpuMemNote: "Share of the 120 GB unified memory vLLM may reserve (weights + KV cache). Leave room for Ollama and the system.",
     maxLen: "Max context length", maxLenNote: "Blank = automatic: vLLM picks the longest context that fits the memory budget.", maxLenAuto: "auto",
     envVars: "Environment variables", planLine: "Weights {0} GB{1} + KV cache {2} GB{3} + runtime {4} GB ≈ {5} GB · {6} GB free now",
@@ -1455,6 +1515,21 @@ const I18N = {
     fVolumes: "挂载（每行一个 本机路径:容器路径 或 卷名:路径）", fCmd: "启动命令（留空用镜像默认）", fGpu: "使用 GPU",
     fNote: "端口只对本机开放；在容器列表点端口号即可打开，无需额外转发。",
     run: "运行", running: "启动中（首次可能需要拉取镜像）…", started: "容器已启动", close: "关闭", save: "保存", clear: "清除",
+    rcTitle: "部署配方", rcRecommended: "推荐", rcCustom: "已自定义", rcReset: "恢复推荐", rcResetDone: "已恢复推荐配方",
+    rcSave: "保存配方", rcSaved: "配方已保存", rcRestart: "按配方重启", rcRestartTip: "按模型配方重建这个部署（端口不变），模型会重新加载。",
+    rcConfirmRestart: "按这个配方重建 {0}？\n\n模型会先卸载再重新加载（需要几分钟），端口和模型名保持不变。",
+    rcRestarted: "已在端口 {0} 重建，加载需要几分钟，可以看日志。", rcFeatures: "功能", rcPerf: "性能", rcAdvanced: "高级：全部 vLLM 参数",
+    rcTools: "工具调用", rcToolParser: "工具调用解析器", rcToolsWhy: "始终开启 · WebUI、opencode", rcToolsTip: "始终开启：Open WebUI 默认发送 tool_choice=\"auto\"，opencode 靠工具调用工作，所以每个聊天模型启动时都带 --enable-auto-tool-choice 和匹配的 --tool-call-parser。解析器可以更换。",
+    rcWhy_readme: "解析器：取自模型 README", rcWhy_template: "解析器：取自对话模板", rcWhy_name: "解析器：按模型名推断", rcWhy_base: "解析器：取自原始模型的 README",
+    rcThinking: "思考模式", rcThinkingWhy: "关闭：不思考直接回答", rcReasoning: "推理解析器", rcReasoningWhy: "把思考与回答分开", rcReasoningNone: "这个模型没有", rcReasoningTip: "把模型的思考过程与回答分开，客户端可以显示或折叠。推荐：{0}",
+    rcThinkingTip: "关闭后每个请求默认 enable_thinking=false（更快、更短）。客户端仍可按请求开启思考。", rcKvTip: "fp8 让 KV 缓存只占一半内存：同样预算约能放下两倍上下文，质量略降。", rcNone: "无",
+    rcMM: "多模态输入", rcMMWhy: "{0} · 关闭省 {1} GB", rcMod_image: "图片", rcMod_video: "视频", rcMod_audio: "音频", rcPerReq: "每个请求的{0}数", rcDefault: "默认", rcLimTip: "一个请求里这类输入的上限。留空 = vLLM 默认；填 0 关闭这种输入。",
+    rcSpec: "投机解码（MTP）", rcSpecWhy_readme: "取自 README · 生成更快", rcSpecWhy_readme_alt: "README 的另一写法 · 更快、更占内存", rcSpecWhy_config: "模型带 MTP 层 · 未经验证",
+    rcCtx: "上下文长度", rcCtxWhy: "留空 = 自动 · 上限 {0}", rcSeqs: "并发请求数", rcSeqsWhy: "同时处理的请求数", rcSeqsWhyHybrid: "混合架构：每个请求一块状态缓存",
+    rcKv: "KV 缓存精度", rcKvWhy: "fp8 可放两倍上下文", rcAuto: "自动", rcPrefix: "前缀缓存", rcPrefixWhy: "复用相同的提示前缀",
+    rcMemShort: "约需 {0} GB · 当前可用 {1} GB", rcArgsNote: "上面的开关会修改这里的参数；在这里输入的参数也会同步到开关。聊天模型始终保留工具调用参数。",
+    rcFixes: "已自动补上工具调用参数：{0}", rcToolsBad: "无工具调用", rcToolsBadTip: "启动时没开工具调用——Open WebUI 的工具和 opencode 无法使用",
+    rcRecipeBtn: "配方", rcRecipeTip: "查看或调整这个模型的部署配方", rcCustomChip: "自定义配方",
     deployTitle: "用 vLLM 部署", gpuMem: "内存预算", gpuMemNote: "vLLM 可占用 120 GB 统一内存的比例（权重 + KV 缓存），记得给 Ollama 和系统留空间。",
     maxLen: "最大上下文长度", maxLenNote: "留空 = 自动：vLLM 在内存预算内选能放下的最长上下文。", maxLenAuto: "自动",
     envVars: "环境变量", planLine: "权重 {0} GB{1} + KV 缓存 {2} GB{3} + 运行开销 {4} GB ≈ {5} GB · 当前可用 {6} GB",
@@ -2218,26 +2293,30 @@ async function loadVllm() {
     (vstat.present ? `<div class="muted one">${t("engineReady", `<span class="mono" title="${esc(vstat.image)}">${esc(shortImg(vstat.image))}</span>`)}</div>`
      : `<div class="muted">${t("engineMissing", `<span class="mono">${esc(vstat.image)}</span>`)}</div>
         <div style="margin-top:12px"><button class="b primary" ${imgJob ? "disabled" : ""} onclick="pullEngine()">${icon("down")} ${t("getEngine")}</button></div>`));
+  let local = [];
+  try { local = await api("/api/hf/local"); } catch {}
+  hfLocal = new Set(local.map(m => m.id));
   put("vllm-deploys", trOr(vstat.deployments.filter(c => c.engine !== "tensorfold").map(c => {
     const on = c.state === "running", port = c.ports[0];
     const st = !on ? `<span class="pill">${t("stopped")}</span>` : c.ready ? `<span class="pill ok"><i class="dot on"></i>${t("ready")}</span>` : `<span class="pill warn"><i class="dot warn"></i>${t("loadingState")}</span>`;
     const tf = c.engine === "tensorfold";
-    return `<tr><td class="fill" title="${esc(c.model)} · ${esc(c.name)}"><div class="cell"><b>${esc(baseName(c.model))}</b></div></td>` +
-      `<td class="mono small hide-lg">${port ? `http://127.0.0.1:${port}/v1` : "–"}</td><td>${st}</td><td><div class="acts">` +
-      (on && port && !tf ? `<a class="b sm" href="${viaProxy(port)}docs" target="_blank">${t("apiDocs")} ${icon("ext")}</a>` : "") +
+    // 没开工具调用：Open WebUI 的工具 / opencode 用不了；模型在本机时可按配方重建（保留端口）
+    const noTools = c.tools_ok === false ? `<span class="pill warn" title="${esc(t("rcToolsBadTip") + (c.tools_why ? ` (${c.tools_why})` : ""))}">${t("rcToolsBad")}</span>` : "";
+    const fix = c.tools_ok === false && hfLocal.has(c.model) ? `<button class="b sm primary" title="${esc(t("rcRestartTip"))}" onclick="openDeploy('${esc(c.model)}','${c.id}')">${t("rcRestart")}</button>` : "";
+    return `<tr><td class="fill" title="${esc(c.model)} · ${esc(c.name)}"><div class="cell"><b>${esc(baseName(c.model))}</b>${noTools}</div></td>` +
+      `<td class="mono small hide-lg">${port ? `http://127.0.0.1:${port}/v1` : "–"}</td><td>${st}</td><td><div class="acts">` + fix +
+      (on && port && !tf && !fix ? `<a class="b sm" href="${viaProxy(port)}docs" target="_blank">${t("apiDocs")} ${icon("ext")}</a>` : "") +
       `<button class="b sm" onclick="showLogs('${c.id}','${esc(c.name)}')">${t("logs")}</button>` +
       (on ? `<button class="b sm" onclick="ctrAct('${c.id}','stop',null,loadVllm)">${t("stop")}</button>` : `<button class="b sm" onclick="ctrAct('${c.id}','start',null,loadVllm)">${t("start")}</button>`) +
       `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${esc(c.name)}',loadVllm)">${t("remove")}</button></div></td></tr>`;
   }).concat(remoteRows("vllm")), t("noDeploys"), 4));
-  let local = [];
-  try { local = await api("/api/hf/local"); } catch {}
-  hfLocal = new Set(local.map(m => m.id));
   put("hf-local", trOr(local.filter(m => m.engine !== "tensorfold").map(m => {
     const st = m.downloading ? `<span class="pill warn">${t("downloading")}</span>` : m.complete ? `<span class="pill ok">${t("complete")}</span>`
              : m.job === "paused" ? `<span class="pill">${t("job_paused")}</span>` : `<span class="pill bad">${t("incomplete")}</span>`;
-    return `<tr><td class="fill" title="${esc(m.id)}"><div class="cell"><a class="mono" href="https://huggingface.co/${esc(m.id)}" target="_blank"><b>${esc(m.id)}</b></a></div></td><td class="r">${size(m.size)}</td><td>${st}</td><td><div class="acts">` +
+    return `<tr><td class="fill" title="${esc(m.id)}${m.recipe ? " · " + esc(t("rcCustomChip")) : ""}"><div class="cell"><a class="mono" href="https://huggingface.co/${esc(m.id)}" target="_blank"><b>${esc(m.id)}</b></a>` +
+      `${m.recipe ? `<span class="chip rc-mark">${t("rcCustomChip")}</span>` : ""}</div></td><td class="r">${size(m.size)}</td><td>${st}</td><td><div class="acts">` +
       (m.complete && m.engine === "tensorfold" ? `<button class="b sm primary" onclick="openTfDeploy('${esc(m.id)}')">${t("deployTf")}</button>` : "") +
-      (m.complete && m.engine !== "tensorfold" ? `<button class="b sm primary" onclick="openDeploy('${esc(m.id)}')">${t("deploy")}</button>` : "") +
+      (m.complete && m.engine !== "tensorfold" ? `<button class="b sm" onclick="openRecipe('${esc(m.id)}')" title="${esc(t("rcRecipeTip"))}">${t("rcRecipeBtn")}</button><button class="b sm primary" onclick="openDeploy('${esc(m.id)}')">${t("deploy")}</button>` : "") +
       (m.engine !== "tensorfold" ? `<button class="b sm needs-srv" onclick="openRemote('vllm','${esc(m.id)}')">${t("onServer")}</button>` : "") +
       (!m.complete && !m.downloading ? `<button class="b sm" onclick="hfDownload('${esc(m.id)}')">${t("resume")}</button>` : "") +
       (!m.downloading ? `<button class="b sm danger" onclick="act('/api/hf/delete',{repo:'${esc(m.id)}'},t('deletedDone','${esc(m.id)}'),loadVllm,t('confirmDelHf','${esc(m.id)}'))">${t("del")}</button>` : "") +
@@ -2280,38 +2359,269 @@ async function hfDownload(repo, btn) {
   pollJobs(); setTimeout(() => { loadVllm(); loadTf(); }, 1500);
 }
 
+// =============== 部署配方编辑器 ===============
+// 配方 = gpu_mem / max_len / max_num_seqs / args（其余 vLLM 参数原文）/ env。开关直接读写参数原文里对应的参数，
+// 规则与 server.py 的 recipe_options / apply_options 一致，所以开关和「高级」里的参数原文始终同步。
+function shSplit(s) {
+  const out = []; let cur = "", has = false, q = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q === "'") { if (c === "'") q = ""; else cur += c; continue; }
+    if (q === '"') { if (c === '"') q = ""; else if (c === "\\" && '"\\$`'.includes(s[i + 1] || "")) cur += s[++i]; else cur += c; continue; }
+    if (c === "'" || c === '"') { q = c; has = true; continue; }
+    if (c === "\\" && i + 1 < s.length) { cur += s[++i]; has = true; continue; }
+    if (/\s/.test(c)) { if (has) { out.push(cur); cur = ""; has = false; } continue; }
+    cur += c; has = true;
+  }
+  if (has) out.push(cur);
+  return out;
+}
+const shQuote = v => /^[\w@%+=:,./-]+$/.test(v) ? v : "'" + v.replace(/'/g, `'"'"'`) + "'";
+const isFlag = tk => tk.length > 1 && tk[0] === "-" && !/^-[\d.]+(e-?\d+)?$/.test(tk);
+const fBase = n => n.split("=")[0].split(".")[0].replace(/_/g, "-");
+const fNeg = b => "--no-" + b.slice(2);
+function argItems(text) {
+  const tk = shSplit(text || ""), items = [];
+  for (let i = 0; i < tk.length; i++) {
+    const x = tk[i];
+    if (!isFlag(x)) items.push([null, x]);
+    else if (x.startsWith("--") && x.includes("=")) items.push([x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)]);
+    else if (i + 1 < tk.length && !isFlag(tk[i + 1])) items.push([x, tk[++i]]);
+    else items.push([x, null]);
+  }
+  return items;
+}
+const itemsText = items => items.map(([n, v]) => n === null ? shQuote(v) : v === null ? n : `${n} ${shQuote(String(v))}`).join(" ");
+function argGet(items, base) {
+  let out = null;
+  for (const [n, v] of items) {
+    if (n === null || n.split("=")[0].includes(".")) continue;
+    const b = fBase(n);
+    if (b === base) out = v === null ? true : v; else if (b === fNeg(base)) out = false;
+  }
+  return out;
+}
+function argSet(items, base, val) {
+  const hit = b => b === base || b === fNeg(base);
+  let pos = items.findIndex(([n]) => n !== null && hit(fBase(n)));
+  for (let i = items.length - 1; i >= 0; i--) if (items[i][0] !== null && hit(fBase(items[i][0]))) items.splice(i, 1);
+  if (val === null || val === undefined) return;
+  const it = val === false ? [fNeg(base), null] : [base, val === true ? null : String(val)];
+  items.splice(pos < 0 ? items.length : Math.min(pos, items.length), 0, it);
+}
+function jsonArg(items, base) {
+  const out = {};
+  for (const [n, v] of items) {
+    if (n === null || fBase(n) !== base) continue;
+    const key = n.split("=")[0];
+    if (key.includes(".")) { let val = v === null ? true : v; try { val = JSON.parse(v); } catch {} out[key.slice(key.indexOf(".") + 1)] = val; }
+    else if (v) { try { const d = JSON.parse(v); if (d && typeof d === "object" && !Array.isArray(d)) Object.assign(out, d); } catch {} }
+  }
+  return out;
+}
+function recipeParse(text) {
+  const it = argItems(text), lim = jsonArg(it, "--limit-mm-per-prompt"), kw = jsonArg(it, "--default-chat-template-kwargs");
+  const spec = jsonArg(it, "--speculative-config"), tp = argGet(it, "--tool-call-parser"), rp = argGet(it, "--reasoning-parser");
+  return { tools: argGet(it, "--enable-auto-tool-choice") === true, tool_parser: typeof tp === "string" ? tp : null,
+    reasoning_parser: typeof rp === "string" ? rp : null, multimodal: argGet(it, "--language-model-only") !== true,
+    mm_limits: Object.fromEntries(Object.entries(lim).map(([k, v]) => [k, v && typeof v === "object" ? v.count : v])),
+    thinking: kw.enable_thinking !== false, kv_cache_dtype: argGet(it, "--kv-cache-dtype") || "auto",
+    prefix_caching: argGet(it, "--enable-prefix-caching") !== false, speculative: Object.keys(spec).length ? JSON.stringify(spec) : null };
+}
+function recipeApply(text, o) {
+  const it = argItems(text), has = k => k in o;
+  if (has("tool_parser")) argSet(it, "--tool-call-parser", o.tool_parser || null);
+  if (has("tools")) argSet(it, "--enable-auto-tool-choice", o.tools ? true : null);
+  if (has("reasoning_parser")) argSet(it, "--reasoning-parser", o.reasoning_parser || null);
+  if (has("multimodal")) argSet(it, "--language-model-only", o.multimodal ? null : true);
+  if (has("mm_limits") || o.multimodal === false) {
+    const lim = has("mm_limits") ? Object.fromEntries(Object.entries(o.mm_limits || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) => [k, parseInt(v)])) : {};
+    argSet(it, "--limit-mm-per-prompt", Object.keys(lim).length && o.multimodal !== false ? JSON.stringify(lim) : null);
+  }
+  if (has("thinking")) {
+    const kw = jsonArg(it, "--default-chat-template-kwargs");
+    if (o.thinking) delete kw.enable_thinking; else kw.enable_thinking = false;
+    argSet(it, "--default-chat-template-kwargs", Object.keys(kw).length ? JSON.stringify(kw) : null);
+  }
+  if (has("kv_cache_dtype")) argSet(it, "--kv-cache-dtype", !o.kv_cache_dtype || o.kv_cache_dtype === "auto" ? null : o.kv_cache_dtype);
+  if (has("prefix_caching")) { const cur = argGet(it, "--enable-prefix-caching"); argSet(it, "--enable-prefix-caching", o.prefix_caching ? (cur === true ? true : null) : false); }
+  if (has("speculative")) argSet(it, "--speculative-config", o.speculative || null);
+  return itemsText(it);
+}
+
 const deployDlg = $("deploy");
-$("gm").oninput = () => $("gm-val").textContent = `${Math.round($("gm").value * 100)}% ≈ ${Math.round($("gm").value * 120.2)} GB`;
-function openDeploy(repo) {
+let rc = null;  // { repo, view, replace, name, gmSet }
+const gmText = v => `${Math.round(v * 100)}% ≈ ${Math.round(v * (rc?.view?.plan?.total_gb || 120.2))} GB`;
+$("gm").oninput = () => { $("gm-val").textContent = gmText(+$("gm").value); };
+function rcSwitch(id, on, disabled, label) {
+  return `<button class="sw-btn" id="${id}" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" ${disabled ? "disabled" : ""}><span class="switch ${on ? "on" : ""}" aria-hidden="true"></span></button>`;
+}
+const rcRow = (title, why, ctl, cls = "", tip = "") => `<div class="grow-row rrow ${cls}" title="${esc(tip || why.replace(/<[^>]+>/g, ""))}"><span class="gr-txt"><b>${title}</b>${why ? `<small>${why}</small>` : ""}</span><span class="rc-ctl">${ctl}</span></div>`;
+const rcWhy = code => t("rcWhy_" + String(code || "name").replace("-", "_"));
+
+function openDeploy(repo, replace, mode) {
   if (!vstat?.present) { toast(t("needEngine"), 4000); return; }
-  $("deploy-model").textContent = repo; $("deploy-msg").innerHTML = ""; $("gm-warn").innerHTML = ""; $("args-notes").innerHTML = "";
-  $("extra-args").value = ""; $("env-vars").value = ""; $("max-len").value = ""; $("args-src").textContent = t("loadingProfile");
-  $("gm-plan").textContent = ""; $("deploy-btn").disabled = true; deployDlg.showModal();
-  // 每个模型的推荐参数：预留显存按 权重 + KV + 开销 计算，运行参数取自 README 或模型文件，并对照当前 vLLM 版本
-  api("/api/vllm/profile?model=" + encodeURIComponent(repo)).then(r => {
-    if ($("deploy-model").textContent !== repo) return;
-    const p = r.plan;
-    $("gm").value = r.gpu_mem; $("gm").oninput();
-    $("gm-plan").textContent = t("planLine", p.weights_gb, p.draft_gb ? t("planDraft", p.draft_gb) : "", p.kv_gb,
-      p.kv_tokens ? t("planTokens", p.kv_tokens.toLocaleString()) : "", p.overhead_gb, p.need_gb, p.avail_gb);
-    const w = r.warn, wt = !w ? "" : w.code === "short" ? t("memShort", w.need, w.avail) + (w.stop?.length ? t("memStop", w.stop.join(", ")) : t("memFree")) : t("memReduced", w.avail);
-    $("gm-warn").innerHTML = w ? `<div class="msg ${w.code === "short" ? "err" : "info"}" style="margin:6px 0 0">${esc(wt)}</div>` : "";
-    $("extra-args").value = r.extra;
-    $("env-vars").value = Object.entries(r.env || {}).map(([k, v]) => `${k}=${v}`).join(" ");
-    $("args-src").textContent = t("profSrc_" + r.source.replace("-", "_"));
-    $("args-notes").innerHTML = (r.notes || []).map(n => {
-      const [kind, ...rest] = n.split(":"), txt = rest.join(":");
-      return `<div>${kind === "skip" ? "⊘" : kind === "warn" ? "⚠" : "✓"} <span class="mono" style="font-size:11.5px">${esc(txt)}</span></div>`;
-    }).join("");
-  }).catch(e => { $("args-src").textContent = e.message; }).finally(() => { $("deploy-btn").disabled = false; });
+  rc = { repo, replace: replace || null, name: replace ? (vstat.deployments.find(d => d.id === replace) || {}).name : null, mode: mode || "deploy" };
+  $("deploy-model").textContent = repo; $("deploy-model").title = repo; $("deploy-msg").innerHTML = ""; $("gm-warn").innerHTML = ""; $("args-notes").innerHTML = "";
+  $("extra-args").value = ""; $("env-vars").value = ""; $("args-src").textContent = t("loadingProfile"); $("rc-fixes").innerHTML = "";
+  $("rc-feat").innerHTML = ""; $("rc-perf").innerHTML = ""; $("rc-badge").textContent = ""; $("rc-badge").className = "pill"; $("rc-adv").open = false;
+  $("gm-plan").textContent = ""; $("deploy-btn").disabled = $("rc-save").disabled = $("rc-reset").disabled = true;
+  $("deploy-btn").textContent = t(replace ? "rcRestart" : "deploy");
+  $("deploy-btn").className = "b " + (rc.mode === "recipe" ? "" : "primary"); $("rc-save").className = "b " + (rc.mode === "recipe" ? "primary" : "");
+  deployDlg.showModal();
+  api("/api/vllm/recipe?model=" + encodeURIComponent(repo) + (replace ? "&replace=" + encodeURIComponent(replace) : ""))
+    .then(v => { if (rc?.repo === repo) recipeRender(v); })
+    .catch(e => { $("args-src").textContent = e.message; });
+}
+function openRecipe(repo) { openDeploy(repo, null, "recipe"); }
+
+// 服务器返回的配方 -> 整个编辑器
+function recipeRender(v) {
+  rc.view = v;
+  const r = v.effective;
+  $("gm").value = r.gpu_mem; $("gm").oninput(); rc.gmSet = +r.gpu_mem;
+  $("extra-args").value = r.args;
+  $("env-vars").value = Object.entries(r.env || {}).map(([k, x]) => `${k}=${x}`).join(" ");
+  $("args-src").textContent = t("profSrc_" + v.source.replace("-", "_"));
+  $("args-src").title = $("args-src").textContent;
+  $("rc-badge").textContent = v.saved ? t("rcCustom") : t("rcRecommended");
+  $("rc-badge").className = "pill " + (v.saved ? "warn" : "ok");
+  $("rc-reset").style.display = v.saved ? "" : "none";
+  $("args-notes").innerHTML = (v.notes || []).map(n => {
+    const [kind, ...rest] = n.split(":"), txt = rest.join(":");
+    return `<div>${kind === "skip" ? "⊘" : kind === "warn" ? "⚠" : "✓"} <span class="mono" style="font-size:11.5px">${esc(txt)}</span></div>`;
+  }).join("");
+  $("rc-fixes").innerHTML = v.fixes?.length ? `<div class="msg info" style="margin:0 0 6px">${esc(t("rcFixes", v.fixes.join(", ")))}</div>` : "";
+  const w = v.warn, wt = !w ? "" : w.code === "short" ? t("memShort", w.need, w.avail) + (w.stop?.length ? t("memStop", w.stop.join(", ")) : t("memFree")) : t("memReduced", w.avail);
+  $("gm-warn").innerHTML = w ? `<div class="msg ${w.code === "short" ? "err" : "info"}" style="margin:8px 0 0">${esc(wt)}</div>` : "";
+  $("deploy-btn").disabled = $("rc-save").disabled = $("rc-reset").disabled = false;
+  $("rc-perf").innerHTML = "";  // 数字框按新配方重新生成
+  recipeControls();
+}
+
+// 当前参数原文 -> 开关 / 选择 / 数字（重新生成两组行）
+function recipeControls() {
+  const v = rc.view, sc = v.schema || {}, o = recipeParse($("extra-args").value), r = v.effective, chat = v.task === "chat";
+  const feat = [];
+  if (chat && sc.tools) {
+    const ps = sc.tools.parsers.includes(o.tool_parser || "") || !o.tool_parser ? sc.tools.parsers : [o.tool_parser, ...sc.tools.parsers];
+    feat.push(rcRow(t("rcTools"), t("rcToolsWhy"),
+      `<select id="rc-tool" aria-label="${t("rcToolParser")}">${ps.map(p => `<option ${p === (o.tool_parser || sc.tools.recommended) ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>` +
+      `<span class="rc-lock">${rcSwitch("rc-tools", true, true, t("rcTools"))}</span>`, "", t("rcToolsTip") + "\n" + rcWhy(sc.tools.why)));
+  }
+  if (chat && sc.thinking && (o.reasoning_parser || sc.reasoning?.recommended))
+    feat.push(rcRow(t("rcThinking"), t("rcThinkingWhy"), rcSwitch("rc-think", o.thinking, false, t("rcThinking")), "", t("rcThinkingTip")));
+  if (chat && sc.reasoning) {
+    const ps = ["", ...sc.reasoning.parsers.filter(Boolean)];
+    if (o.reasoning_parser && !ps.includes(o.reasoning_parser)) ps.push(o.reasoning_parser);
+    feat.push(rcRow(t("rcReasoning"), sc.reasoning.recommended ? t("rcReasoningWhy") : t("rcReasoningNone"),
+      `<select id="rc-reason" aria-label="${t("rcReasoning")}">${ps.map(p => `<option value="${esc(p)}" ${p === (o.reasoning_parser || "") ? "selected" : ""}>${p ? esc(p) : t("rcNone")}</option>`).join("")}</select>`,
+      "", sc.reasoning.recommended ? t("rcReasoningTip", sc.reasoning.recommended) : ""));
+  }
+  if (chat && sc.multimodal) {
+    const mods = sc.multimodal.modalities, p = v.plan;
+    feat.push(rcRow(t("rcMM"), t("rcMMWhy", mods.map(m => t("rcMod_" + m)).join(" · "), p.mm_gb), rcSwitch("rc-mm", o.multimodal, false, t("rcMM"))));
+    if (o.multimodal && sc.multimodal.limits)
+      for (const m of mods) feat.push(rcRow(t("rcPerReq", t("rcMod_" + m)), "",
+        `<input type="number" min="0" step="1" id="rc-lim-${m}" data-mod="${m}" class="rc-lim" placeholder="${t("rcDefault")}" value="${o.mm_limits[m] ?? ""}" aria-label="${t("rcPerReq", t("rcMod_" + m))}">`, "sub", t("rcLimTip")));
+  }
+  if (chat && sc.speculative)
+    feat.push(rcRow(t("rcSpec"), t("rcSpecWhy_" + sc.speculative.why.replace("-", "_")), rcSwitch("rc-spec", !!o.speculative, false, t("rcSpec")), "", o.speculative || sc.speculative.config));
+  if (feat.length) feat[0] = feat[0].replace('class="grow-row rrow ', 'class="grow-row rrow first ');
+  $("rc-feat-wrap").style.display = feat.length ? "" : "none";
+  $("rc-feat").innerHTML = feat.join("");
+
+  const perf = [];
+  const ml = $("rc-maxlen")?.value ?? (r.max_len || ""), ns = $("rc-seqs")?.value ?? (r.max_num_seqs || "");
+  perf.push(rcRow(t("rcCtx"), sc.max_pos ? t("rcCtxWhy", Number(sc.max_pos).toLocaleString()) : t("maxLenNote"),
+    `<input type="number" min="256" step="1024" id="rc-maxlen" placeholder="${t("maxLenAuto")}" value="${esc(String(ml))}" aria-label="${t("rcCtx")}">`));
+  perf.push(rcRow(t("rcSeqs"), t(sc.hybrid ? "rcSeqsWhyHybrid" : "rcSeqsWhy"),
+    `<input type="number" min="1" step="1" id="rc-seqs" placeholder="256" value="${esc(String(ns))}" aria-label="${t("rcSeqs")}">`));
+  if (sc.kv_dtypes) {
+    const ks = sc.kv_dtypes.includes(o.kv_cache_dtype) ? sc.kv_dtypes : [...sc.kv_dtypes, o.kv_cache_dtype];
+    perf.push(rcRow(t("rcKv"), t("rcKvWhy"), `<select id="rc-kv" aria-label="${t("rcKv")}">${ks.map(k => `<option value="${esc(k)}" ${k === o.kv_cache_dtype ? "selected" : ""}>${k === "auto" ? t("rcAuto") : esc(k)}</option>`).join("")}</select>`, "", t("rcKvTip")));
+  }
+  if (sc.prefix_caching) perf.push(rcRow(t("rcPrefix"), t("rcPrefixWhy"), rcSwitch("rc-prefix", o.prefix_caching, false, t("rcPrefix"))));
+  $("rc-perf").innerHTML = perf.join("");
+  recipePlan(o);
+  recipeBind();
+}
+
+// 内存预算说明：关掉多模态时扣掉编码器；KV 用 fp8 时同样预算能放两倍 token
+function recipePlan(o) {
+  const p = rc.view.plan, mmOff = rc.view.schema?.multimodal && !o.multimodal;
+  const weights = +(p.weights_gb - (mmOff ? p.mm_weights_gb : 0)).toFixed(1), over = +(p.overhead_gb - (mmOff ? p.mm_overhead_gb : 0)).toFixed(1);
+  const need = +(p.need_gb - (mmOff ? p.mm_gb : 0)).toFixed(1);
+  const kvTok = p.kv_per_token ? Math.floor(p.kv_gb * 2 ** 30 / (p.kv_per_token / (String(o.kv_cache_dtype).startsWith("fp8") ? 2 : 1))) : null;
+  const full = t("planLine", weights, p.draft_gb ? t("planDraft", p.draft_gb) : "", p.kv_gb, kvTok ? t("planTokens", kvTok.toLocaleString()) : "", over, need, p.avail_gb);
+  $("gm-plan").textContent = t("rcMemShort", need, p.avail_gb);
+  $("gm-plan").closest(".rrow").title = full + "\n\n" + t("gpuMemNote");
+}
+
+function recipeBind() {
+  const set = opts => { $("extra-args").value = recipeApply($("extra-args").value, opts); recipeControls(); };
+  const sw = (id, fn) => { const b = $(id); if (b && !b.disabled) b.onclick = () => fn(b.getAttribute("aria-checked") !== "true"); };
+  sw("rc-think", on => set({ thinking: on }));
+  sw("rc-prefix", on => set({ prefix_caching: on }));
+  sw("rc-spec", on => set({ speculative: on ? rc.view.schema.speculative.config : null }));
+  sw("rc-mm", on => {
+    // 预算没手动改过：随多模态开关在两档推荐值之间切换
+    const sc = rc.view.schema, from = on ? sc.gpu_mem_text_only : rc.view.recommended.gpu_mem, to = on ? rc.view.recommended.gpu_mem : sc.gpu_mem_text_only;
+    if (Math.abs(+$("gm").value - from) < 0.005) { $("gm").value = to; $("gm").oninput(); }
+    set({ multimodal: on });
+  });
+  if ($("rc-tool")) $("rc-tool").onchange = e => set({ tool_parser: e.target.value, tools: true });
+  if ($("rc-reason")) $("rc-reason").onchange = e => set({ reasoning_parser: e.target.value || null });
+  if ($("rc-kv")) $("rc-kv").onchange = e => set({ kv_cache_dtype: e.target.value });
+  document.querySelectorAll(".rc-lim").forEach(inp => inp.onchange = () => {
+    const lim = {}; document.querySelectorAll(".rc-lim").forEach(x => { if (x.value !== "") lim[x.dataset.mod] = Math.max(0, parseInt(x.value) || 0); });
+    set({ multimodal: true, mm_limits: lim });
+  });
+}
+
+// 「高级」里改了参数原文：把有专门控件的参数移过去，再刷新开关；聊天模型补回工具调用参数
+function recipeTextChanged(final) {
+  if (!rc?.view) return;
+  const it = argItems($("extra-args").value);
+  let moved = false;
+  const take = (base, fn) => { const x = argGet(it, base); if (typeof x === "string") { fn(x); moved = true; } if (x !== null) { argSet(it, base, null); moved = true; } };
+  if (final) {
+    take("--gpu-memory-utilization", x => { $("gm").value = Math.min(0.95, Math.max(0.05, +x || 0.4)); $("gm").oninput(); });
+    take("--max-model-len", x => { $("rc-maxlen").value = +x > 0 ? x : ""; });
+    take("--max-num-seqs", x => { $("rc-seqs").value = x; });
+    if (rc.view.task === "chat" && rc.view.schema?.tools) {
+      const tp = argGet(it, "--tool-call-parser");
+      if (typeof tp !== "string" || (!rc.view.schema.tools.parsers.includes(tp) && typeof argGet(it, "--tool-parser-plugin") !== "string")) { argSet(it, "--tool-call-parser", rc.view.schema.tools.recommended); moved = true; }
+      if (argGet(it, "--enable-auto-tool-choice") !== true) { argSet(it, "--enable-auto-tool-choice", true); moved = true; }
+    }
+    if (moved) $("extra-args").value = itemsText(it);
+  }
+  recipeControls();
+}
+$("extra-args").addEventListener("input", debounce(() => recipeTextChanged(false), 300));
+$("extra-args").addEventListener("change", () => recipeTextChanged(true));
+
+function recipeCollect() {
+  const env = Object.fromEntries($("env-vars").value.trim().split(/\s+/).filter(x => x.includes("=")).map(x => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)]));
+  return { gpu_mem: +$("gm").value, max_len: +$("rc-maxlen")?.value || null, max_num_seqs: +$("rc-seqs")?.value || null,
+           args: $("extra-args").value.replace(/\s*\n\s*/g, " ").trim(), env };
+}
+async function recipeSave() {
+  recipeTextChanged(true);
+  try { recipeRender(await api("/api/vllm/recipe", { model: rc.repo, recipe: recipeCollect(), replace: rc.replace })); toast(t("rcSaved")); loadVllm(); }
+  catch (e) { $("deploy-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+async function recipeReset() {
+  try { recipeRender(await api("/api/vllm/recipe", { model: rc.repo, reset: true, replace: rc.replace })); toast(t("rcResetDone")); loadVllm(); }
+  catch (e) { $("deploy-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 }
 async function doDeploy() {
+  recipeTextChanged(true);
+  if (rc.replace && !confirm(t("rcConfirmRestart", rc.name || rc.repo))) return;
   const btn = $("deploy-btn"); btn.disabled = true;
   try {
-    const env = Object.fromEntries($("env-vars").value.trim().split(/\s+/).filter(x => x.includes("=")).map(x => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)]));
-    const r = await api("/api/vllm/deploy", { model: $("deploy-model").textContent, gpu_mem: +$("gm").value,
-      max_len: $("max-len").value || null, extra: $("extra-args").value.replace(/\s*\n\s*/g, " "), env });
-    $("deploy-msg").innerHTML = `<div class="msg ok">${t("deployed", r.port)}</div>`;
+    const r = await api("/api/vllm/deploy", { model: rc.repo, recipe: recipeCollect(), save: true, replace: rc.replace });
+    $("deploy-msg").innerHTML = `<div class="msg ok">${t(rc.replace ? "rcRestarted" : "deployed", r.port)}</div>`;
     setTimeout(() => { deployDlg.close(); loadVllm(); }, 1500);
   } catch (e) { $("deploy-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
   btn.disabled = false;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Spark Dashboard 后端：DGX Dashboard 的轻量替代。
 # 系统/网络监控 + Ollama / vLLM 模型管理 + Docker 管理，经 Caddy (端口 11000) 统一对外。
-import glob, hashlib, html, pwd, secrets, signal, http.client, json, os, re, shlex, shutil, socket, subprocess, threading, time
+import glob, hashlib, html, pwd, secrets, signal, http.client, json, os, re, shlex, shutil, socket, subprocess, sys, threading, time
 import base64, tempfile, urllib.parse, urllib.request, uuid, xml.etree.ElementTree as ET
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote, urlencode
@@ -476,6 +476,7 @@ def hf_local():
     out = []
     if not os.path.isdir(hub):
         return out
+    custom = set(recipes_index())
     states = {}
     for j in list_jobs():
         if j["kind"] == "hf" and j["status"] != "done":
@@ -491,7 +492,7 @@ def hf_local():
             and repo not in states
         out.append({"id": repo, "size": dir_size(blobs), "complete": complete, "job": states.get(repo),
                     "engine": "tensorfold" if complete and tf_eligible(repo) else "vllm",
-                    "downloading": states.get(repo) in ("running", "retrying", "interrupted"),
+                    "downloading": states.get(repo) in ("running", "retrying", "interrupted"), "recipe": repo in custom,
                     "modified": os.path.getmtime(os.path.join(hub, d))})
     return out
 
@@ -596,7 +597,7 @@ def containers():
                 labels.update({"spark.vllm": "1", "spark.model": m.group(1), "spark.external": "1"})
         out.append({"id": c["Id"][:12], "name": c["Names"][0].lstrip("/"), "image": c["Image"],
                     "state": c["State"], "status": c["Status"], "created": c["Created"],
-                    "labels": labels,
+                    "labels": labels, "command": c.get("Command") or "",
                     "ports": sorted({p["PublicPort"] for p in c.get("Ports", []) if p.get("PublicPort")})})
     return out
 
@@ -633,29 +634,21 @@ def free_port(start=8000):
     raise RuntimeError("no free port")
 
 
-def vllm_deploy(spec):
-    repo = spec["model"]
-    image, _ = vllm_image()
-    port = free_port()
+def _vllm_body(repo, recipe, port, image, served=None):
+    """按（已套上工具调用保证的）配方生成容器参数。"""
     args = ["vllm", "serve", repo, "--host", "0.0.0.0", "--port", "8000",
-            "--gpu-memory-utilization", str(float(spec.get("gpu_mem") or 0.4)),
-            "--served-model-name", repo]
-    extra = spec.get("extra") or ""
-    if spec.get("max_len"):
-        args += ["--max-model-len", str(int(spec["max_len"]))]
-    elif "--max-model-len" not in extra:
-        # 没指定就让 vLLM 按分到的显存自动选能放下的最大上下文（否则显存给得少时会因 KV cache 不够起不来）
-        args += ["--max-model-len", "-1"]
-    # Open WebUI 需要工具调用；聊天模型没填就按模型自动补上（语音识别 / 向量等模型不需要）
-    if "--tool-call-parser" not in extra and vllm_model_task(repo) == "chat":
-        extra = f"{extra} {vllm_recommend(repo)['args']}".strip()
-    args += shlex.split(extra)
-    env = ["HF_HUB_OFFLINE=1"] + [f"{k}={v}" for k, v in (spec.get("env") or {}).items()
-                                  if re.fullmatch(r"VLLM_[A-Z0-9_]+", k) and re.fullmatch(r"[\w.,:/=-]{1,200}", str(v))]
+            "--gpu-memory-utilization", str(float(recipe.get("gpu_mem") or 0.4)),
+            "--served-model-name", served or repo]
+    # 没指定就让 vLLM 按分到的显存自动选能放下的最大上下文（否则显存给得少时会因 KV cache 不够起不来）
+    args += ["--max-model-len", str(int(recipe["max_len"])) if recipe.get("max_len") else "-1"]
+    if recipe.get("max_num_seqs"):
+        args += ["--max-num-seqs", str(int(recipe["max_num_seqs"]))]
+    args += shlex.split(recipe.get("args") or "")
+    env = ["HF_HUB_OFFLINE=1"] + [f"{k}={v}" for k, v in (recipe.get("env") or {}).items()]
     token = read_file(HF_TOKEN_FILE)
     if token:
         env.append(f"HF_TOKEN={token}")
-    body = {"Image": image, "Cmd": args, "Env": env,
+    return {"Image": image, "Cmd": args, "Env": env,
             "Labels": {"spark.vllm": "1", "spark.model": repo},
             "ExposedPorts": {"8000/tcp": {}},
             "HostConfig": {"PortBindings": {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}]},
@@ -663,8 +656,107 @@ def vllm_deploy(spec):
                            "DeviceRequests": [{"Driver": "nvidia", "Count": -1, "Capabilities": [["gpu"]]}],
                            "IpcMode": "host", "RestartPolicy": {"Name": "unless-stopped"},
                            "Ulimits": [{"Name": "memlock", "Soft": -1, "Hard": -1}]}}
+
+
+def _deploy_recipe(spec):
+    """部署请求里的配方：新写法 {recipe: {...}}，兼容旧写法 {gpu_mem, max_len, extra, env}；都没有就用已保存 / 推荐的配方。"""
+    if isinstance(spec.get("recipe"), dict):
+        return spec["recipe"]
+    if any(k in spec for k in ("gpu_mem", "extra", "args", "max_len", "env")):
+        return {k: spec.get(k) for k in ("gpu_mem", "max_len", "max_num_seqs", "args", "extra", "env") if k in spec}
+    return None
+
+
+def vllm_deploy(spec):
+    repo = _repo_ok(spec["model"])
+    if spec.get("replace"):
+        return vllm_redeploy(spec["replace"], _deploy_recipe(spec), save=spec.get("save", True))
+    image, _ = vllm_image()
+    port = free_port()
+    recipe = _deploy_recipe(spec)
+    prof = vllm_profile(repo)
+    if recipe is not None and spec.get("save"):
+        recipe_save(repo, recipe, prof)  # 从配方编辑器部署：这次的改动就是这个模型的配方
+    eff, fixes = recipe_effective(repo, prof, recipe)
+    body = _vllm_body(repo, eff, port, image)
     name = "vllm-" + re.sub(r"[^a-z0-9]+", "-", repo.lower()).strip("-")[:50]
-    return {**create_and_start(body, name), "port": port}
+    out = {**create_and_start(body, name), "port": port, "fixes": fixes}
+    _opencode_soon()
+    return out
+
+
+def _ctr_port(info):
+    for binds in ((info.get("HostConfig") or {}).get("PortBindings") or {}).values():
+        for b in binds or []:
+            if b.get("HostPort"):
+                return int(b["HostPort"])
+    return None
+
+
+def vllm_redeploy(cid, recipe=None, save=True):
+    """按模型配方重建一个 vLLM 部署：保留端口和对外模型名。先停旧容器（释放内存和端口），新容器起不来就恢复旧的。"""
+    info = docker("GET", f"/containers/{quote(cid)}/json", timeout=10)
+    cmd = info["Config"].get("Cmd") or []
+    labels = info["Config"].get("Labels") or {}
+    if labels.get("spark.engine"):
+        raise RuntimeError("only vLLM deployments can be restarted with a recipe")
+    repo = labels.get("spark.model")
+    if not repo and "serve" in cmd:
+        repo = cmd[cmd.index("serve") + 1]
+    repo = _repo_ok(repo)
+    if not _snapshot(repo):
+        raise RuntimeError(f"{repo} is not in the local Hugging Face cache, so it can't be recreated from a recipe")
+    port = _ctr_port(info) or free_port()
+    served = arg_get(args_items(cmd), "--served-model-name")
+    prof = _replace_profile(repo, info)
+    if recipe is not None and save:
+        recipe_save(repo, recipe, prof)
+    eff, fixes = recipe_effective(repo, prof, recipe)
+    image = info["Config"]["Image"] if info["Config"]["Image"].startswith(VLLM_IMAGE + ":") else vllm_image()[0]
+    body = _vllm_body(repo, eff, port, image, served if isinstance(served, str) else None)
+    name = info["Name"].lstrip("/")
+    old = f"{name}-old-{int(time.time())}"
+    if info["State"].get("Running"):
+        docker("POST", f"/containers/{quote(cid)}/stop?t=30", timeout=120)
+    docker("POST", f"/containers/{quote(cid)}/rename?name={quote(old)}")
+    try:
+        out = create_and_start(body, name)
+    except Exception as e:
+        try:
+            docker("DELETE", f"/containers/{quote(name)}?force=1")
+        except Exception:
+            pass
+        docker("POST", f"/containers/{quote(cid)}/rename?name={quote(name)}")
+        if info["State"].get("Running"):
+            docker("POST", f"/containers/{quote(cid)}/start")
+        raise RuntimeError(f"recreate failed, the old deployment was restored: {e}")
+    docker("DELETE", f"/containers/{quote(cid)}?force=1")
+    _opencode_soon()
+    return {**out, "port": port, "fixes": fixes, "replaced": cid}
+
+
+def _replace_profile(repo, info):
+    """要替换的部署正占着的内存在重建时会释放：推荐值按释放后的可用内存算。"""
+    total, _ = _mem_info()
+    util = 0
+    if info["State"].get("Running"):
+        try:
+            util = float(arg_get(args_items(info["Config"].get("Cmd") or []), "--gpu-memory-utilization") or 0)
+        except ValueError:
+            pass
+    return vllm_profile(repo, freed=int(util * total), exclude=info["Id"][:12])
+
+
+def _opencode_soon():
+    """部署 / 停止 / 删除后尽快刷新 opencode 的模型列表（模型加载好后后台轮询还会再同步）。"""
+    def later():
+        for delay in (2, 20):
+            time.sleep(delay)
+            try:
+                opencode_sync()
+            except Exception:
+                pass
+    threading.Thread(target=later, daemon=True).start()
 
 
 # ---------- vLLM 工具调用 / 推理解析器 ----------
@@ -882,8 +974,9 @@ def _mem_info():
     return info.get("MemTotal", 0), info.get("MemAvailable", 0)
 
 
-def vllm_profile(repo):
-    """一个已下载模型的推荐部署参数：预留显存、运行参数、环境变量，以及每一项的来由。"""
+def vllm_profile(repo, freed=0, exclude=None):
+    """一个已下载模型的推荐部署参数：预留显存、运行参数、环境变量，以及每一项的来由。
+    freed / exclude：按配方重启某个部署时，它占的内存（字节）会先释放，不算作占用。"""
     snap = _snapshot(repo)
     if not snap:
         raise RuntimeError("model is not downloaded")
@@ -900,7 +993,8 @@ def vllm_profile(repo):
         notes.append(f"warn:architecture {archs[0]} is not in this vLLM image's model registry — it will probably fail to load")
 
     # 1) README 推荐命令
-    toks, renv, src, exports = _readme_serve(_local_readme(repo))
+    readme_text = _local_readme(repo)
+    toks, renv, src, exports = _readme_serve(readme_text)
     i = 0
     while i < len(toks):
         tk = toks[i]
@@ -940,7 +1034,15 @@ def vllm_profile(repo):
     for k, v in {**renv, **{k: v for k, v in exports.items() if k.startswith("VLLM_")}}.items():
         if k.startswith("VLLM_") and "$" not in v:
             env[k] = v
+    # --speculative_config.method mtp 这类点号写法合并成一个 JSON 参数（配方里按一个开关处理）
+    items = args_items(flags)
+    spec_cfg = _json_arg(items, "--speculative-config")
+    if spec_cfg:
+        arg_set(items, "--speculative-config", json.dumps(spec_cfg, separators=(",", ":")))
+        flags = items
     have = {f[0].split(".")[0].replace("_", "-") for f in flags}
+    readme_tool = next((f[1] for f in flags if f[0].replace("_", "-") == "--tool-call-parser"), None)
+    tool_src = "readme" if readme_tool else None
 
     # 2) 补充推断的参数
     if cfg.get("auto_map") and "--trust-remote-code" not in have:
@@ -952,7 +1054,9 @@ def vllm_profile(repo):
         tool = ttool or rec["tool"]
         if tool and (not sup_tool or tool in sup_tool):
             flags += [["--enable-auto-tool-choice", None], ["--tool-call-parser", tool]]
-            notes.append(f"auto:--tool-call-parser {tool} — from the " + ("chat template" if ttool else "model name"))
+            tool_src = "template" if ttool else "name" if rec["source"] == "guess" else "readme"
+            notes.append(f"auto:--tool-call-parser {tool} — from the " + {"template": "chat template", "name": "model name"}
+                         .get(tool_src, "model README"))
         reason = treason or rec["reasoning"]
         if reason and "--reasoning-parser" not in have and (not sup_reason or reason in sup_reason):
             flags.append(["--reasoning-parser", reason])
@@ -972,14 +1076,19 @@ def vllm_profile(repo):
 
     # 3) 预留显存（统一内存：vLLM 按 比例 × 总内存 申请，启动时必须有这么多空闲）
     total, avail = _mem_info()
+    avail = min(total, avail + freed)
     weights = _weights_bytes(snap)
     kvpt = _kv_per_token(cfg)
     t = _text_cfg(cfg)
     max_pos = t.get("max_position_embeddings") or t.get("max_seq_len") or 131072
     target_tokens = min(max_pos, 131072)
     kv = min(max(kvpt * target_tokens, 4 * GIB), 24 * GIB) if kvpt else min(max(0.2 * weights, 4 * GIB), 16 * GIB)
-    vision = any(k in cfg for k in ("vision_config", "visual", "audio_config")) or "VL" in repo
-    overhead = 4 * GIB + (2 * GIB if vision else 0)
+    modalities = _modalities(snap, cfg, repo) if task == "chat" else []
+    vision = bool(modalities)
+    mm_weights = _mm_weight_bytes(snap) if vision else 0
+    mm_extra = 2 * GIB if vision else 0  # 视觉编码器的激活 / 预处理缓存
+    overhead = 4 * GIB + mm_extra
+    kv_fp8 = str(arg_get(args_items(flags), "--kv-cache-dtype") or "").startswith("fp8")
     spec = next((f[1] for f in flags if f[0].replace("_", "-").startswith("--speculative-config") and f[1]
                  and re.fullmatch(r"[\w.-]+/[\w.-]+", f[1])), None)
     draft = _weights_bytes(_snapshot(spec)) if spec else 0
@@ -994,17 +1103,490 @@ def vllm_profile(repo):
     if util > cap:
         if cap < minimum:  # 现在放不下：保持正确的需求值，提示先停掉占内存的模型
             running = [c["labels"].get("spark.model") or c["name"] for c in containers()
-                       if c["state"] == "running" and is_model_container(c)]
+                       if c["state"] == "running" and is_model_container(c) and c["id"] != exclude]
             warn = {"code": "short", "need": round(need / GIB), "avail": round(avail / GIB), "stop": running}
         else:
             warn = {"code": "reduced", "avail": round(avail / GIB)}
             util = cap
     util = min(max(round(util + 0.005, 2), 0.05), 0.95)
-    return {"gpu_mem": util, "max_len": None, "extra": " ".join(n if v is None else f"{n} {shlex.quote(v)}" for n, v in flags),
-            "env": env, "notes": notes, "warn": warn, "source": src or "auto", "task": task,
+    # 关掉多模态（--language-model-only）时不加载视觉 / 音频编码器，预算相应减少
+    text_util = util
+    if vision and total:
+        text_util = min(max(round(util - (mm_weights + mm_extra) / total + 0.005, 2), 0.05), 0.95)
+    extra = items_text(flags)
+    schema = _recipe_schema(snap, cfg, task, flags, modalities, tool_src, sup_args, sup_tool, sup_reason, t, readme_text, spec_cfg)
+    schema["gpu_mem_text_only"] = text_util
+    return {"gpu_mem": util, "max_len": None, "extra": extra,
+            "env": env, "notes": notes, "warn": warn, "source": src or "auto", "task": task, "schema": schema,
             "plan": {"weights_gb": round(weights / GIB, 1), "draft_gb": round(draft / GIB, 1), "kv_gb": round(kv / GIB, 1),
                      "overhead_gb": round(overhead / GIB, 1), "need_gb": round(need / GIB, 1), "total_gb": round(total / GIB, 1),
-                     "avail_gb": round(avail / GIB, 1), "kv_tokens": int(kv // kvpt) if kvpt else None}}
+                     "avail_gb": round(avail / GIB, 1), "mm_gb": round((mm_weights + mm_extra) / GIB, 1),
+                     "mm_weights_gb": round(mm_weights / GIB, 1), "mm_overhead_gb": round(mm_extra / GIB, 1),
+                     "kv_tokens": int(kv // (kvpt / (2 if kv_fp8 else 1))) if kvpt else None,
+                     "kv_per_token": kvpt, "kv_fp8": kv_fp8}}
+
+
+# ---------- vLLM 部署配方（recipe）：每个已下载模型一份，推荐值来自 vllm_profile，用户改动存成文件 ----------
+# 配方 = 完整的部署参数：gpu_mem / max_len / max_num_seqs / args（其余 vLLM 参数原文）/ env。
+# 结构化选项（多模态、思考、工具解析器、KV 精度、前缀缓存、投机解码）不单独存，而是直接读写 args 里对应的参数，
+# 所以参数原文与开关永远一致。聊天模型无论配方怎么写，部署时都保证带上 --enable-auto-tool-choice 和有效的
+# --tool-call-parser（Open WebUI 默认发 tool_choice="auto"，opencode 靠工具调用干活）。
+
+RECIPES_DIR = os.path.join(HOME, ".local/share/spark/recipes/vllm")
+RECIPE_FIELDS = ("gpu_mem", "max_len", "max_num_seqs", "args", "env")
+_MM_TENSOR = re.compile(r"(^|\.)(visual|vision_model|vision_tower|vision_encoder|vision_projector|multi_modal_projector|"
+                        r"mm_projector|audio_tower|audio_model|audio_encoder|sound_encoder|sound_projector|mlp1)\.")
+
+
+def _is_flag(tk):
+    return isinstance(tk, str) and tk.startswith("-") and len(tk) > 1 and not re.fullmatch(r"-[\d.]+(e-?\d+)?", tk)
+
+
+def _flag_base(name):
+    """--speculative_config.method -> --speculative-config"""
+    return (name or "").split("=", 1)[0].split(".", 1)[0].replace("_", "-")
+
+
+def args_items(args):
+    """参数原文（或 token 列表 / [名, 值] 列表）-> [[参数名, 值或 None], ...]；值看下一个 token 是不是参数。"""
+    if isinstance(args, str):
+        try:
+            toks = shlex.split(args.replace("\n", " "))
+        except ValueError:
+            toks = args.split()
+    elif args and isinstance(args[0], (list, tuple)):
+        return [[n, v] for n, v in args]
+    else:
+        toks = list(args or [])
+    items, i = [], 0
+    while i < len(toks):
+        tk = toks[i]
+        if not _is_flag(tk):
+            items.append([None, tk])  # 孤立的值：原样保留
+            i += 1
+        elif "=" in tk and tk.startswith("--"):
+            name, _, val = tk.partition("=")
+            items.append([name, val])
+            i += 1
+        elif i + 1 < len(toks) and not _is_flag(toks[i + 1]):
+            items.append([tk, toks[i + 1]])
+            i += 2
+        else:
+            items.append([tk, None])
+            i += 1
+    return items
+
+
+def items_text(items):
+    out = []
+    for n, v in items:
+        if n is None:
+            out.append(shlex.quote(v))
+        else:
+            out.append(n if v is None else f"{n} {shlex.quote(str(v))}")
+    return " ".join(out)
+
+
+def _neg(base):
+    return "--no-" + base[2:]
+
+
+def arg_get(items, base):
+    """最后一次出现的值；无值参数返回 True，--no-xxx 返回 False，没有返回 None（不含点号写法）。"""
+    out = None
+    for n, v in items:
+        if n is None or "." in n.split("=")[0]:
+            continue
+        b = _flag_base(n)
+        if b == base:
+            out = True if v is None else v
+        elif b == _neg(base):
+            out = False
+    return out
+
+
+def arg_del(items, base):
+    items[:] = [x for x in items if x[0] is None or _flag_base(x[0]) not in (base, _neg(base))]
+
+
+def arg_set(items, base, val):
+    """val: None 删除；True 无值参数；False 写成 --no-xxx；其他写成 '参数 值'。已有同名参数时原位替换。"""
+    pos = next((i for i, x in enumerate(items) if x[0] is not None and _flag_base(x[0]) in (base, _neg(base))), None)
+    arg_del(items, base)
+    if val is None:
+        return
+    new = [_neg(base), None] if val is False else [base, None if val is True else str(val)]
+    items.insert(len(items) if pos is None else min(pos, len(items)), new)
+
+
+def _json_arg(items, base):
+    """JSON 参数（含点号写法 --x.key value）合并成 dict；解析不了返回 {}。"""
+    out = {}
+    for n, v in items:
+        if n is None or _flag_base(n) != base:
+            continue
+        key = n.split("=", 1)[0]
+        if "." in key:
+            sub = key.split(".", 1)[1]
+            try:
+                val = json.loads(v) if v is not None else True
+            except ValueError:
+                val = v
+            out[sub] = val
+        elif v not in (None, ""):
+            try:
+                d = json.loads(v)
+                if isinstance(d, dict):
+                    out.update(d)
+            except ValueError:
+                pass
+    return out
+
+
+def _cjson(d):
+    return json.dumps(d, separators=(",", ":"))
+
+
+def recipe_options(args):
+    """参数原文 -> 结构化选项（界面开关用同样的规则，见 index.html recipeParse）。"""
+    items = args_items(args)
+    lim = _json_arg(items, "--limit-mm-per-prompt")
+    kw = _json_arg(items, "--default-chat-template-kwargs")
+    spec = _json_arg(items, "--speculative-config")
+    tp, rp = arg_get(items, "--tool-call-parser"), arg_get(items, "--reasoning-parser")
+    return {"tools": arg_get(items, "--enable-auto-tool-choice") is True,
+            "tool_parser": tp if isinstance(tp, str) else None,
+            "reasoning_parser": rp if isinstance(rp, str) else None,
+            "multimodal": arg_get(items, "--language-model-only") is not True,
+            "mm_limits": {k: (v.get("count") if isinstance(v, dict) else v) for k, v in lim.items()},
+            "thinking": kw.get("enable_thinking") is not False,
+            "kv_cache_dtype": arg_get(items, "--kv-cache-dtype") or "auto",
+            "prefix_caching": arg_get(items, "--enable-prefix-caching") is not False,
+            "speculative": _cjson(spec) if spec else None}
+
+
+def apply_options(args, opts):
+    """把结构化选项写回参数原文；opts 里没给的项不动。"""
+    items = args_items(args)
+    if "tool_parser" in opts:
+        arg_set(items, "--tool-call-parser", opts["tool_parser"] or None)
+    if "tools" in opts:
+        arg_set(items, "--enable-auto-tool-choice", True if opts["tools"] else None)
+    if "reasoning_parser" in opts:
+        arg_set(items, "--reasoning-parser", opts["reasoning_parser"] or None)
+    if "multimodal" in opts:
+        arg_set(items, "--language-model-only", None if opts["multimodal"] else True)
+    if "mm_limits" in opts or opts.get("multimodal") is False:
+        lim = {k: int(v) for k, v in (opts.get("mm_limits") or {}).items() if v not in (None, "")}
+        if "mm_limits" not in opts:
+            lim = {}
+        arg_set(items, "--limit-mm-per-prompt", _cjson(lim) if lim and opts.get("multimodal", True) else None)
+    if "thinking" in opts:
+        kw = _json_arg(items, "--default-chat-template-kwargs")
+        if opts["thinking"]:
+            kw.pop("enable_thinking", None)
+        else:
+            kw["enable_thinking"] = False
+        arg_set(items, "--default-chat-template-kwargs", _cjson(kw) if kw else None)
+    if "kv_cache_dtype" in opts:
+        arg_set(items, "--kv-cache-dtype", None if opts["kv_cache_dtype"] in (None, "", "auto") else opts["kv_cache_dtype"])
+    if "prefix_caching" in opts:
+        cur = arg_get(items, "--enable-prefix-caching")
+        arg_set(items, "--enable-prefix-caching", (cur if cur is True else None) if opts["prefix_caching"] else False)
+    if "speculative" in opts:
+        spec = opts["speculative"]
+        if isinstance(spec, dict):
+            spec = _cjson(spec)
+        arg_set(items, "--speculative-config", spec or None)
+    return items_text(items)
+
+
+def vllm_tool_parser(repo):
+    """聊天模型应使用的工具解析器（与 vllm_profile 同一顺序：README → 对话模板 → 模型名），保证在当前 vLLM 支持列表内。"""
+    _, _, sup_tool, _ = _vllm_caps()
+    snap = _snapshot(repo)
+    cand = []
+    if snap:
+        toks, _, _, _ = _readme_serve(_local_readme(repo))
+        cand.append(arg_get(args_items(toks), "--tool-call-parser"))
+        try:
+            with open(os.path.join(snap, "config.json")) as f:
+                cfg = json.load(f)
+        except (OSError, ValueError):
+            cfg = {}
+        cand.append(_template_parsers(snap, cfg)[0])
+    try:
+        cand.append(vllm_recommend(repo)["tool"])
+    except Exception:
+        pass
+    for c in cand:
+        if isinstance(c, str) and (not sup_tool or c in sup_tool):
+            return c
+    return "hermes"
+
+
+def vllm_ensure_tools(args, task, parser, sup_tool=None):
+    """聊天模型：确保同时有 --enable-auto-tool-choice 与有效的 --tool-call-parser（缺哪个补哪个，解析器无效就换成推荐的）。
+    返回 (参数原文, 修正说明列表)；非聊天模型原样返回。"""
+    if task != "chat":
+        return args if isinstance(args, str) else items_text(args_items(args)), []
+    items, fixes = args_items(args), []
+    cur = arg_get(items, "--tool-call-parser")
+    plugin = arg_get(items, "--tool-parser-plugin")
+    if not isinstance(cur, str) or not cur:
+        arg_set(items, "--tool-call-parser", parser)
+        fixes.append(f"added --tool-call-parser {parser}")
+    elif sup_tool and cur not in sup_tool and not isinstance(plugin, str):
+        arg_set(items, "--tool-call-parser", parser)
+        fixes.append(f"replaced unsupported --tool-call-parser {cur} with {parser}")
+    if arg_get(items, "--enable-auto-tool-choice") is not True:
+        arg_set(items, "--enable-auto-tool-choice", True)
+        fixes.append("added --enable-auto-tool-choice")
+    return items_text(items), fixes
+
+
+def cmd_tools_ok(cmd, task="chat", sup_tool=None):
+    """容器命令里是否开了工具调用：返回 (True/False/None, 原因)。None = 不适用（非聊天模型）。"""
+    if task != "chat":
+        return None, ""
+    items = args_items(cmd if isinstance(cmd, list) else (cmd or "").split())
+    auto = arg_get(items, "--enable-auto-tool-choice") is True
+    parser = arg_get(items, "--tool-call-parser")
+    if not isinstance(parser, str):
+        return False, "missing --tool-call-parser" + ("" if auto else " and --enable-auto-tool-choice")
+    if not auto:
+        return False, "missing --enable-auto-tool-choice"
+    if sup_tool and parser not in sup_tool and not isinstance(arg_get(items, "--tool-parser-plugin"), str):
+        return False, f"tool parser {parser} is not supported by this vLLM version"
+    return True, ""
+
+
+def _chat_template(snap):
+    tpl = read_file(os.path.join(snap, "chat_template.jinja"))
+    if not tpl:
+        try:
+            with open(os.path.join(snap, "tokenizer_config.json")) as f:
+                tpl = str(json.load(f).get("chat_template") or "")
+        except (OSError, ValueError):
+            tpl = ""
+    return tpl
+
+
+def _modalities(snap, cfg, repo):
+    """config.json 声明的输入模态（image / video / audio）。"""
+    txt = json.dumps(cfg)
+    vis = any(isinstance(cfg.get(k), dict) for k in ("vision_config", "visual")) or \
+        cfg.get("image_token_id") is not None or cfg.get("image_token_index") is not None
+    mods = []
+    if vis or (not cfg and "VL" in repo):
+        mods.append("image")
+        if re.search(r'"video_[a-z_]*":', txt) or os.path.exists(os.path.join(snap, "video_preprocessor_config.json")):
+            mods.append("video")
+    sub = [cfg] + [v for v in cfg.values() if isinstance(v, dict)]
+    if any(isinstance(d.get(k), dict) for d in sub for k in ("audio_config", "sound_config")) or \
+            any(d.get("audio_token_id") is not None for d in sub):
+        mods.append("audio")
+    return mods
+
+
+_mm_cache = {}
+
+
+def _mm_weight_bytes(snap):
+    """多模态编码器（视觉 / 音频塔与投影层）的权重字节数：按 safetensors 头里的张量大小统计。"""
+    if snap in _mm_cache:
+        return _mm_cache[snap]
+    total = 0
+    try:
+        with open(os.path.join(snap, "model.safetensors.index.json")) as f:
+            wmap = json.load(f).get("weight_map") or {}
+        files = sorted({fn for k, fn in wmap.items() if _MM_TENSOR.search(k)})
+    except (OSError, ValueError):
+        files = [os.path.basename(p) for p in glob.glob(os.path.join(snap, "*.safetensors"))][:1]
+    for fn in files:
+        try:
+            with open(os.path.join(snap, fn), "rb") as f:
+                n = int.from_bytes(f.read(8), "little")
+                if n > 512 << 20:
+                    continue
+                head = json.loads(f.read(n))
+            for k, v in head.items():
+                if k != "__metadata__" and _MM_TENSOR.search(k):
+                    a, b = v.get("data_offsets") or (0, 0)
+                    total += b - a
+        except (OSError, ValueError):
+            pass
+    _mm_cache[snap] = total
+    return total
+
+
+def _readme_mtp(text):
+    """README 其他命令里的 MTP 投机解码写法（不需要额外下载草稿模型）。"""
+    for m in re.finditer(r"--speculative[-_]config[ =]'(\{[^']*\})'", text or ""):
+        try:
+            c = json.loads(m.group(1))
+        except ValueError:
+            continue
+        if c.get("method") == "mtp" and not c.get("model"):
+            return c
+    m = re.search(r"--speculative[-_]config\.method[ =]mtp\b", text or "")
+    if m:
+        n = re.search(r"--speculative[-_]config\.num_speculative_tokens[ =](\d+)", text[max(0, m.start() - 600):m.end() + 600])
+        return {"method": "mtp", "num_speculative_tokens": int(n.group(1)) if n else 2}
+    return None
+
+
+def _recipe_schema(snap, cfg, task, flags, modalities, tool_src, sup_args, sup_tool, sup_reason, tcfg, readme_text, spec_cfg):
+    """配方编辑器里该显示哪些选项、每项的来由。"""
+    items = args_items(flags)
+    ok = lambda f: not sup_args or f in sup_args
+    schema = {"task": task, "max_pos": tcfg.get("max_position_embeddings") or tcfg.get("max_seq_len")}
+    pattern = " ".join(map(str, tcfg.get("layer_types") or tcfg.get("layers_block_type") or [])) + str(tcfg.get("hybrid_override_pattern") or "")
+    schema["hybrid"] = bool(re.search(r"linear|mamba|M", pattern))
+    if task == "chat":
+        tool = arg_get(items, "--tool-call-parser")
+        schema["tools"] = {"parsers": sorted(sup_tool), "recommended": tool if isinstance(tool, str) else "hermes",
+                           "why": tool_src or "name"}
+        reason = arg_get(items, "--reasoning-parser")
+        schema["reasoning"] = {"parsers": sorted(sup_reason), "recommended": reason if isinstance(reason, str) else None}
+        tpl = _chat_template(snap)
+        if "enable_thinking" in tpl and ok("--default-chat-template-kwargs"):
+            schema["thinking"] = {"why": "template"}
+        if modalities and ok("--language-model-only"):
+            schema["multimodal"] = {"modalities": modalities, "limits": ok("--limit-mm-per-prompt")}
+    if ok("--kv-cache-dtype"):
+        schema["kv_dtypes"] = ["auto", "fp8"]
+    if ok("--enable-prefix-caching"):
+        schema["prefix_caching"] = True
+    if ok("--speculative-config") and task == "chat":
+        t = tcfg
+        if spec_cfg:
+            schema["speculative"] = {"config": _cjson(spec_cfg), "why": "readme", "default": True}
+        elif (alt := _readme_mtp(readme_text)):
+            schema["speculative"] = {"config": _cjson(alt), "why": "readme-alt", "default": False}
+        elif t.get("mtp_num_hidden_layers") or t.get("num_nextn_predict_layers"):
+            schema["speculative"] = {"config": _cjson({"method": "mtp", "num_speculative_tokens": 2}), "why": "config", "default": False}
+    return schema
+
+
+def _repo_ok(repo):
+    if not isinstance(repo, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        raise RuntimeError("invalid model name")
+    return repo
+
+
+def _recipe_path(repo):
+    return os.path.join(RECIPES_DIR, _repo_ok(repo).replace("/", "__") + ".json")
+
+
+def recipe_clean(r):
+    """规范化一份配方：参数原文里的 --gpu-memory-utilization / --max-model-len / --max-num-seqs 移到专门字段，
+    面板管理的参数（端口、served-model-name 等）去掉，环境变量只留 VLLM_*。"""
+    r = dict(r or {})
+    items = args_items(r.get("args") if r.get("args") is not None else r.get("extra") or "")
+    for base, key, conv in (("--gpu-memory-utilization", "gpu_mem", float), ("--max-model-len", "max_len", int),
+                            ("--max-num-seqs", "max_num_seqs", int)):
+        v = arg_get(items, base)
+        if isinstance(v, str):
+            try:
+                r[key] = conv(v)
+            except ValueError:
+                pass
+        arg_del(items, base)
+    for base in VLLM_MANAGED:
+        if base.startswith("--"):
+            arg_del(items, base)
+    items = [x for x in items if x[0] not in ("-tp", "-dp", "-pp")]
+    if isinstance(r.get("options"), dict):
+        items = args_items(apply_options(items_text(items), r["options"]))
+
+    def num(v, conv):
+        try:
+            return conv(v) if v not in (None, "") else None
+        except (TypeError, ValueError):
+            return None
+    gm = num(r.get("gpu_mem"), float)
+    ml = num(r.get("max_len"), int)
+    env = r.get("env") or {}
+    if isinstance(env, str):
+        env = dict(x.split("=", 1) for x in env.split() if "=" in x)
+    return {"gpu_mem": min(max(gm, 0.05), 0.95) if gm else None,
+            "max_len": ml if ml and ml > 0 else None,
+            "max_num_seqs": max(1, num(r.get("max_num_seqs"), int)) if num(r.get("max_num_seqs"), int) else None,
+            "args": items_text(items),
+            "env": {k: str(v) for k, v in env.items()
+                    if re.fullmatch(r"VLLM_[A-Z0-9_]+", k) and re.fullmatch(r"[\w.,:/=-]{1,200}", str(v))}}
+
+
+def recipe_saved(repo):
+    d = _read_json(_recipe_path(repo))
+    return recipe_clean(d) if isinstance(d, dict) else None
+
+
+def recipe_save(repo, recipe, prof=None):
+    """保存配方（没给的字段取当前生效值；聊天模型的工具调用参数一并写入）。"""
+    r, _ = recipe_effective(repo, prof, recipe)
+    r["saved"] = time.time()
+    _write_json(_recipe_path(repo), r)
+    return r
+
+
+def recipe_reset(repo):
+    try:
+        os.remove(_recipe_path(repo))
+    except FileNotFoundError:
+        pass
+
+
+def recipe_recommended(repo, prof=None):
+    prof = prof or vllm_profile(repo)
+    return recipe_clean({"gpu_mem": prof["gpu_mem"], "args": prof["extra"], "env": prof["env"]})
+
+
+def recipe_effective(repo, prof=None, recipe=None):
+    """推荐值 ← 已保存的配方 ← 本次传入的配方，最后套上工具调用保证。返回 (配方, 修正说明)。"""
+    prof = prof or vllm_profile(repo)
+    rec = recipe_recommended(repo, prof)
+    eff = dict(rec)
+    saved = recipe_saved(repo)
+    if saved:
+        eff.update({k: saved[k] for k in RECIPE_FIELDS})
+    if recipe is not None:  # 只覆盖本次实际给出的字段
+        given = {"args" if k in ("extra", "options") else k for k in recipe}
+        if any(k in recipe for k in ("args", "extra", "options")):
+            given.update(("max_len", "max_num_seqs") if re.search(r"--max-(model-len|num-seqs)", str(recipe.get("args") or recipe.get("extra") or "")) else ())
+        if "options" in recipe and not any(k in recipe for k in ("args", "extra")):
+            recipe = {**recipe, "args": eff["args"]}  # 只给了选项：在当前配方的参数上修改
+        new = recipe_clean(recipe)
+        eff.update({k: new[k] for k in RECIPE_FIELDS if k in given})
+    eff["gpu_mem"] = eff.get("gpu_mem") or rec["gpu_mem"]
+    _, _, sup_tool, _ = _vllm_caps()
+    parser = (prof.get("schema") or {}).get("tools", {}).get("recommended") or vllm_tool_parser(repo)
+    eff["args"], fixes = vllm_ensure_tools(eff["args"], prof["task"], parser, sup_tool)
+    return eff, fixes
+
+
+def vllm_recipe_view(repo, replace=None):
+    prof = None
+    if replace:  # 从运行中的部署打开：它占的内存会在重建时释放
+        try:
+            prof = _replace_profile(repo, docker("GET", f"/containers/{quote(replace)}/json", timeout=10))
+        except Exception:
+            pass
+    prof = prof or vllm_profile(repo)
+    eff, fixes = recipe_effective(repo, prof)
+    saved = recipe_saved(repo)
+    return {"model": repo, "task": prof["task"], "recommended": recipe_recommended(repo, prof), "saved": saved,
+            "effective": eff, "fixes": fixes, "schema": prof["schema"], "options": recipe_options(eff["args"]),
+            "plan": prof["plan"], "warn": prof["warn"], "notes": prof["notes"], "source": prof["source"]}
+
+
+def recipes_index():
+    """已保存配方的模型列表（下载列表里显示「自定义配方」标记）。"""
+    try:
+        return sorted(f[:-5].replace("__", "/", 1) for f in os.listdir(RECIPES_DIR) if f.endswith(".json"))
+    except OSError:
+        return []
 
 
 def is_model_container(c):
@@ -1030,8 +1612,13 @@ def vllm_deployments():
                     ready = True
             except Exception:
                 pass
+        model = c["labels"].get("spark.model")
+        tools_ok, tools_why = None, ""
+        if engine == "vllm":  # 没开工具调用的聊天模型：Open WebUI 的工具 / opencode 用不了
+            local = bool(model and re.fullmatch(r"[\w.-]+/[\w.-]+", model) and _snapshot(model))
+            tools_ok, tools_why = cmd_tools_ok(c.get("command"), vllm_model_task(model) if local else "chat", _vllm_caps()[2])
         out.append({**c, "ports": [port] if port else [], "engine": engine,
-                    "model": c["labels"].get("spark.model"), "ready": ready})
+                    "model": model, "ready": ready, "tools_ok": tools_ok, "tools_why": tools_why})
     return out
 
 
@@ -1436,6 +2023,8 @@ def opencode_desired():
         pass
     for d in deployments:
         if d["state"] != "running" or not d["ready"] or not d["ports"]:
+            continue
+        if d.get("tools_ok") is False:  # opencode 靠工具调用工作：没开工具调用的部署只会报错，不列出
             continue
         port, engine = d["ports"][0], d["engine"]
         models = {}
@@ -2065,8 +2654,13 @@ def remote_deploy(body):
     args = ""
     if engine == "vllm":
         extra = body.get("extra") or ""
-        if "--tool-call-parser" not in extra:
-            extra = f"{extra} {vllm_recommend(model)['args']}".strip()
+        rec = vllm_recommend(model)
+        task = vllm_model_task(model)  # 本机没下载时按模型名判断
+        if task == "chat" and "--tool-call-parser" not in extra and rec.get("reasoning") and "--reasoning-parser" not in extra:
+            extra = f"{extra} --reasoning-parser {rec['reasoning']}".strip()
+        # 与本机部署相同的保证：聊天模型同时带 --enable-auto-tool-choice 和有效的 --tool-call-parser
+        # （服务器上是 pip 装的最新 vLLM，解析器列表可能比本机镜像新：只补缺的，不替换用户填写的解析器）
+        extra, _ = vllm_ensure_tools(extra, task, rec["tool"])
         args = (f"--tensor-parallel-size {len(gpus)} --gpu-memory-utilization {float(body.get('gpu_mem') or 0.9)} "
                 + (f"--max-model-len {int(body['max_len'])} " if body.get("max_len") else "")
                 + " ".join(shlex.quote(a) for a in shlex.split(extra)))
@@ -2364,6 +2958,19 @@ def expand_videos(body):
     return len(videos)
 
 
+# vLLM 没开 --enable-auto-tool-choice / --tool-call-parser 时，带 tools 的请求会被 400 拒绝
+AUTO_TOOL_ERR = b'tool choice requires --enable-auto-tool-choice and --tool-call-parser'  # 不含引号：JSON 里是 \"auto\"
+TOOL_KEYS = ("tools", "tool_choice", "parallel_tool_calls")
+_router_logged = {}
+
+
+def _router_log(msg):
+    """同一条提示每 10 分钟最多记一次（journalctl -u spark-dashboard 可见）。"""
+    if time.time() - _router_logged.get(msg, 0) > 600:
+        _router_logged[msg] = time.time()
+        print(f"router: {msg}", file=sys.stderr, flush=True)
+
+
 class RouterHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"  # 流式响应直接写到连接关闭
 
@@ -2410,12 +3017,19 @@ class RouterHandler(BaseHTTPRequestHandler):
                 return self._send_json({"error": {"message": f"video decoding failed: {e}"}}, 400)
         host, port = base.split("//")[1].split(":")
         path = self.path if self.path.startswith("/v1/") else "/v1" + self.path
-        conn = http.client.HTTPConnection(host, int(port), timeout=3600)
+        conn = None
         try:
-            conn.request("POST", path, body=json.dumps(body).encode(),
-                         headers={"Content-Type": "application/json",
-                                  "Authorization": self.headers.get("Authorization", "Bearer none")})
-            resp = conn.getresponse()
+            conn, resp = self._backend(host, port, path, body)
+            if resp.status == 400 and any(k in body for k in TOOL_KEYS):
+                data = resp.read()
+                if AUTO_TOOL_ERR in data:
+                    # 后端没开工具调用（手动起的容器 / 旧部署）：去掉工具再请求一次，至少能正常聊天
+                    conn.close()
+                    _router_log(f"{body.get('model')} @ {base} was started without tool calling "
+                                f"(--enable-auto-tool-choice --tool-call-parser); retried without tools")
+                    conn, resp = self._backend(host, port, path, {k: v for k, v in body.items() if k not in TOOL_KEYS})
+                else:
+                    return self._relay_bytes(resp, data)
             self.send_response(resp.status)
             for k, v in resp.getheaders():
                 if k.lower() in ("content-type", "cache-control"):
@@ -2432,7 +3046,24 @@ class RouterHandler(BaseHTTPRequestHandler):
             except Exception:
                 pass
         finally:
-            conn.close()
+            if conn:
+                conn.close()
+
+    def _backend(self, host, port, path, body):
+        conn = http.client.HTTPConnection(host, int(port), timeout=3600)
+        conn.request("POST", path, body=json.dumps(body).encode(),
+                     headers={"Content-Type": "application/json",
+                              "Authorization": self.headers.get("Authorization", "Bearer none")})
+        return conn, conn.getresponse()
+
+    def _relay_bytes(self, resp, data):
+        self.send_response(resp.status)
+        for k, v in resp.getheaders():
+            if k.lower() in ("content-type", "cache-control"):
+                self.send_header(k, v)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
 
 # ---------- 系统 ----------
@@ -2937,11 +3568,7 @@ class Sampler:
             time.sleep(15)
 
 
-sampler = Sampler()
-if os.path.exists(SERVERS_FILE):
-    write_ssh_config(servers())
-threading.Thread(target=remote_poll_loop, daemon=True).start()
-threading.Thread(target=share_loop, daemon=True).start()
+sampler = None  # 作为服务运行时才启动后台采样 / 轮询（import 本文件做测试时不产生副作用）
 
 
 # ---------- HTTP ----------
@@ -3037,6 +3664,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"set": bool(read_file(HF_TOKEN_FILE))})
             elif p == "/api/vllm/profile":
                 self._json(vllm_profile(q["model"]))
+            elif p == "/api/vllm/recipe":
+                self._json(vllm_recipe_view(_repo_ok(q["model"]), q.get("replace")))
             elif p == "/api/vllm/recommend":
                 self._json(vllm_recommend(q["model"]))
             elif p == "/api/vllm/status":
@@ -3157,6 +3786,15 @@ class Handler(BaseHTTPRequestHandler):
                 remove_job(body["id"])
             elif path == "/api/vllm/deploy":
                 return self._json(vllm_deploy(body))
+            elif path == "/api/vllm/recipe":
+                repo = _repo_ok(body.get("model"))
+                if body.get("reset"):
+                    recipe_reset(repo)
+                else:
+                    recipe_save(repo, body.get("recipe") or {})
+                return self._json(vllm_recipe_view(repo, body.get("replace")))
+            elif path == "/api/vllm/redeploy":
+                return self._json(vllm_redeploy(body["id"], body.get("recipe"), save=bool(body.get("recipe"))))
             elif path == "/api/hf/delete":
                 for j in disk_jobs():
                     if j["kind"] == "hf" and j["name"] == body["repo"]:
@@ -3211,6 +3849,7 @@ class Handler(BaseHTTPRequestHandler):
                     docker("DELETE", f"/containers/{cid}?force=1")
                 else:
                     return self._json({"error": "unknown action"}, 400)
+                _opencode_soon()  # 模型部署的启停 / 删除：opencode 的模型列表随之更新
             elif path == "/api/docker/run":
                 return self._json(docker_run(body))
             elif path == "/api/docker/pull":
@@ -3253,6 +3892,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    sampler = Sampler()
+    if os.path.exists(SERVERS_FILE):
+        write_ssh_config(servers())
+    threading.Thread(target=remote_poll_loop, daemon=True).start()
+    threading.Thread(target=share_loop, daemon=True).start()
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", ROUTER_PORT), RouterHandler).serve_forever,
                      daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

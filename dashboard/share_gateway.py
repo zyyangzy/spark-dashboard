@@ -34,7 +34,7 @@ KEEP_HOST_PREFIX = ("/code", "/term")  # 这些应用按 Host 生成地址：原
 FULL_ONLY_PREFIX = ("/term", "/agents", "/jupyter", "/code", "/open/")
 FULL_ONLY_GET = {"/api/opencode", "/api/agents", "/api/agents/file"}               # 含密码 / 本机路径
 MANAGE_GET = {"/api/docker/logs", "/api/remote/logs"}           # 日志可能含敏感内容
-MANAGE_POST = {"/api/vllm/deploy", "/api/vllm/pull-image", "/api/tf/deploy", "/api/tf/prepare",
+MANAGE_POST = {"/api/vllm/deploy", "/api/vllm/redeploy", "/api/vllm/recipe", "/api/vllm/pull-image", "/api/tf/deploy", "/api/tf/prepare",
                "/api/ollama/pull", "/api/ollama/load", "/api/ollama/unload", "/api/ollama/delete",
                "/api/hf/download", "/api/hf/delete", "/api/jobs/pause", "/api/jobs/resume", "/api/jobs/remove",
                "/api/docker/action", "/api/gpu/kill", "/api/remote/deploy", "/api/remote/action"}
