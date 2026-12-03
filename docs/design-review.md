@@ -5,7 +5,7 @@ Interface Guidelines. Spark Dashboard is a web app (plain HTML/CSS/JS) used from
 so this applies Apple's design principles and foundations (accessibility, color, typography, layout, writing),
 plus the macOS/iOS navigation and component conventions translated to the web.
 
-Rollback points: `ui-v1-before-apple` (original), `ui-v2-apple` (first HIG pass), `ui-v3-apple` (this pass).
+Rollback points: `ui-v1-before-apple` (original), `ui-v2-apple` (first HIG pass), `ui-v3-apple` (third pass), `ui-v4-glass` (Liquid Glass, below).
 `git checkout <tag> -- dashboard/` restores a version.
 
 ## Summary
@@ -80,3 +80,25 @@ unlabeled icon-only controls; no Reduce Motion / Increase Contrast / Reduce Tran
 - Interface copy uses sentence case (e.g. "Run container") consistently. Apple's title-style capitalization
   for buttons was not adopted, to keep the Chinese/English copy simple (`writing.md` — be consistent).
 - Terminal panes keep a fixed dark surface on purpose, because terminal content expects it.
+
+## v4: Liquid Glass (restrained)
+
+Applied per `liquid-glass.md`: glass only on the floating functional layer, never on content.
+
+- **Where:** the sidebar (a floating panel with a 22 px radius, inset 10 px), the Agents composer, pop-up
+  menus, dialogs, toasts, the phone tab bar (a floating capsule) and the context pills above the composer.
+  Regular variant: blur 24 px, saturate 1.4, fill 62–82 % (larger surfaces are more opaque), a hairline
+  inner highlight.
+- **Where not:** cards, lists, messages, code blocks, tables. Toolbars have no bar background. A
+  scroll-edge fade lets content pass under them instead. Switch knobs become glass only while being
+  dragged.
+- **Tint:** only the send button and the page's primary action stay filled. Everything else is
+  monochrome.
+- **Accessibility:** Reduce Transparency makes every surface and scroll edge opaque. Increase Contrast
+  gives the fills 94–97 % opacity and a 1 px border. Reduce Motion keeps the existing no-animation path.
+- **Composer:** mode, model and reasoning sit on one row with attach and send. On phones that row scrolls
+  sideways instead of wrapping.
+
+opencode is now a third engine in Spark Agents (this Spark only), next to Claude Code and Codex. It uses
+the `opencode serve` HTTP API: streaming text, reasoning and tool calls, permission prompts, modes, model
+and variant selection, compaction, history and resume.

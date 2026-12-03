@@ -5,10 +5,12 @@
   - Claude Code：每个对话一个 `claude -p --input-format/--output-format stream-json --permission-prompt-tool stdio`
     进程，权限确认走 control_request / control_response
   - Codex：每台机器一个 `codex app-server`（stdio JSON-RPC），所有对话（thread）复用
+  - opencode：面板的 spark-opencode 服务（opencode serve）的 HTTP API + 事件流，仅本机
 浏览器经 SSE 收事件（断线后按序号补发），经 POST 发消息、审批、中断。
 独立于面板后端运行，面板重启不影响进行中的对话。
 """
-import glob, json, os, re, shlex, subprocess, threading, time, uuid, zlib
+import base64, glob, json, os, re, shlex, subprocess, threading, time, uuid, zlib
+import urllib.error, urllib.parse, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -712,6 +714,277 @@ def codex_reply(req, body):
     return {"decision": {"allow": "accept", "allow_session": "acceptForSession", "deny": "decline", "cancel": "cancel"}.get(d, "decline")}
 
 
+# ---------------------------------------------------------------- opencode（第三个引擎）
+# 复用面板的 spark-opencode 服务（opencode serve，127.0.0.1:4096，密码在 ~/.config/spark/opencode_token），
+# 走它的 HTTP API：建会话 / 发消息 / 审批；一条 /api/event SSE 连接按 sessionID 分发给各个会话。
+# 事件原样（只去掉无用字段）转发给页面，页面按 opencode 的事件类型渲染。目前只支持本机。
+OC_URL = os.environ.get("SPARK_OPENCODE_URL") or "http://127.0.0.1:4096"
+OC_MODES = {  # 权限规则叠加在 build agent 之上；plan 模式换成只读的 plan agent
+    "default": [{"action": "edit", "resource": "*", "effect": "ask"}, {"action": "shell", "resource": "*", "effect": "ask"}],
+    "auto": [],
+    "plan": [],
+    "full-access": [{"action": "*", "resource": "*", "effect": "allow"}],
+}
+
+
+def oc_req(method, path, body=None, timeout=30):
+    try:
+        with open(os.path.join(CONF, "opencode_token")) as f:
+            pw = f.read().strip()
+    except OSError:
+        pw = ""
+    req = urllib.request.Request(OC_URL + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": "Basic " + base64.b64encode(f"opencode:{pw}".encode()).decode()})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = r.read()
+    except urllib.error.HTTPError as e:
+        msg = e.read().decode(errors="replace")
+        try:
+            j = json.loads(msg)
+            msg = j.get("message") or (j.get("error") or {}).get("message") or (j.get("data") or {}).get("message") or msg
+        except ValueError:
+            pass
+        raise ValueError(f"opencode: {str(msg)[:300]}")
+    except (urllib.error.URLError, OSError) as e:
+        raise ValueError(f"opencode is not reachable ({e}) — is the spark-opencode service running?")
+    return json.loads(data) if data.strip() else {}
+
+
+def oc_model_ref(model):
+    if not model or "/" not in model:
+        return None
+    prov, mid = model.split("/", 1)
+    return {"providerID": prov, "id": mid}
+
+
+class OpencodeHub:
+    """一条 SSE 连接（断了自动重连），按 sessionID 把事件交给对应的 OpencodeSession。"""
+    sessions = {}  # opencode 会话 id -> OpencodeSession
+    started = False
+    lock = threading.Lock()
+
+    @classmethod
+    def register(cls, s):
+        cls.sessions[s.native_id] = s
+        with cls.lock:
+            if not cls.started:
+                cls.started = True
+                threading.Thread(target=cls._loop, daemon=True).start()
+
+    @classmethod
+    def _loop(cls):
+        while True:
+            try:
+                with open(os.path.join(CONF, "opencode_token")) as f:
+                    pw = f.read().strip()
+                req = urllib.request.Request(OC_URL + "/api/event", headers={
+                    "Accept": "text/event-stream", "Authorization": "Basic " + base64.b64encode(f"opencode:{pw}".encode()).decode()})
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    for raw in r:
+                        line = raw.decode(errors="replace").strip()
+                        if not line.startswith("data:"):
+                            continue
+                        try:
+                            e = json.loads(line[5:])
+                        except ValueError:
+                            continue
+                        d = e.get("data") or {}
+                        sid = d.get("sessionID") or ((d.get("info") or {}).get("metadata") or {}).get("sessionID")
+                        s = cls.sessions.get(sid)
+                        if s:
+                            try:
+                                s.on_event(e)
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+            time.sleep(2)
+
+
+class OpencodeSession(Session):
+    closed = False
+
+    def abs_cwd(self):
+        c = self.cwd or "~"
+        return HOME + c[1:] if c.startswith("~") else c
+
+    def start(self, resume=None, force=False):
+        if self.target != "local":
+            raise ValueError("opencode runs on this Spark only")
+        if resume:
+            self.native_id = resume
+            info = (oc_req("GET", f"/api/session/{resume}").get("data") or {})
+            m = info.get("model") or {}
+            if m.get("providerID"):
+                self.model = f"{m['providerID']}/{m['id']}"
+            self.title = self.title or info.get("title") or ""
+            cursor, n = None, 0
+            while n < 40:  # 历史消息（按时间正序分页）
+                q = f"?cursor={urllib.parse.quote(cursor)}" if cursor else "?order=asc&limit=200"
+                r = oc_req("GET", f"/api/session/{resume}/message{q}", timeout=60)
+                for msg in r.get("data") or []:
+                    self.emit({"type": "spark_oc_msg", "msg": msg, "spark_history": True})
+                cursor = (r.get("cursor") or {}).get("next")
+                n += 1
+                if not cursor or not r.get("data"):
+                    break
+        else:
+            body = {"title": self.title or None, "location": {"directory": self.abs_cwd()},
+                    "permissions": OC_MODES.get(self.mode, [])}
+            ref = oc_model_ref(self.model)
+            if ref:
+                if self.effort:
+                    ref["variant"] = self.effort
+                body["model"] = ref
+            if self.mode == "plan":
+                body["agent"] = "plan"
+            info = oc_req("POST", "/api/session", body).get("data") or {}
+            self.native_id = info.get("id")
+            m = info.get("model") or {}
+            if m.get("providerID"):
+                self.model = f"{m['providerID']}/{m['id']}"
+        OpencodeHub.register(self)
+        self.emit({"type": "spark_oc_session", "id": self.native_id, "model": self.model, "cwd": self.abs_cwd()})
+        self.set_status("idle")
+
+    def on_event(self, e):
+        t, d = e.get("type") or "", dict(e.get("data") or {})
+        d.pop("sessionID", None)
+        if t in ("session.text.delta", "session.reasoning.delta", "session.tool.input.delta", "session.text.started",
+                 "session.reasoning.started", "session.tool.input.started", "session.tool.input.ended", "session.tool.called",
+                 "session.tool.progress", "session.tool.success", "session.tool.failed", "session.text.ended",
+                 "session.reasoning.ended", "session.step.started", "session.step.ended", "session.step.failed",
+                 "session.usage.updated", "session.retry.scheduled", "session.compaction.started", "session.compaction.ended",
+                 "session.compaction.failed", "session.execution.started", "session.execution.succeeded",
+                 "session.execution.failed", "session.execution.interrupted", "session.model.selected",
+                 "session.agent.selected", "session.inbox.delivered", "session.synthetic", "session.shell.started",
+                 "session.shell.ended"):
+            self.emit({"type": t, "data": d, "t": e.get("created")})
+        if t == "session.execution.started":
+            self.set_status("waiting" if self.pending else "running")
+        elif t in ("session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"):
+            for rid in list(self.pending):
+                self.emit({"type": "spark_permission_resolved", "request_id": rid, "decision": "cancel"})
+            self.pending.clear()
+            self.set_status("idle")
+        elif t == "session.model.selected":
+            m = d.get("model") or {}
+            if m.get("providerID"):
+                self.model = f"{m['providerID']}/{m['id']}"
+        elif t == "session.renamed" and d.get("title"):
+            self.title = d["title"]
+            self.emit({"type": "spark_title", "title": self.title})
+        elif t == "permission.asked":
+            self.pending[d["id"]] = d
+            self.emit({"type": "spark_oc_permission", **d})
+            self.set_status("waiting")
+        elif t == "permission.replied":
+            rid = d.get("id") or d.get("requestID")
+            if rid in self.pending:
+                self.pending.pop(rid, None)
+                self.emit({"type": "spark_permission_resolved", "request_id": rid, "decision": d.get("decision") or d.get("reply")})
+                self.set_status("waiting" if self.pending else "running")
+
+    def send(self, text):
+        if not self.title:
+            self.title = " ".join(text.split())[:120]
+        self.emit({"type": "spark_user", "text": text, "time": time.time()})
+        oc_req("POST", f"/api/session/{self.native_id}/prompt", {"text": text}, timeout=60)
+        self.set_status("waiting" if self.pending else "running")
+
+    def btw_answer(self, q):
+        r = oc_req("POST", f"/api/session/{self.native_id}/generate", {"prompt": BTW_PROMPT + q}, timeout=300)
+        d = r.get("data", r)
+        if isinstance(d, dict):
+            return d.get("text") or d.get("content") or json.dumps(d)[:2000]
+        return str(d)
+
+    def control(self, body):
+        a, sid = body.get("action"), self.native_id
+        if a in ("btw", "rename"):
+            if a == "rename":
+                oc_req("PATCH", f"/api/session/{sid}", {"title": " ".join((body.get("title") or "").split())[:120]})
+                return self.rename(body.get("title"))
+            return self.btw(body.get("q") or "")
+        if a == "permission":
+            rid = body["request_id"]
+            if rid not in self.pending:
+                raise ValueError("this request was already answered")
+            dec = {"allow": "once", "allow_session": "always"}.get(body.get("decision"), "reject")
+            oc_req("POST", f"/api/session/{sid}/permission/{rid}/reply",
+                   {"decision": dec, **({"message": body["message"]} if body.get("message") else {})})
+            self.pending.pop(rid, None)
+            self.emit({"type": "spark_permission_resolved", "request_id": rid, "decision": body.get("decision")})
+            self.set_status("waiting" if self.pending else "running")
+        elif a == "interrupt":
+            oc_req("POST", f"/api/session/{sid}/interrupt", {})
+        elif a == "compact":
+            if self.status in ("running", "waiting"):
+                raise ValueError("wait for the current turn to finish (or stop it) first")
+            oc_req("POST", f"/api/session/{sid}/compact", {})
+            self.set_status("running")
+        elif a == "mode":
+            mode = body.get("mode")
+            if mode not in OC_MODES:
+                raise ValueError("bad mode")
+            oc_req("PATCH", f"/api/session/{sid}", {"permissions": OC_MODES[mode]})
+            if (mode == "plan") != (self.mode == "plan"):
+                oc_req("POST", f"/api/session/{sid}/agent", {"agent": "plan" if mode == "plan" else "build"})
+            self.mode = mode
+            self.emit({"type": "spark_mode", "mode": mode})
+        elif a in ("model", "effort"):
+            model = (body.get("model") or None) if a == "model" else self.model
+            effort = (body.get("effort") or None) if a == "effort" else self.effort
+            ref = oc_model_ref(model)
+            if ref:
+                if effort:
+                    ref["variant"] = effort
+                oc_req("POST", f"/api/session/{sid}/model", {"model": ref})
+            self.model, self.effort = model, effort
+            self.emit({"type": "spark_model", "model": model})
+            self.emit({"type": "spark_effort", "effort": effort})
+        else:
+            raise ValueError("unknown action")
+
+    def close(self):
+        self.closed = True
+        OpencodeHub.sessions.pop(self.native_id, None)
+
+
+def oc_models():
+    r = oc_req("GET", "/api/model", timeout=30)
+    try:
+        dm = oc_req("GET", "/api/model/default").get("data") or {}
+        default = f"{dm.get('providerID')}/{dm.get('id')}"
+    except ValueError:
+        default = None
+    out = []
+    for m in r.get("data") or []:
+        if m.get("enabled") is False or m.get("status") not in (None, "active"):
+            continue
+        mid = f"{m.get('providerID')}/{m.get('id')}"
+        local = str(m.get("providerID", "")).startswith("spark-")
+        out.append({"id": mid, "name": m.get("name") or mid, "default": mid == default,
+                    "description": ("On this Spark" if local else m.get("providerID")) +
+                                   ("" if (m.get("capabilities") or {}).get("tools", True) else " · no tool calling"),
+                    "efforts": [v.get("id") for v in m.get("variants") or [] if v.get("id")]})
+    out.sort(key=lambda x: (not x["default"], not x["id"].startswith("spark-"), x["name"].lower()))
+    return out
+
+
+def oc_history():
+    r = oc_req("GET", "/api/session?limit=80&order=desc&parentID=null", timeout=30)
+    return [{"id": s["id"], "cwd": (s.get("location") or {}).get("directory"), "title": " ".join((s.get("title") or "").split())[:160],
+             "mtime": ((s.get("time") or {}).get("updated") or 0) / 1000} for s in r.get("data") or [] if s.get("title")]
+
+
+ENGINES = {"claude": ClaudeSession, "codex": CodexSession, "opencode": OpencodeSession}
+ENGINE_MODES = {"claude": CLAUDE_MODES, "codex": CODEX_MODES, "opencode": OC_MODES}
+DEFAULT_MODE = {"claude": "default", "codex": "auto", "opencode": "default"}
+
+
 def remote_home(target):
     if target == "local":
         return HOME
@@ -721,21 +994,23 @@ def remote_home(target):
 
 def new_session(body):
     engine, target = body.get("engine"), body.get("target") or "local"
-    if engine not in ("claude", "codex"):
-        raise ValueError("engine must be claude or codex")
+    if engine not in ENGINES:
+        raise ValueError("engine must be claude, codex or opencode")
+    if engine == "opencode" and (body.get("target") or "local") != "local":
+        raise ValueError("opencode runs on this Spark only")
     if target != "local":
         server(target)
     cwd = (body.get("cwd") or "~").strip()
     if not re.fullmatch(r"~?/?[\w./ +@-]{0,300}", cwd):
         raise ValueError("invalid folder")
-    mode = body.get("mode") or ("default" if engine == "claude" else "auto")
-    if mode not in (CLAUDE_MODES if engine == "claude" else CODEX_MODES):
+    mode = body.get("mode") or DEFAULT_MODE[engine]
+    if mode not in ENGINE_MODES[engine]:
         raise ValueError("invalid mode")
     model = (body.get("model") or "").strip() or None
     if model and not re.fullmatch(r"[\w.:\[\]/-]{1,80}", model):
         raise ValueError("invalid model")
     effort = (body.get("effort") or "").strip() or None
-    if effort and effort not in EFFORTS:
+    if effort and effort not in EFFORTS and not (engine == "opencode" and re.fullmatch(r"[\w-]{1,30}", effort)):
         raise ValueError("invalid effort")
     resume = body.get("resume") or None
     if resume and not re.fullmatch(r"[\w-]{8,80}", resume):
@@ -753,7 +1028,7 @@ def new_session(body):
             return old.summary()
     if resume and engine == "codex" and body.get("force"):
         codex_takeover(target, resume)
-    s = (ClaudeSession if engine == "claude" else CodexSession)(engine, target, cwd, model, mode, body.get("title") or "", effort)
+    s = ENGINES[engine](engine, target, cwd, model, mode, body.get("title") or "", effort)
     with slock:
         sessions[s.id] = s
     try:
@@ -824,11 +1099,11 @@ def save_index():
 def restore_index():
     """服务重启后把之前的会话列为"已断开"，打开时自动重连。"""
     for d in read_json(os.path.join(STATE, "sessions.json"), []):
-        if d.get("engine") not in ("claude", "codex") or not d.get("native_id"):
+        if d.get("engine") not in ENGINES or not d.get("native_id"):
             continue
-        s = (ClaudeSession if d["engine"] == "claude" else CodexSession)(
+        s = ENGINES[d["engine"]](
             d["engine"], d.get("target") or "local", d.get("cwd") or "~", d.get("model"), d.get("mode") or
-            ("default" if d["engine"] == "claude" else "auto"), d.get("title") or "", d.get("effort"))
+            DEFAULT_MODE[d["engine"]], d.get("title") or "", d.get("effort"))
         s.id, s.native_id, s.created, s.updated = d["id"], d["native_id"], d.get("created", time.time()), d.get("updated", time.time())
         s.status, s.error = "disconnected", None
         sessions[s.id] = s
@@ -842,7 +1117,9 @@ def history(target, engine, refresh=False):
     hit = _hist_cache.get(key)
     if hit and not refresh and time.time() - hit[0] < 30:
         return hit[1]
-    if engine == "claude":
+    if engine == "opencode":
+        out = oc_history() if target == "local" else []
+    elif engine == "claude":
         try:
             out = json.loads(run_hist(target, "list", "80") or "[]")
         except ValueError:
@@ -863,7 +1140,9 @@ def delete_history(target, engine, hid):
         raise ValueError("invalid id")
     if any(s.native_id == hid for s in sessions.values()):
         raise ValueError("close this conversation first")
-    if engine == "claude":
+    if engine == "opencode":
+        oc_req("DELETE", f"/api/session/{hid}")
+    elif engine == "claude":
         if "deleted" not in run_hist(target, "delete", hid):
             raise ValueError("not found")
     else:
@@ -909,6 +1188,8 @@ def probe_claude_models(target):
 
 
 def models(target, engine):
+    if engine == "opencode":
+        return oc_models() if target == "local" else []
     if engine == "claude":
         if target not in claude_models:
             claude_models[target] = probe_claude_models(target) or [
@@ -982,6 +1263,18 @@ def compact_replay(events, start, engine):
         for mid, ks in per.items():
             if mid and mid in stopped and mid in full:
                 drop.update(ks)
+    elif engine == "opencode":  # 已结束的文本/思考/工具输入：ended 事件里有全文，增量省略
+        pending = {}
+        for k, e in enumerate(events):
+            ty, d = e.get("type"), e.get("data") or {}
+            if ty in ("session.text.delta", "session.reasoning.delta"):
+                pending.setdefault((ty.split(".")[1], d.get("assistantMessageID"), d.get("ordinal")), []).append(k)
+            elif ty in ("session.text.ended", "session.reasoning.ended"):
+                drop.update(pending.pop((ty.split(".")[1], d.get("assistantMessageID"), d.get("ordinal")), []))
+            elif ty == "session.tool.input.delta":
+                pending.setdefault(("tool", d.get("id")), []).append(k)
+            elif ty == "session.tool.input.ended":
+                drop.update(pending.pop(("tool", d.get("id")), []))
     else:
         pending, last_diff = {}, None
         for k, e in enumerate(events):

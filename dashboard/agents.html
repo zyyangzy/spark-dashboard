@@ -122,6 +122,7 @@
   .eng svg { width: 12px; height: 12px; }
   .eng.claude { background: var(--claude-soft); color: var(--claude); }
   .eng.codex { background: var(--codex-soft); color: var(--codex); }
+  .eng.opencode { background: var(--fill); color: var(--text); }
 
   /* ---------- 顶栏 ---------- */
   .top { height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 18px; border-bottom: 1px solid var(--line); flex: none; }
@@ -240,7 +241,13 @@
   .composer textarea { display: block; width: 100%; border: 0; outline: none; resize: none; background: none; padding: 15px 18px 6px; font-size: 15px;
                        line-height: 1.55; max-height: 40vh; min-height: 54px; }
   .composer textarea::placeholder { color: var(--faint); }
-  .cbar { display: flex; align-items: center; gap: 4px 2px; padding: 6px 8px 8px 10px; flex-wrap: wrap; min-width: 0; }
+  .cbar { display: flex; align-items: flex-end; gap: 6px; padding: 4px 8px 8px 10px; min-width: 0; }
+  .cbar-l { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+  .cbar-r { flex: none; display: flex; align-items: center; gap: 4px; }
+  .pill.icon { width: 32px; padding: 0; justify-content: center; }
+  .cctx { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin: 0 auto 14px; max-width: 780px; }
+  .cctx .pill { background: var(--card); box-shadow: var(--shadow); color: var(--text); height: 32px; padding: 0 12px; }
+  .cctx .pill:hover { background: var(--card); box-shadow: var(--shadow-pop); }
   .cbar .grow { flex: 1 1 0; min-width: 0; }
   .cbar .send { flex: none; margin-left: auto; }
   .pill { height: 30px; padding: 0 10px; border-radius: 9px; border: 1px solid transparent; background: none; color: var(--muted); font-size: 12px;
@@ -548,6 +555,83 @@
     .top .grow { display: none; }
     .ctxm { display: none !important; }
   }
+  /* ================= Liquid Glass（只用于悬浮的功能层：导航、工具栏、输入栏、菜单、弹窗、提示） =================
+     Regular 变体：背景模糊 + 轻微提饱和 + 半透明填充（小部件 ~70%，侧边栏/弹窗这类大面积 ~82%）+ 发丝级高光边。
+     内容层（卡片、列表、消息）一律不用玻璃。降低透明度 → 不透明；增强对比 → 更实的填充和描边；减弱动效 → 无形变动画。 */
+  :root, [data-theme="light"] {
+    --glass: rgba(255,255,255,.7); --glass-thick: rgba(250,250,252,.82);
+    --glass-fx: blur(24px) saturate(1.4);
+    --glass-edge: inset 0 0 0 .5px rgba(255,255,255,.8), inset 0 1px 0 rgba(255,255,255,.95), 0 0 0 .5px rgba(0,0,0,.08);
+    --glass-shadow: 0 8px 30px rgba(0,0,0,.1), 0 1px 3px rgba(0,0,0,.05);
+    --glass-sel: rgba(0,0,0,.06);
+    --edge-fade: rgba(245,245,247,.72);
+  }
+  [data-theme="dark"] {
+    --glass: rgba(44,44,48,.62); --glass-thick: rgba(30,30,33,.8);
+    --glass-fx: blur(24px) saturate(1.4);
+    --glass-edge: inset 0 0 0 .5px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.1), 0 0 0 .5px rgba(0,0,0,.5);
+    --glass-shadow: 0 10px 36px rgba(0,0,0,.5);
+    --glass-sel: rgba(255,255,255,.1);
+    --edge-fade: rgba(0,0,0,.6);
+  }
+  @media (prefers-contrast: more) {
+    :root, [data-theme="light"] { --glass: rgba(255,255,255,.94); --glass-thick: rgba(255,255,255,.97); --glass-edge: 0 0 0 1px rgba(0,0,0,.35); }
+    [data-theme="dark"] { --glass: rgba(28,28,30,.95); --glass-thick: rgba(28,28,30,.97); --glass-edge: 0 0 0 1px rgba(255,255,255,.4); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :root, [data-theme="light"] { --glass: #ffffff; --glass-thick: #ffffff; --glass-fx: none; --edge-fade: #f5f5f7; }
+    [data-theme="dark"] { --glass: #1c1c1e; --glass-thick: #1c1c1e; --glass-fx: none; --edge-fade: #000; }
+  }
+  .glass { background: var(--glass); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow); }
+  /* ---- Liquid Glass：Agents ---- */
+  /* 侧边栏、右侧面板：浮起的玻璃面板 */
+  .app { grid-template-columns: 290px 1fr auto; }
+  .side { margin: 10px 0 10px 10px; border: 0; border-radius: 22px; overflow: hidden; background: var(--glass-thick);
+          -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow); position: relative; z-index: 8; }
+  .side-foot { border-top: .5px solid var(--line); }
+  .item.on { background: var(--glass-sel); box-shadow: none; }
+  .app.panel-on .panel { width: 350px; }
+  .panel { border: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .panel-in { margin: 10px 10px 10px 0; height: calc(100% - 20px); border-radius: 22px; overflow: hidden; background: var(--glass-thick);
+              -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow); }
+  /* 顶栏：悬在对话上方，不用底色，用滚动边缘效果 */
+  .main { position: relative; }
+  .top { position: absolute; top: 0; left: 0; right: 0; z-index: 6; background: none; border-bottom: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .top::before { content: ""; position: absolute; inset: 0 0 -22px 0; z-index: -1; pointer-events: none;
+                 background: linear-gradient(var(--edge-fade) 50%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+                 -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+  #view { position: relative; }
+  .scroll .conv { padding-top: 76px; padding-bottom: calc(var(--cmp-h, 150px) + 20px); }
+  .welcome { padding-top: 60px; }
+  /* 输入栏：悬浮的玻璃，对话从下面滚过；发送是唯一着色的主操作 */
+  #view > .composer-wrap { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; pointer-events: none; padding-top: 22px; }
+  #view > .composer-wrap::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+                                   background: linear-gradient(transparent, var(--edge-fade)); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+                                   -webkit-mask-image: linear-gradient(transparent, #000 45%); mask-image: linear-gradient(transparent, #000 45%); }
+  #view > .composer-wrap .composer { pointer-events: auto; }
+  .composer { background: var(--glass); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow); }
+  .composer:focus-within { box-shadow: var(--glass-edge), 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), var(--glass-shadow); }
+  .welcome .composer { background: var(--glass-thick); }
+  .cctx .pill { background: var(--glass); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge); }
+  .cctx .pill:hover { background: var(--glass-thick); box-shadow: var(--glass-edge), var(--glass-shadow); }
+  /* 菜单、弹窗、提示 */
+  .pop { background: var(--glass) !important; -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow); }
+  .modal { background: var(--glass-thick); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow); }
+  .modal-bg { background: rgba(0,0,0,.28); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .toast { background: var(--glass); color: var(--text); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow); }
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; }
+    .side { position: fixed; margin: 0; inset: 8px auto 8px 8px; width: 290px; transform: translateX(calc(-100% - 16px)); }
+    .app.side-on .side { transform: none; }
+    .panel { position: fixed; right: 0; top: 0; bottom: 0; }
+    .scroll .conv { padding-top: 64px; }
+    #view > .composer-wrap { padding: 18px 10px 10px; }
+    /* 手机：输入栏控件保持一行，可横向滑动，长模型名截断 */
+    .cbar-l { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .cbar-l::-webkit-scrollbar { display: none; }
+    .cbar-l .pill { flex: none; }
+    .cbar-l .pill span { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
 </style>
 </head>
 <body>
@@ -583,6 +667,7 @@
   <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-2.5z"/></symbol>
   <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 3"/></symbol>
   <symbol id="g-claude" viewBox="0 0 24 24"><path d="M12 2.5l1.6 6.2 5.5-3.3-3.3 5.5 6.2 1.6-6.2 1.6 3.3 5.5-5.5-3.3-1.6 6.2-1.6-6.2-5.5 3.3 3.3-5.5-6.2-1.6 6.2-1.6-3.3-5.5 5.5 3.3z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="g-opencode" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9 3.5v17" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
   <symbol id="g-codex" viewBox="0 0 24 24"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="m8 10 3 2.2L8 14.4M13 15h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 
@@ -626,7 +711,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ic = (n, cls = "i") => `<svg class="${cls}"><use href="#${n}"/></svg>`;
 const engIc = e => `<span class="eng ${e}"><svg><use href="#g-${e}"/></svg></span>`;
-const ENG = { claude: "Claude Code", codex: "Codex" };
+const ENG = { claude: "Claude Code", codex: "Codex", opencode: "opencode" };
+const ENGINES = ["claude", "codex", "opencode"];
+const engOk = (e, tg) => e !== "opencode" || tg === "local";  // opencode 只在本机
 let lang = "en";
 try { lang = localStorage.getItem("spark-lang") || "en"; } catch {}
 
@@ -635,7 +722,7 @@ const I18N = {
     newChat: "New chat", search: "Search conversations", dashboard: "Back to dashboard", active: "Active", history: "History",
     today: "Today", yesterday: "Yesterday", week: "Previous 7 days", older: "Older", noHistory: "No conversations yet.", loading: "Loading…",
     plan: "Plan", changes: "Changes", info: "Session", noPlan: "No plan yet. When the agent breaks work into steps, they show up here.",
-    noChanges: "No file changes in this session yet.", hello: "What should we work on?", helloSub: "Claude Code and Codex, on this Spark or your servers.",
+    noChanges: "No file changes in this session yet.", hello: "What should we work on?", helloSub: "Claude Code, Codex and opencode, on this Spark or your servers.",
     placeholder: "Ask anything, or describe a task…", placeholderRun: "Send a follow-up — it's queued for the agent…",
     enter: "Enter to send · Shift+Enter for a new line", local: "This Spark", machine: "Machine", agent: "Agent", folder: "Folder", mode: "Mode", model: "Model",
     effort: "Reasoning", defaultModel: "Default model", working: "Working", loadingChat: "Loading chat", earlier: "Show {0} earlier items", thinking: "Thinking", thought: "Thought", running: "Running", waiting: "Needs approval",
@@ -647,6 +734,8 @@ const I18N = {
     mPlan: "Plan mode", mPlanD: "Researches and proposes a plan. Doesn't change anything.",
     mBypass: "Bypass permissions", mBypassD: "Runs everything without asking. Use only in a sandbox.",
     mRead: "Chat (read-only)", mReadD: "Reads files and answers. Can't change anything.",
+    mOcAuto: "Agent", mOcAutoD: "Uses opencode's own rules: edits and runs most things, asks for anything outside the folder.",
+    mOcFull: "Full access", mOcFullD: "Allows every tool and path without asking.", ocLocalOnly: "This Spark only",
     mAuto: "Agent", mAutoD: "Edits files in the folder; asks before commands that need more access.",
     mFull: "Agent (full access)", mFullD: "Edits and runs anything without asking, with network access.",
     confirmDanger: "This mode lets the agent run any command without asking. Continue?",
@@ -677,7 +766,7 @@ const I18N = {
     newChat: "新对话", search: "搜索对话", dashboard: "返回面板", active: "进行中", history: "历史",
     today: "今天", yesterday: "昨天", week: "最近 7 天", older: "更早", noHistory: "还没有对话。", loading: "加载中…",
     plan: "计划", changes: "改动", info: "会话", noPlan: "还没有计划。助手把任务拆成步骤后会显示在这里。",
-    noChanges: "本次对话还没有改动文件。", hello: "今天想做点什么？", helloSub: "在这台 Spark 或你的服务器上使用 Claude Code 与 Codex。",
+    noChanges: "本次对话还没有改动文件。", hello: "今天想做点什么？", helloSub: "在这台 Spark 或你的服务器上使用 Claude Code、Codex 与 opencode。",
     placeholder: "问任何问题，或描述一个任务…", placeholderRun: "继续补充——会排队发给助手…",
     enter: "Enter 发送 · Shift+Enter 换行", local: "本机 Spark", machine: "机器", agent: "助手", folder: "目录", mode: "模式", model: "模型",
     effort: "推理强度", defaultModel: "默认模型", working: "处理中", loadingChat: "正在载入对话", earlier: "显示更早的 {0} 条", thinking: "思考中", thought: "思考过程", running: "运行中", waiting: "等待确认",
@@ -689,6 +778,8 @@ const I18N = {
     mPlan: "规划模式", mPlanD: "只调研并给出方案，不做任何修改。",
     mBypass: "跳过所有确认", mBypassD: "不询问直接执行任何操作，仅在沙盒环境使用。",
     mRead: "聊天（只读）", mReadD: "只读取文件并回答，不做修改。",
+    mOcAuto: "代理", mOcAutoD: "按 opencode 自己的规则：大部分修改和命令直接执行，访问目录以外的路径会询问。",
+    mOcFull: "完全访问", mOcFullD: "所有工具和路径都不询问直接允许。", ocLocalOnly: "仅本机",
     mAuto: "代理", mAutoD: "可修改目录内的文件；需要更多权限的命令会先询问。",
     mFull: "代理（完全访问）", mFullD: "不询问直接修改和运行任何命令，可访问网络。",
     confirmDanger: "这个模式下助手会不经询问执行任何命令，确定吗？",
@@ -938,12 +1029,13 @@ const S = {
   history: {},          // `${target}|${engine}` -> list
   cur: null,            // 当前打开的会话 id
   conv: {},             // id -> 对话状态（由事件构建）
-  draft: { cwd: "~", mode: { claude: "default", codex: "auto" }, model: { claude: "", codex: "" }, effort: { claude: "", codex: "" } },
+  draft: { cwd: "~", mode: { claude: "default", codex: "auto", opencode: "default" }, model: { claude: "", codex: "", opencode: "" }, effort: { claude: "", codex: "", opencode: "" } },
   models: {},           // `${target}|${engine}` -> list
   panel: "plan",
 };
 try { Object.assign(S.draft, JSON.parse(localStorage.getItem("spark-agents-draft") || "{}")); } catch {}
 if (typeof S.draft.effort !== "object" || !S.draft.effort) S.draft.effort = { claude: "", codex: "" };
+S.draft.mode.opencode ??= "default"; S.draft.model.opencode ??= ""; S.draft.effort.opencode ??= "";
 try { S.engine = localStorage.getItem("spark-agents-engine") || "claude"; S.target = localStorage.getItem("spark-agents-target") || "local"; } catch {}
 const saveDraft = () => { try { localStorage.setItem("spark-agents-draft", JSON.stringify(S.draft)); localStorage.setItem("spark-agents-engine", S.engine); localStorage.setItem("spark-agents-target", S.target); } catch {} };
 const tname = tg => tg === "local" ? t("local") : tg;
@@ -951,6 +1043,7 @@ const tname = tg => tg === "local" ? t("local") : tg;
 const MODES = {
   claude: [["default", "mClaudeDefault", "i-shield"], ["acceptEdits", "mAccept", "i-edit"], ["plan", "mPlan", "i-list"], ["bypassPermissions", "mBypass", "i-x", true]],
   codex: [["read-only", "mRead", "i-eye"], ["auto", "mAuto", "i-edit"], ["full-access", "mFull", "i-x", true]],
+  opencode: [["default", "mClaudeDefault", "i-shield"], ["auto", "mOcAuto", "i-edit"], ["plan", "mPlan", "i-list"], ["full-access", "mOcFull", "i-x", true]],
 };
 
 // ======================================================================= 会话事件 -> 视图模型
@@ -1151,6 +1244,96 @@ function codexEvent(c, e) {
     addBlock(c, { kind: "end", dur: turn.durationMs });
   } else if (m === "error") addBlock(c, { kind: "err", text: p.error?.message || p.message || JSON.stringify(p) });
 }
+// ---- opencode：工具名 / 参数换成 Claude 的写法，复用同一套工具渲染
+const OC_TOOLS = { shell: "Bash", bash: "Bash", read: "Read", write: "Write", edit: "Edit", multiedit: "MultiEdit", glob: "Glob", grep: "Grep",
+                   webfetch: "WebFetch", websearch: "WebSearch", todowrite: "TodoWrite", todoread: "TodoRead", task: "Task", list: "LS", patch: "Edit" };
+function ocInput(name, i) {
+  i = i || {};
+  const o = { ...i };
+  if (i.path && !i.file_path) o.file_path = i.path;
+  if (i.filePath) o.file_path = i.filePath;
+  if (i.oldString != null) o.old_string = i.oldString;
+  if (i.newString != null) o.new_string = i.newString;
+  return o;
+}
+function ocOut(content) { return Array.isArray(content) ? content.map(x => x.type === "text" ? x.text : x.type === "image" || x.type === "media" ? "[image]" : "").join("\n") : textOf(content); }
+function ocTool(c, id, name, input, status) {
+  let tl = c.tools[id];
+  if (!tl) tl = addTool(c, { id, name: OC_TOOLS[name] || name, ocName: name, input: {}, raw: "", status: status || "run" });
+  if (input) { tl.input = ocInput(name, input); if (tl.name === "TodoWrite" && input.todos) c.todos = input.todos; }
+  return tl;
+}
+function ocToolDone(c, tl, ok, out) {
+  tl.status = ok ? "done" : "err"; tl.output = out || ""; updTool(c, tl);
+  if (ok && /^(Edit|Write|MultiEdit)$/.test(tl.name)) trackClaudeFile(c, tl);
+}
+function ocEnd(c, outcome, err, tEnd) {
+  Object.values(c.tools).forEach(tl => { if (tl.status === "run") { tl.status = outcome === "succeeded" ? "done" : "err"; updTool(c, tl); } });
+  c.blocks.forEach(b => { if (b.live) { b.live = false; touch(b); } });
+  if (err) addBlock(c, { kind: "err", text: err.message || JSON.stringify(err) });
+  if (outcome === "interrupted") addBlock(c, { kind: "sys", text: t("interrupted") });
+  addBlock(c, { kind: "end", dur: c.ocT0 ? (tEnd || Date.now()) - c.ocT0 : null, cost: c.ocCost || null });
+  c.ocT0 = null; c.ocCost = 0;
+}
+function opencodeEvent(c, e) {
+  const ty = e.type, d = e.data || {};
+  if (ty === "spark_user") { addBlock(c, { kind: "user", text: e.text }); return; }
+  if (ty === "spark_oc_session") { c.model = e.model || c.model; c.info = { ...c.info, session: e.id, cwd: e.cwd }; return; }
+  if (ty === "spark_oc_permission") {
+    c.pending[e.id] = addBlock(c, { kind: "perm", key: "p" + e.id, rid: e.id, engine: "opencode", action: e.action, resources: e.resources || [],
+      message: e.message, toolId: e.source?.id, save: e.save });
+    return;
+  }
+  if (ty === "spark_permission_resolved") { const b = c.byKey["p" + e.request_id]; if (b) { b.resolved = e.decision; touch(b); } delete c.pending[e.request_id]; return; }
+  if (ty === "spark_oc_msg") {  // 历史消息（完整内容）
+    const m = e.msg || {};
+    if (m.type === "user") addBlock(c, { kind: "user", text: m.text || "" });
+    else if (m.type === "synthetic" && m.text) addBlock(c, { kind: "sys", text: m.text.slice(0, 300) });
+    else if (m.type === "assistant") {
+      (m.content || []).forEach(x => {
+        if (x.type === "text" && x.text) addBlock(c, { kind: "text", text: x.text });
+        else if (x.type === "reasoning" && x.text) addBlock(c, { kind: "think", text: x.text, secs: x.time?.completed && x.time?.created ? (x.time.completed - x.time.created) / 1000 : null });
+        else if (x.type === "tool") {
+          const st = x.state || {}, tl = ocTool(c, x.id, x.name, st.input, "run");
+          if (st.status === "completed") ocToolDone(c, tl, true, ocOut(st.content));
+          else if (st.status === "error" || st.status === "failed") ocToolDone(c, tl, false, st.error?.message || ocOut(st.content));
+        }
+      });
+      if (m.error && m.finish === "error") addBlock(c, { kind: "err", text: m.error.message || JSON.stringify(m.error) });
+      if (m.tokens) c.ocTokens = m.tokens;
+    } else if (m.type === "idle") {
+      Object.values(c.tools).forEach(tl => { if (tl.status === "run") { tl.status = "done"; updTool(c, tl); } });
+      if (m.outcome === "interrupted") addBlock(c, { kind: "sys", text: t("interrupted") });
+      addBlock(c, { kind: "end" });
+    } else if (m.type === "model-switched" && m.model) c.model = `${m.model.providerID}/${m.model.id}`;
+    return;
+  }
+  const key = (k) => `oc:${k}:${d.assistantMessageID}:${d.ordinal}`;
+  switch (ty) {
+    case "session.execution.started": c.ocT0 = e.t || Date.now(); c.ocCost = 0; return;
+    case "session.text.started": if (!c.byKey[key("t")]) addBlock(c, { kind: "text", key: key("t"), text: "", live: true }); return;
+    case "session.text.delta": { const b = c.byKey[key("t")] || addBlock(c, { kind: "text", key: key("t"), text: "", live: true }); b.text += d.delta || ""; touch(b); return; }
+    case "session.text.ended": { const b = c.byKey[key("t")] || addBlock(c, { kind: "text", key: key("t"), text: "" }); b.text = d.text ?? b.text; b.live = false; touch(b); return; }
+    case "session.reasoning.started": if (!c.byKey[key("r")]) addBlock(c, { kind: "think", key: key("r"), text: "", live: true, t0: Date.now() }); return;
+    case "session.reasoning.delta": { const b = c.byKey[key("r")] || addBlock(c, { kind: "think", key: key("r"), text: "", live: true, t0: Date.now() }); b.text += d.delta || ""; touch(b); return; }
+    case "session.reasoning.ended": { const b = c.byKey[key("r")] || addBlock(c, { kind: "think", key: key("r"), text: "" }); b.text = d.text ?? b.text; b.live = false; if (b.t0) b.secs = (Date.now() - b.t0) / 1000; touch(b); return; }
+    case "session.tool.input.started": ocTool(c, d.id, d.name); updTool(c, c.tools[d.id]); return;
+    case "session.tool.input.delta": { const tl = c.tools[d.id]; if (tl) { tl.raw += d.delta || ""; try { tl.input = ocInput(tl.ocName, JSON.parse(tl.raw)); } catch {} updTool(c, tl); } return; }
+    case "session.tool.input.ended": { const tl = c.tools[d.id]; if (tl && d.text) { try { tl.input = ocInput(tl.ocName, JSON.parse(d.text)); } catch {} updTool(c, tl); } return; }
+    case "session.tool.called": { const tl = ocTool(c, d.id, c.tools[d.id]?.ocName || d.name, d.input); updTool(c, tl); return; }
+    case "session.tool.success": { const tl = c.tools[d.id]; if (tl) ocToolDone(c, tl, true, ocOut(d.content)); return; }
+    case "session.tool.failed": { const tl = c.tools[d.id]; if (tl) ocToolDone(c, tl, false, d.error?.message || ocOut(d.content) || JSON.stringify(d.error || "")); return; }
+    case "session.step.ended": c.ocCost = (c.ocCost || 0) + (d.cost || 0); return;
+    case "session.usage.updated": c.ocTokens = d.tokens; c.ocTotalCost = d.cost; return;
+    case "session.step.failed": if (d.error) c.ocErr = d.error; return;
+    case "session.retry.scheduled": addBlock(c, { kind: "sys", text: L("Retrying…", "正在重试…") }); return;
+    case "session.compaction.started": addBlock(c, { kind: "sys", text: t("compacted") }); return;
+    case "session.model.selected": if (d.model) c.model = `${d.model.providerID}/${d.model.id}`; return;
+    case "session.execution.succeeded": ocEnd(c, "succeeded", null, e.t); c.ocErr = null; return;
+    case "session.execution.failed": ocEnd(c, "failed", d.error || c.ocErr, e.t); c.ocErr = null; return;
+    case "session.execution.interrupted": ocEnd(c, "interrupted", null, e.t); return;
+  }
+}
 function onEvent(c, e) {
   if (e.type === "spark_reset") {  // 服务端重连后会按完整对话记录重新发一遍
     const n = c.events, s = c.s, rv = c.reviving;
@@ -1169,7 +1352,7 @@ function onEvent(c, e) {
   if (e.type === "spark_model") { c.s.model = e.model; c.model = e.model || c.model; return; }
   if (e.type === "spark_effort") { c.s.effort = e.effort; return; }
   if (e.spark_history && !c.histMark) { c.histMark = true; }
-  if (c.s.engine === "claude") claudeEvent(c, e); else codexEvent(c, e);
+  if (c.s.engine === "claude") claudeEvent(c, e); else if (c.s.engine === "opencode") opencodeEvent(c, e); else codexEvent(c, e);
   if (!e.spark_history && c.histMark && !c.histDone) { c.histDone = true; }
 }
 
@@ -1241,6 +1424,13 @@ function permHtml(c, b) {
     else if (b.tool === "Write") body = diffHtml(i.file_path, (i.content || "").split("\n").slice(0, 300).map(x => ["+", x]));
     else body = `<pre class="out mono">${trimOut(JSON.stringify(i, null, 2), 2500)}</pre>`;
     why = i.description || b.desc || "";
+  } else if (b.engine === "opencode") {
+    const tl = c.tools[b.toolId], i = tl?.input || {}, act = b.action;
+    what = act === "shell" ? t("run_cmd") : act === "edit" || act === "write" ? t("edit_file") : t("use_tool", act);
+    if (tl && tl.name === "Edit" && i.old_string != null) body = diffHtml(i.file_path, lineDiff(i.old_string || "", i.new_string || ""));
+    else if (tl && tl.name === "Write" && i.content != null) body = diffHtml(i.file_path, (i.content || "").split("\n").slice(0, 300).map(x => ["+", x]));
+    else body = `<pre class="out mono">${act === "shell" ? "$ " : ""}${esc(trimOut((b.resources || []).join("\n"), 2500))}</pre>`;
+    why = b.message || "";
   } else {
     const p = b.params || {}, it = b.item || {};
     if (/fileChange|applyPatch/.test(b.method)) { what = t("apply_patch"); body = (it.changes || []).map(ch => diffHtml(ch.path, unifiedRows(ch.diff))).join("") ||
@@ -1254,7 +1444,7 @@ function permHtml(c, b) {
     const okd = /^(allow|answer)/.test(b.resolved);
     return `<div class="perm done">${ic(okd ? "i-check" : "i-x", "i " + (okd ? "ok-ic" : "bad-ic"))} <span style="font-size:13px">${esc(lab)}${what ? " · " + esc(what) : ""}</span></div>`;
   }
-  const canSession = b.engine === "codex" || (b.suggestions && b.suggestions.length);
+  const canSession = b.engine === "codex" || b.engine === "opencode" || (b.suggestions && b.suggestions.length);
   return `<div class="perm">${`<h5>${ic("i-shield")}${esc(t("permTitle", who, what))}</h5>`}${why ? `<div class="why">${esc(why)}</div>` : ""}${body}` +
     `<div class="acts"><button class="b primary" data-perm="${esc(b.rid)}" data-d="allow">${t("allow")} <kbd>⏎</kbd></button>` +
     (canSession ? `<button class="b" data-perm="${esc(b.rid)}" data-d="allow_session">${t("allowSession")}</button>` : "") +
@@ -1379,7 +1569,7 @@ function renderSide() {
         `<div class="s">${esc(tname(s.target))} · ${esc(base(s.cwd))} · ${esc(t(s.status))}</div></button>`;
     }).join("");
   }
-  h += `<h4>${t("history")}</h4><div class="seg">${["claude", "codex"].map(e => `<button class="${S.engine === e ? "on" : ""}" data-eng="${e}">${engIc(e)}${ENG[e]}</button>`).join("")}</div>`;
+  h += `<h4>${t("history")}</h4><div class="seg">${ENGINES.filter(e => engOk(e, S.target)).map(e => `<button class="${S.engine === e ? "on" : ""}" data-eng="${e}" title="${ENG[e]}">${engIc(e)}${ENG[e].replace(" Code", "")}</button>`).join("")}</div>`;
   const hist = S.history[`${S.target}|${S.engine}`];
   if (!hist) h += `<div class="empty-note">${t("loading")}</div>`;
   else {
@@ -1432,8 +1622,10 @@ function renderView() {
     viewMode = want;
     $("view").innerHTML = c
       ? `<div class="scroll" id="scroller"><div class="conv" id="conv"></div></div>${composerHtml(true)}`
-      : `<div class="welcome"><h1>${t("hello")}</h1><p class="sub">${t("helloSub")}</p>${composerHtml(false)}<div class="recent" id="recent"></div></div>`;
+      : `<div class="welcome"><h1>${t("hello")}</h1><p class="sub">${t("helloSub")}</p><div class="cctx" id="cctx"></div>${composerHtml(false)}<div class="recent" id="recent"></div></div>`;
     bindComposer();
+    const cw = document.querySelector("#view > .composer-wrap");  // 悬浮输入栏的高度 → 对话底部留白
+    if (cw) { const ro = new ResizeObserver(() => $("view").style.setProperty("--cmp-h", cw.offsetHeight + "px")); ro.observe(cw); }
     if (c) renderConv(true);
   } else if (c) renderConv();
   renderComposerBar();
@@ -1454,27 +1646,26 @@ function renderComposerBar() {
   const mName = mObj?.name || (modelId ? modelId : t("defaultModel"));
   const efforts = (mObj || mlist.find(m => !m.id || m.default) || {}).efforts || [];
   const effort = c ? (c.s.effort || "") : (S.draft.effort[eng] || "");
-  let h = "";
-  if (!c) {
-    const tinfo = S.targets.find(x => x.target === S.target) || {};
-    h += pill("machine", ic(S.target === "local" ? "i-laptop" : "i-server") + `<span>${esc(tname(S.target))}</span>`) +
-      pill("agent", engIc(S.engine) + `<span>${ENG[S.engine]}</span>`) +
-      `<label class="pill" title="${t("folder")}">${ic("i-folder")}<input class="folder mono" id="folder" value="${esc(S.draft.cwd)}" list="folders" spellcheck="false"></label><datalist id="folders"></datalist>`;
-  }
-  if (!c) h += `<span class="grow"></span>`;
-  h += pill("mode", ic(md_[2]) + `<span>${t(md_[1])}</span>`, md_[3] ? "warn" : "") +
-    pill("model", ic("i-cpu") + `<span>${esc(mName)}</span>`) +
-    (efforts.length ? pill("effort", ic("i-bot") + `<span>${effort ? t("eff_" + effort) : t("effort")}</span>`) : "") +
-    (c ? `<span class="grow"></span><span class="hint">${t("enter")}</span>` : "");
+  // 欢迎页：机器 / 助手 / 目录放在输入框上方（"在哪、用谁"）；输入框底部一行：模式 · 模型 · 推理 … 附件 · 发送
+  const ctx = c ? "" : pill("machine", ic(S.target === "local" ? "i-laptop" : "i-server") + `<span>${esc(tname(S.target))}</span>`) +
+    pill("agent", engIc(S.engine) + `<span>${ENG[S.engine]}</span>`) +
+    `<label class="pill" title="${t("folder")}">${ic("i-folder")}<input class="folder mono" id="folder" value="${esc(S.draft.cwd)}" list="folders" spellcheck="false"></label><datalist id="folders"></datalist>`;
   const running = c && (c.s.status === "running" || c.s.status === "waiting");
-  h += `<button class="pill" data-attach title="${esc(t("attach"))}">${ic("i-clip")}</button>`;
-  h += `<button class="send ${running ? "stop" : ""}" id="send-btn" title="${running ? t("stopped") : ""}" aria-label="${running ? "Stop" : "Send"}">${ic(running ? "i-stop" : "i-send")}</button>`;
+  const h = `<div class="cbar-l">` + pill("mode", ic(md_[2]) + `<span>${t(md_[1])}</span>`, md_[3] ? "warn" : "") +
+    pill("model", ic("i-cpu") + `<span>${esc(mName)}</span>`) +
+    (efforts.length ? pill("effort", ic("i-bot") + `<span>${effort ? t("eff_" + effort) : t("effort")}</span>`) : "") + `</div>` +
+    `<div class="cbar-r"><button class="pill icon" data-attach title="${esc(t("attach"))}" aria-label="${esc(t("attach"))}">${ic("i-clip")}</button>` +
+    `<button class="send ${running ? "stop" : ""}" id="send-btn" title="${running ? t("stopped") : esc(t("enter"))}" aria-label="${running ? "Stop" : "Send"}">${ic(running ? "i-stop" : "i-send")}</button></div>`;
+  const keepFocus = el => {
+    const f = document.activeElement?.id === "folder" && el.contains(document.activeElement), val = f ? $("folder").value : null, pos = f ? $("folder").selectionStart : 0;
+    return () => { if (f) { const x = $("folder"); x.value = val; x.focus(); x.setSelectionRange(pos, pos); } };
+  };
   const bar = $("cbar");
   if (!bar) return;
-  if (bar.dataset.h !== h) {
-    const f = document.activeElement?.id === "folder", val = f ? $("folder").value : null, pos = f ? $("folder").selectionStart : 0;
-    bar.innerHTML = h; bar.dataset.h = h;
-    if (f) { const el = $("folder"); el.value = val; el.focus(); el.setSelectionRange(pos, pos); }
+  if (bar.dataset.h !== h) { bar.innerHTML = h; bar.dataset.h = h; }
+  const cx = $("cctx");
+  if (cx && cx.dataset.h !== ctx) {
+    const restore = keepFocus(cx); cx.innerHTML = ctx; cx.dataset.h = ctx; restore();
     const dl = $("folders");
     if (dl) { const set = new Set(); Object.entries(S.history).filter(([k]) => k.startsWith(S.target + "|")).forEach(([, l]) => l.forEach(x => x.cwd && set.add(x.cwd))); dl.innerHTML = [...set].slice(0, 40).map(x => `<option value="${esc(x)}">`).join(""); }
   }
@@ -1489,7 +1680,7 @@ function pill(kind, inner, cls = "") { return `<button class="pill ${cls}" data-
 function renderRecent() {
   const el = $("recent"); if (!el) return;
   const set = new Map();
-  ["claude", "codex"].forEach(e => (S.history[`${S.target}|${e}`] || []).forEach(x => { if (x.cwd && !set.has(x.cwd)) set.set(x.cwd, x.mtime); }));
+  ENGINES.forEach(e => (S.history[`${S.target}|${e}`] || []).forEach(x => { if (x.cwd && !set.has(x.cwd)) set.set(x.cwd, x.mtime); }));
   const list = [...set.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   const h = list.map(([p]) => `<button class="chip" data-cwd="${esc(p)}" title="${esc(p)}">${ic("i-folder")}${esc(base(p))}</button>`).join("");
   if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
@@ -1558,9 +1749,9 @@ async function onPill(kind, el) {
   if (kind === "machine") {
     popMenu(el, S.targets.map(x => ({ v: x.target, on: x.target === S.target, label: tname(x.target),
       desc: x.online === false ? t("offline") : [x.claude?.version ? "Claude " + x.claude.version.replace(/\s*\(.*\)/, "") : "Claude: " + t("notFound"), x.codex?.version ? x.codex.version.replace("codex-cli", "Codex") : "Codex: " + t("notFound")].join(" · ") })),
-      v => { S.target = v; saveDraft(); loadHistory(); loadModels(); render(); });
+      v => { S.target = v; if (!engOk(S.engine, v)) S.engine = "claude"; saveDraft(); loadHistory(); loadModels(); render(); });
   } else if (kind === "agent") {
-    popMenu(el, ["claude", "codex"].map(e => ({ v: e, on: e === S.engine, label: ENG[e] })), v => { S.engine = v; saveDraft(); loadHistory(); loadModels(); render(); });
+    popMenu(el, ENGINES.filter(e => engOk(e, S.target)).map(e => ({ v: e, on: e === S.engine, label: ENG[e], desc: e === "opencode" ? L("Open-source agent on this Spark's models", "开源智能体，使用本机部署的模型") : "" })), v => { S.engine = v; saveDraft(); loadHistory(); loadModels(); render(); });
   } else if (kind === "mode") {
     const cur = c ? c.s.mode : S.draft.mode[eng];
     popMenu(el, MODES[eng].map(([v, k, , danger]) => ({ v, on: v === cur, label: t(k), desc: t(k + "D"), danger })), async v => {
@@ -1647,7 +1838,7 @@ async function setOpt(kind, arg) {
 const CMDS = [
   ["help", ["?", "commands"], "", "both", ["Show all commands", "显示所有命令"], () => {
     const c = needConv(); const eng = curEngine();
-    const rows = CMDS.filter(x => x[3] === "both" || x[3] === eng).map(x => `| \`/${x[0]}${x[2] ? " " + x[2] : ""}\` | ${L(...x[4])} |`);
+    const rows = CMDS.filter(x => x[3] === "both" || x[3].split(",").includes(eng)).map(x => `| \`/${x[0]}${x[2] ? " " + x[2] : ""}\` | ${L(...x[4])} |`);
     const nat = eng === "claude" ? (c?.cmds || S.claudeCmds?.[curTarget()] || []).filter(x => !CMDS.some(y => y[0] === x.name)).map(x => `\`/${x.name}\``).join(" ") : "";
     const txt = `| ${L("Command", "命令")} | ${L("What it does", "作用")} |\n|---|---|\n${rows.join("\n")}` + (nat ? `\n\n**${L("Claude Code commands & skills (passed through)", "Claude Code 原生命令和技能（原样交给 Claude）")}**\n\n${nat}` : "");
     if (c) note(c, "/help", txt); else toast(t("needChat"));
@@ -1671,9 +1862,10 @@ const CMDS = [
   }],
   ["review", [], "[instructions]", "both", ["Code review of uncommitted changes (or as instructed)", "审查未提交的改动（或按说明审查）"], async (a, raw) => {
     if (curEngine() === "claude") return "/code-review" + (a ? " " + a : "");
+    if (curEngine() === "opencode") return a || "Review the uncommitted changes in this repository (git diff). Report bugs, risks and suggested fixes; don't change files.";
     const c = needConv(); if (!c) return; await ctl(c, { action: "review", instructions: a });
   }],
-  ["init", [], "", "codex", ["Create / update AGENTS.md for this repo", "为当前仓库生成 / 更新 AGENTS.md"], () => CODEX_INIT],
+  ["init", [], "", "codex,opencode", ["Create / update AGENTS.md for this repo", "为当前仓库生成 / 更新 AGENTS.md"], () => CODEX_INIT],
   ["status", [], "", "both", ["Show session status", "显示会话状态"], () => {
     const c = needConv(); if (!c) return; const s = c.s, ctx = ctxUse(c);
     const kv = [[L("Agent", "智能体"), ENG[s.engine] + (c.info?.version ? " " + c.info.version : "")], [L("Machine", "机器"), tname(s.target)], [L("Folder", "目录"), c.info?.cwd || s.cwd],
@@ -1714,7 +1906,7 @@ async function runCommand(text) {
   const m = text.match(/^\/([\w:.-]+)(?:\s+([\s\S]*))?$/);
   if (!m) return false;
   const eng = curEngine(), cmd = findCmd(m[1].toLowerCase());
-  if (cmd && (cmd[3] === "both" || cmd[3] === eng)) {
+  if (cmd && (cmd[3] === "both" || cmd[3].split(",").includes(eng))) {
     try { const r = await cmd[5]((m[2] || "").trim(), text); return r === false ? false : typeof r === "string" ? r : true; }
     catch (e) { toast(e.message, 5000); return true; }
   }
@@ -1725,7 +1917,7 @@ async function runCommand(text) {
 let cmdSel = 0, cmdItems = [];
 function cmdList(q) {
   const eng = curEngine(), c = S.conv[S.cur];
-  const own = CMDS.filter(x => x[3] === "both" || x[3] === eng).map(x => ({ name: x[0], alias: x[1], arg: x[2], desc: L(...x[4]), tag: "Spark" }));
+  const own = CMDS.filter(x => x[3] === "both" || x[3].split(",").includes(eng)).map(x => ({ name: x[0], alias: x[1], arg: x[2], desc: L(...x[4]), tag: "Spark" }));
   const nat = eng === "claude" ? (c?.cmds || S.claudeCmds?.[curTarget()] || []).filter(x => !own.some(y => y.name === x.name))
     .map(x => ({ name: x.name, alias: [], arg: x.argumentHint || "", desc: (x.description || "").replace(x.descriptionEnding || "", ""), tag: "Claude" })) : [];
   const all = [...own, ...nat]; q = q.toLowerCase();
@@ -1999,8 +2191,8 @@ async function loadHistory(refresh) {
   try { S.history[key] = await api(`/history?target=${encodeURIComponent(S.target)}&engine=${S.engine}${refresh ? "&refresh=1" : ""}`); }
   catch (e) { S.history[key] = []; }
   renderSide(); renderRecent();
-  const other = `${S.target}|${S.engine === "claude" ? "codex" : "claude"}`;
-  if (!S.history[other]) api(`/history?target=${encodeURIComponent(S.target)}&engine=${S.engine === "claude" ? "codex" : "claude"}`).then(l => { S.history[other] = l; renderRecent(); }).catch(() => {});
+  ENGINES.filter(e => e !== S.engine && engOk(e, S.target) && !S.history[`${S.target}|${e}`]).forEach(e =>
+    api(`/history?target=${encodeURIComponent(S.target)}&engine=${e}`).then(l => { S.history[`${S.target}|${e}`] = l; renderRecent(); }).catch(() => {}));
 }
 async function loadModels(tg = curTarget(), eng = curEngine()) {
   const key = `${tg}|${eng}`;

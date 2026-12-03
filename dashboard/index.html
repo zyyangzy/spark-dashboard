@@ -602,6 +602,77 @@
   .perm-opts label { transition: background .15s; } .perm-opts label:hover { background: var(--fill); }
   .hours button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
   .result { border-top: .5px solid var(--line-strong); }
+  /* ================= Liquid Glass（只用于悬浮的功能层：导航、工具栏、输入栏、菜单、弹窗、提示） =================
+     Regular 变体：背景模糊 + 轻微提饱和 + 半透明填充（小部件 ~70%，侧边栏/弹窗这类大面积 ~82%）+ 发丝级高光边。
+     内容层（卡片、列表、消息）一律不用玻璃。降低透明度 → 不透明；增强对比 → 更实的填充和描边；减弱动效 → 无形变动画。 */
+  :root, [data-theme="light"] {
+    --glass: rgba(255,255,255,.7); --glass-thick: rgba(250,250,252,.82);
+    --glass-fx: blur(24px) saturate(1.4);
+    --glass-edge: inset 0 0 0 .5px rgba(255,255,255,.8), inset 0 1px 0 rgba(255,255,255,.95), 0 0 0 .5px rgba(0,0,0,.08);
+    --glass-shadow: 0 8px 30px rgba(0,0,0,.1), 0 1px 3px rgba(0,0,0,.05);
+    --glass-sel: rgba(0,0,0,.06);
+    --edge-fade: rgba(245,245,247,.72);
+  }
+  [data-theme="dark"] {
+    --glass: rgba(44,44,48,.62); --glass-thick: rgba(30,30,33,.8);
+    --glass-fx: blur(24px) saturate(1.4);
+    --glass-edge: inset 0 0 0 .5px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.1), 0 0 0 .5px rgba(0,0,0,.5);
+    --glass-shadow: 0 10px 36px rgba(0,0,0,.5);
+    --glass-sel: rgba(255,255,255,.1);
+    --edge-fade: rgba(0,0,0,.6);
+  }
+  @media (prefers-contrast: more) {
+    :root, [data-theme="light"] { --glass: rgba(255,255,255,.94); --glass-thick: rgba(255,255,255,.97); --glass-edge: 0 0 0 1px rgba(0,0,0,.35); }
+    [data-theme="dark"] { --glass: rgba(28,28,30,.95); --glass-thick: rgba(28,28,30,.97); --glass-edge: 0 0 0 1px rgba(255,255,255,.4); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :root, [data-theme="light"] { --glass: #ffffff; --glass-thick: #ffffff; --glass-fx: none; --edge-fade: transparent; }
+    [data-theme="dark"] { --glass: #1c1c1e; --glass-thick: #1c1c1e; --glass-fx: none; --edge-fade: transparent; }
+  }
+  .glass { background: var(--glass); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow); }
+  /* ---- Liquid Glass：Dashboard ---- */
+  /* 侧边栏：浮起的玻璃面板（大面积 → 更实的填充） */
+  :root { --side-w: 252px; }
+  .appnav { inset: 10px auto 10px 10px; width: calc(var(--side-w) - 20px); border: 0; border-radius: 22px;
+            background: var(--glass-thick); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx);
+            box-shadow: var(--glass-edge), var(--glass-shadow); }
+  nav.tabs button.on { background: var(--glass-sel); }
+  /* 工具栏：不用背景色，用滚动边缘效果（内容滚到下面时模糊淡出） */
+  header.top { background: none; border-bottom: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  header.top::before { content: ""; position: absolute; inset: 0 0 -20px 0; z-index: -1; pointer-events: none;
+                       background: linear-gradient(var(--edge-fade), transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+                       -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+  .top-in { position: relative; }
+  .icon-btn { background: var(--glass); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge); }
+  .icon-btn:hover { background: var(--glass-thick); }
+  /* 菜单 / 弹窗 / 提示 */
+  .more-pop.on { background: var(--glass) !important; -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow) !important; }
+  dialog { background: var(--glass-thick); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow); }
+  dialog::backdrop { background: rgba(0,0,0,.28); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  dialog input, dialog select, dialog textarea, dialog .share-link, dialog .perm-opts label { background: color-mix(in srgb, var(--card) 70%, transparent); }
+  #toast { background: var(--glass) !important; color: var(--text) !important; -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx);
+           box-shadow: var(--glass-edge), var(--glass-shadow) !important; }
+  /* 开关：内容层里的控件，只有按住拖动的那一刻滑块变成玻璃（HIG 唯一允许的例外） */
+  .switch:active::after, .grow-row:active .switch::after, .action:active .switch::after {
+    width: 28px; background: rgba(255,255,255,.55); -webkit-backdrop-filter: blur(3px) saturate(1.5); backdrop-filter: blur(3px) saturate(1.5);
+    box-shadow: inset 0 0 0 .5px rgba(255,255,255,.9), 0 2px 10px rgba(0,0,0,.2); }
+  .switch.on:active::after, .grow-row:active .switch.on::after, .action:active .switch.on::after { transform: translateX(10px); }
+  .switch::after { transition: transform .32s var(--ease), width .2s var(--ease), background .2s; }
+
+  @media (max-width: 1099px) { :root { --side-w: 96px; } }
+  @media (max-width: 680px) {
+    :root { --side-w: 0px; }
+    /* iPhone：悬浮的胶囊标签栏，内容从下面滚过 */
+    .appnav { inset: auto 12px calc(10px + env(safe-area-inset-bottom)) 12px; width: auto; border-radius: 999px; padding: 5px;
+              background: var(--glass); border-top: 0; }
+    nav.tabs button { min-height: 52px; border-radius: 999px; }
+    nav.tabs button.on { background: var(--glass-sel); }
+    main { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+    .more-pop.on { bottom: calc(84px + env(safe-area-inset-bottom)); right: 14px; border-radius: 20px; }
+    #toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
+    dialog { border-radius: 26px 26px 0 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { .switch:active::after { width: 22px; } .switch.on:active::after { transform: translateX(16px); } }
 </style>
 </head>
 <body>
