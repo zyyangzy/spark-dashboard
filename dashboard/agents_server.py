@@ -9,7 +9,7 @@
 浏览器经 SSE 收事件（断线后按序号补发），经 POST 发消息、审批、中断。
 独立于面板后端运行，面板重启不影响进行中的对话。
 """
-import base64, glob, json, os, re, shlex, subprocess, threading, time, uuid, zlib
+import base64, glob, json, os, re, shlex, subprocess, sys, threading, time, uuid, zlib
 import urllib.error, urllib.parse, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -985,6 +985,43 @@ ENGINE_MODES = {"claude": CLAUDE_MODES, "codex": CODEX_MODES, "opencode": OC_MOD
 DEFAULT_MODE = {"claude": "default", "codex": "auto", "opencode": "default"}
 
 
+LS_DIRS = r"""
+import json, os, sys
+p = os.path.expanduser(sys.argv[1] or "~")
+p = os.path.abspath(p if os.path.isabs(p) else os.path.join(os.path.expanduser("~"), p))
+out = {"path": p, "home": os.path.expanduser("~"), "parent": os.path.dirname(p) if p != "/" else None, "dirs": [], "ok": True}
+try:
+    with os.scandir(p) as it:
+        for e in it:
+            try:
+                if e.is_dir():
+                    out["dirs"].append([e.name, os.path.isdir(os.path.join(e.path, ".git"))])
+            except OSError:
+                pass
+except OSError as ex:
+    out["ok"] = False; out["error"] = ex.strerror or str(ex)
+out["dirs"].sort(key=lambda d: (d[0].startswith("."), d[0].lower()))
+out["more"] = len(out["dirs"]) > 800; out["dirs"] = out["dirs"][:800]
+print(json.dumps(out))
+"""
+
+
+def list_dirs(target, path):
+    """文件夹浏览器：列出 path 下的子目录（[名字, 是否 git 仓库]）。本机直接跑，远程经 ssh 跑同一段脚本。"""
+    path = (path or "~").strip()
+    if not re.fullmatch(r"~?/?[\w./ +@-]{0,300}", path):
+        raise ValueError("invalid folder")
+    if target == "local":
+        cmd = [sys.executable, "-c", LS_DIRS, path]
+    else:
+        server(target)
+        cmd = ssh_base(target) + ["python3 - " + shlex.quote(path)]
+    r = subprocess.run(cmd, input=None if target == "local" else LS_DIRS, capture_output=True, text=True, timeout=30)
+    if r.returncode:
+        raise RuntimeError((r.stderr.strip() or "cannot list folder")[-200:])
+    return json.loads(r.stdout)
+
+
 def remote_home(target):
     if target == "local":
         return HOME
@@ -1335,6 +1372,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(history(q.get("target", "local"), q.get("engine", "claude"), q.get("refresh") == "1"))
             elif p == "/agents/api/models":
                 self._json(models(q.get("target", "local"), q.get("engine", "claude")))
+            elif p == "/agents/api/dirs":
+                self._json(list_dirs(q.get("target", "local"), q.get("path", "~")))
             elif p == "/agents/api/account":
                 self._json(account(q.get("target", "local")))
             elif m := re.fullmatch(r"/agents/api/sessions/(\w+)/events", p):

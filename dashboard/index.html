@@ -611,7 +611,7 @@
     --glass-edge: inset 0 0 0 .5px rgba(255,255,255,.8), inset 0 1px 0 rgba(255,255,255,.95), 0 0 0 .5px rgba(0,0,0,.08);
     --glass-shadow: 0 8px 30px rgba(0,0,0,.1), 0 1px 3px rgba(0,0,0,.05);
     --glass-sel: rgba(0,0,0,.06);
-    --edge-fade: rgba(245,245,247,.72);
+    --edge-fade: rgba(245,245,247,.5);
   }
   [data-theme="dark"] {
     --glass: rgba(44,44,48,.62); --glass-thick: rgba(30,30,33,.8);
@@ -619,7 +619,7 @@
     --glass-edge: inset 0 0 0 .5px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.1), 0 0 0 .5px rgba(0,0,0,.5);
     --glass-shadow: 0 10px 36px rgba(0,0,0,.5);
     --glass-sel: rgba(255,255,255,.1);
-    --edge-fade: rgba(0,0,0,.6);
+    --edge-fade: rgba(0,0,0,.45);
   }
   @media (prefers-contrast: more) {
     :root, [data-theme="light"] { --glass: rgba(255,255,255,.94); --glass-thick: rgba(255,255,255,.97); --glass-edge: 0 0 0 1px rgba(0,0,0,.35); }
@@ -673,6 +673,57 @@
     dialog { border-radius: 26px 26px 0 0; }
   }
   @media (prefers-reduced-motion: reduce) { .switch:active::after { width: 22px; } .switch.on:active::after { transform: translateX(16px); } }
+  /* ==== Liquid Glass 引擎（仿 SwiftUI .glassEffect(.regular) / .interactive()） ====
+     材质由三层组成：① 折射（JS 生成的边缘透镜位移图，SVG feDisplacementMap，作为 backdrop-filter）
+     ② 高光边（随形状的镜面反光，左上亮、右下次亮） ③ 内部光晕 + 投影。interactive：指针处的柔光、按下时轻微放大。
+     只作用于功能层（导航、工具栏、输入栏、菜单、弹窗）；内容层不用。 */
+  :root, [data-theme="light"] {
+    --lg-tint: rgba(255,255,255,.38); --lg-tint-thick: rgba(255,255,255,.68);
+    --lg-rim: rgba(255,255,255,1); --lg-rim-2: rgba(255,255,255,.55); --lg-rim-dim: rgba(255,255,255,.08);
+    --lg-inner: inset 0 1px 0 rgba(255,255,255,.75), inset 0 0 0 .5px rgba(255,255,255,.35), inset 0 -10px 24px -12px rgba(255,255,255,.55);
+    --lg-drop: 0 0 0 .5px rgba(0,0,0,.06), 0 6px 22px rgba(0,0,0,.1), 0 1px 3px rgba(0,0,0,.06);
+    --lg-glow: rgba(255,255,255,.55);
+    --amb-1: rgba(0,113,227,.13); --amb-2: rgba(48,209,160,.11); --amb-3: rgba(175,82,222,.09);
+  }
+  [data-theme="dark"] {
+    --lg-tint: rgba(40,40,46,.34); --lg-tint-thick: rgba(30,30,34,.62);
+    --lg-rim: rgba(255,255,255,.55); --lg-rim-2: rgba(255,255,255,.2); --lg-rim-dim: rgba(255,255,255,.03);
+    --lg-inner: inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 .5px rgba(255,255,255,.08), inset 0 -10px 24px -14px rgba(255,255,255,.12);
+    --lg-drop: 0 0 0 .5px rgba(0,0,0,.6), 0 10px 30px rgba(0,0,0,.45);
+    --lg-glow: rgba(255,255,255,.16);
+    --amb-1: rgba(10,132,255,.2); --amb-2: rgba(48,209,160,.1); --amb-3: rgba(191,90,242,.13);
+  }
+  /* 环境底色：像 macOS 透过玻璃看到的壁纸，极淡、固定不动；只在页面最底层 */
+  body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(60vmax 50vmax at 8% 12%, var(--amb-1), transparent 70%),
+                radial-gradient(50vmax 45vmax at 92% 88%, var(--amb-2), transparent 70%),
+                radial-gradient(45vmax 40vmax at 70% 8%, var(--amb-3), transparent 70%); }
+  body { isolation: isolate; }
+
+  .lg { background: var(--lg-tint) !important; box-shadow: var(--lg-inner), var(--lg-drop) !important; border-color: transparent !important;
+        -webkit-backdrop-filter: blur(14px) saturate(1.8) brightness(1.04); backdrop-filter: blur(14px) saturate(1.8) brightness(1.04); }
+  .lg.lg-thick { background: var(--lg-tint-thick) !important; }
+  /* 镜面高光边：1px 渐变描边，随圆角 */
+  .lg::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1px; z-index: 3;
+    background: linear-gradient(135deg, var(--lg-rim) 0%, var(--lg-rim-2) 14%, var(--lg-rim-dim) 38%, var(--lg-rim-dim) 62%, var(--lg-rim-2) 86%, var(--lg-rim) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); opacity: .9; }
+  /* interactive：指针位置的柔光（--mx/--my 由 JS 设置），按下时轻微弹起 */
+  .lg-i { background-image: radial-gradient(140px circle at var(--mx, 50%) var(--my, -60px), var(--lg-glow), transparent 65%) !important;
+          transition: transform .35s cubic-bezier(.3,1.6,.5,1), background-color .2s; }
+  .lg-i:active { transform: scale(1.04); }
+
+  @media (prefers-contrast: more) {
+    :root, [data-theme="light"] { --lg-tint: rgba(255,255,255,.92); --lg-tint-thick: rgba(255,255,255,.96); --lg-rim: rgba(0,0,0,.45); --lg-rim-2: rgba(0,0,0,.45); --lg-rim-dim: rgba(0,0,0,.45); }
+    [data-theme="dark"] { --lg-tint: rgba(28,28,30,.94); --lg-tint-thick: rgba(28,28,30,.97); --lg-rim: rgba(255,255,255,.5); --lg-rim-2: rgba(255,255,255,.5); --lg-rim-dim: rgba(255,255,255,.5); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :root, [data-theme="light"] { --lg-tint: #fff; --lg-tint-thick: #fff; }
+    [data-theme="dark"] { --lg-tint: #1c1c1e; --lg-tint-thick: #1c1c1e; }
+    body::before { display: none; }
+    .lg { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  }
+  @media (prefers-reduced-motion: reduce) { .lg-i, .lg-i:active { transition: none; transform: none; } }
 </style>
 </head>
 <body>
@@ -2847,6 +2898,104 @@ setInterval(() => {
   if (showModelSec.cur === "vllm") loadVllm();
   if (showModelSec.cur === "tensorfold") loadTf();
 }, 5000);
+</script>
+<script>
+window.LG = [
+  [".appnav", { thick: true, bezel: 18, blur: 10 }],
+  [".icon-btn", { interactive: true, bezel: 8 }],
+  [".more-pop", { thick: true, bezel: 12, blur: 12 }],
+  ["dialog", { thick: true, bezel: 18 }],
+  ["#toast", { bezel: 10 }],
+];
+// ==== Liquid Glass 引擎 ====
+// 仿 SwiftUI 的 .glassEffect()：给功能层元素加 .lg（材质）和可选 .lg-i（interactive）。
+// 折射：按元素尺寸和圆角生成"边缘透镜"位移图（圆角矩形 SDF，越靠边越强，向内采样 → 边缘内容被弯折放大），
+// 作为 SVG feDisplacementMap 用在 backdrop-filter 里。只有 Chromium 支持 backdrop-filter: url()，其它浏览器自动退回模糊。
+// 用法：window.LG = [[选择器, {thick, interactive, bezel}], ...]，DOM 变化时自动跟进。
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const ua = navigator.userAgent;
+  const refract = /Chrom(e|ium)\//.test(ua) && !/Firefox/.test(ua);
+  const mqT = matchMedia("(prefers-reduced-transparency: reduce)"), mqC = matchMedia("(prefers-contrast: more)");
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("width", "0"); svg.setAttribute("height", "0"); svg.setAttribute("aria-hidden", "true");
+  svg.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
+  const filters = new Map();   // key "w×h×r×bezel" → filter id
+  let seq = 0;
+
+  // 位移图：R/G = 0.5 + 位移；位移方向为指向边缘的法线的反方向（向内采样），强度在 bezel 宽度内按 (1-d/b)^2 衰减
+  function mapURL(w, h, r, bezel) {
+    const s = Math.min(1, 300 / Math.max(w, h)) || 1;      // 位移图降采样，最长边 ≤ 300px（平滑，够用）
+    const W = Math.max(2, Math.round(w * s)), H = Math.max(2, Math.round(h * s));
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d"), img = g.createImageData(W, H), d = img.data;
+    const hw = w / 2, hh = h / 2, rr = Math.min(r, hw, hh);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const px = (x + .5) / s - hw, py = (y + .5) / s - hh;
+      const qx = Math.abs(px) - (hw - rr), qy = Math.abs(py) - (hh - rr);
+      let nx, ny, dist;
+      if (qx > 0 && qy > 0) { const L = Math.hypot(qx, qy) || 1; nx = qx / L; ny = qy / L; dist = rr - L; }
+      else if (qx > qy) { nx = 1; ny = 0; dist = rr - qx; } else { nx = 0; ny = 1; dist = rr - qy; }
+      nx *= Math.sign(px) || 1; ny *= Math.sign(py) || 1;
+      let m = 0;
+      if (dist < bezel) { const t = 1 - Math.max(0, dist) / bezel; m = t * t; }
+      const i = (y * W + x) * 4;
+      d[i] = 128 - nx * m * 127; d[i + 1] = 128 - ny * m * 127; d[i + 2] = 128; d[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    return c.toDataURL();
+  }
+  function filterFor(w, h, r, bezel, blur) {
+    const key = [w, h, r, bezel, blur].join("x");
+    if (filters.has(key)) return filters.get(key);
+    const id = "lg" + (++seq);
+    const f = document.createElementNS(NS, "filter");
+    f.id = id;
+    for (const [k, v] of Object.entries({ x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" })) f.setAttribute(k, v);
+    f.innerHTML = `<feGaussianBlur in="SourceGraphic" stdDeviation="${blur}" edgeMode="duplicate" result="b"/>` +
+      `<feImage href="${mapURL(w, h, r, bezel)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="m"/>` +
+      `<feDisplacementMap in="b" in2="m" scale="${Math.round(bezel * 1.6)}" xChannelSelector="R" yChannelSelector="G" result="d"/>` +
+      `<feColorMatrix in="d" type="saturate" values="1.7"/>`;
+    svg.appendChild(f);
+    filters.set(key, id);
+    if (filters.size > 60) { const [k0, id0] = filters.entries().next().value; filters.delete(k0); document.getElementById(id0)?.remove(); }
+    return id;
+  }
+
+  const seen = new WeakMap();
+  const ro = new ResizeObserver(es => es.forEach(e => apply(e.target)));
+  function apply(el) {
+    const o = seen.get(el); if (!o) return;
+    if (!refract || mqT.matches || mqC.matches) { el.style.removeProperty("backdrop-filter"); return; }
+    const w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight);
+    if (w < 4 || h < 4 || w * h > 1.4e6) { el.style.removeProperty("backdrop-filter"); return; }
+    const r = Math.round(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0);
+    const bezel = Math.min(o.bezel || 14, Math.max(4, Math.min(w, h) / 2 - 1));
+    const id = filterFor(w, h, r, Math.round(bezel), o.blur ?? 5);
+    el.style.setProperty("backdrop-filter", `url(#${id}) brightness(1.04)`);
+  }
+  function enroll(el, o) {
+    if (seen.has(el)) return;
+    seen.set(el, o);
+    el.classList.add("lg"); if (o.thick) el.classList.add("lg-thick");
+    if (getComputedStyle(el).position === "static") el.style.position = "relative";
+    if (o.interactive) {
+      el.classList.add("lg-i");
+      el.addEventListener("pointermove", e => { const b = el.getBoundingClientRect(); el.style.setProperty("--mx", (e.clientX - b.left) + "px"); el.style.setProperty("--my", (e.clientY - b.top) + "px"); });
+      el.addEventListener("pointerleave", () => { el.style.removeProperty("--mx"); el.style.removeProperty("--my"); });
+    }
+    ro.observe(el); apply(el);
+  }
+  function scan() {
+    if (!svg.isConnected) document.body.appendChild(svg);
+    for (const [sel, o] of (window.LG || [])) document.querySelectorAll(sel).forEach(el => enroll(el, o || {}));
+  }
+  let pend = 0;
+  const mo = new MutationObserver(() => { if (!pend) pend = requestAnimationFrame(() => { pend = 0; scan(); }); });
+  const start = () => { scan(); mo.observe(document.body, { childList: true, subtree: true }); };
+  [mqT, mqC].forEach(m => m.addEventListener("change", () => document.querySelectorAll(".lg").forEach(apply)));
+  document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", start) : start();
+})();
 </script>
 </body>
 </html>

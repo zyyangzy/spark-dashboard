@@ -5,7 +5,7 @@ Interface Guidelines. Spark Dashboard is a web app (plain HTML/CSS/JS) used from
 so this applies Apple's design principles and foundations (accessibility, color, typography, layout, writing),
 plus the macOS/iOS navigation and component conventions translated to the web.
 
-Rollback points: `ui-v1-before-apple` (original), `ui-v2-apple` (first HIG pass), `ui-v3-apple` (third pass), `ui-v4-glass` (Liquid Glass, below).
+Rollback points: `ui-v1-before-apple` (original), `ui-v2-apple` (first HIG pass), `ui-v3-apple` (third pass), `ui-v4-glass` (restrained glass), `ui-v5-liquid-glass` (glass engine, below).
 `git checkout <tag> -- dashboard/` restores a version.
 
 ## Summary
@@ -102,3 +102,25 @@ Applied per `liquid-glass.md`: glass only on the floating functional layer, neve
 opencode is now a third engine in Spark Agents (this Spark only), next to Claude Code and Codex. It uses
 the `opencode serve` HTTP API: streaming text, reasoning and tool calls, permission prompts, modes, model
 and variant selection, compaction, history and resume.
+
+## v5: Liquid Glass engine
+
+The v4 glass was only blur and fill over a flat background, so it was hard to see. v5 models the material
+on SwiftUI's `.glassEffect()`:
+
+- **Refraction:** a per-element displacement map from the rounded-rect signed distance field. Within
+  the bezel (10–18 px), content beneath is bent toward the edge, which gives the lens rim. It is applied as
+  an SVG `feDisplacementMap` inside `backdrop-filter` (Chromium). Other browsers fall back to blur.
+- **Specular rim:** a 1 px gradient edge (bright top-left and bottom-right), an inner top highlight and a
+  soft drop shadow.
+- **Interactive** (like `.interactive()`): a pointer-following highlight and a spring scale on press, only
+  on small controls (toolbar buttons, context pills).
+- **Ambient backdrop:** a very faint fixed color field behind everything, like the macOS wallpaper seen
+  through glass, so the material has something to refract. Cards stay opaque content.
+- **Accessibility:** Reduce Transparency removes refraction, blur and the ambient field. Increase Contrast
+  uses near-opaque fills and a solid rim. Reduce Motion disables the press animation.
+
+Also fixed: pop-up menus drifted because a glass ancestor's `backdrop-filter` becomes the containing
+block for `position: fixed`. Menus now mount on `<body>`. The project folder is chosen with a picker
+(recent projects, browsable folders with git badges, breadcrumbs, path typing with Tab completion) on
+this Spark and on remote servers.

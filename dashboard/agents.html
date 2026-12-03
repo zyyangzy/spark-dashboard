@@ -515,6 +515,35 @@
   .opt .ck { color: var(--accent-ink); }
   .pop .sep { background: var(--line-strong); height: .5px; margin: 5px 8px; }
   .pop .ph { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+  /* 项目文件夹选择器 */
+  .pop.fpick { width: 440px; max-width: calc(100vw - 16px); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .fp-field { display: flex; align-items: center; gap: 8px; margin: 8px 8px 4px; padding: 0 10px; height: 36px; border-radius: 10px; background: var(--fill, rgba(120,120,128,.12)); }
+  .fp-field svg { width: 15px; height: 15px; color: var(--muted); flex: none; }
+  .fp-field input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font: inherit; font-size: 13.5px; color: var(--text); }
+  .fp-crumbs { display: flex; align-items: center; gap: 1px; padding: 2px 12px 6px; font-size: 12px; color: var(--muted); overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+  .fp-crumbs button { border: 0; background: none; color: var(--muted); font: inherit; padding: 3px 5px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; }
+  .fp-crumbs button:last-of-type:not([title]) { color: var(--text); font-weight: 600; }
+  .fp-crumbs button:hover { background: var(--hover); color: var(--text); }
+  .fp-crumbs button svg { width: 14px; height: 14px; }
+  .fp-crumbs i { font-style: normal; opacity: .45; }
+  .fp-list { flex: 1; min-height: 120px; overflow-y: auto; padding: 0 6px 6px; border-top: .5px solid var(--line); transition: opacity .15s; }
+  .fp-list.busy { opacity: .5; }
+  .fp-list .ph { padding: 10px 8px 4px; }
+  .fp-row { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; text-align: left; padding: 6px 8px; border-radius: 8px; cursor: pointer; color: var(--text); font: inherit; font-size: 13px; min-height: 32px; }
+  .fp-row > svg { width: 16px; height: 16px; flex: none; color: var(--accent-ink); }
+  .fp-row:hover { background: var(--hover); }
+  .fp-row.hi { background: var(--accent); color: #fff; }
+  .fp-row.hi > svg, .fp-row.hi .fp-p, .fp-row.hi .fp-tag { color: #fff; }
+  .fp-n { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .fp-p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; text-align: right; direction: rtl; }
+  .fp-tag { font-size: 10.5px; font-weight: 600; color: var(--muted); padding: 1px 6px; border-radius: 6px; box-shadow: inset 0 0 0 .5px var(--line-strong); }
+  .fp-go { margin-left: auto; width: 14px !important; height: 14px !important; color: var(--faint) !important; }
+  .fp-empty { padding: 18px 10px; text-align: center; color: var(--muted); font-size: 12.5px; }
+  .fp-foot { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-top: .5px solid var(--line); }
+  .fp-hint { flex: 1; min-width: 0; font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .btn-use { flex: none; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; cursor: pointer; max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .btn-use:hover { filter: brightness(1.08); }
+  @media (max-width: 600px) { .fp-hint { display: none; } .btn-use { flex: 1; max-width: none; } }
 
   /* 欢迎页 */
   .welcome h1 { font-size: 34px; font-weight: 700; letter-spacing: -.025em; }
@@ -564,7 +593,7 @@
     --glass-edge: inset 0 0 0 .5px rgba(255,255,255,.8), inset 0 1px 0 rgba(255,255,255,.95), 0 0 0 .5px rgba(0,0,0,.08);
     --glass-shadow: 0 8px 30px rgba(0,0,0,.1), 0 1px 3px rgba(0,0,0,.05);
     --glass-sel: rgba(0,0,0,.06);
-    --edge-fade: rgba(245,245,247,.72);
+    --edge-fade: rgba(245,245,247,.5);
   }
   [data-theme="dark"] {
     --glass: rgba(44,44,48,.62); --glass-thick: rgba(30,30,33,.8);
@@ -572,7 +601,7 @@
     --glass-edge: inset 0 0 0 .5px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.1), 0 0 0 .5px rgba(0,0,0,.5);
     --glass-shadow: 0 10px 36px rgba(0,0,0,.5);
     --glass-sel: rgba(255,255,255,.1);
-    --edge-fade: rgba(0,0,0,.6);
+    --edge-fade: rgba(0,0,0,.45);
   }
   @media (prefers-contrast: more) {
     :root, [data-theme="light"] { --glass: rgba(255,255,255,.94); --glass-thick: rgba(255,255,255,.97); --glass-edge: 0 0 0 1px rgba(0,0,0,.35); }
@@ -632,6 +661,57 @@
     .cbar-l .pill { flex: none; }
     .cbar-l .pill span { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   }
+  /* ==== Liquid Glass 引擎（仿 SwiftUI .glassEffect(.regular) / .interactive()） ====
+     材质由三层组成：① 折射（JS 生成的边缘透镜位移图，SVG feDisplacementMap，作为 backdrop-filter）
+     ② 高光边（随形状的镜面反光，左上亮、右下次亮） ③ 内部光晕 + 投影。interactive：指针处的柔光、按下时轻微放大。
+     只作用于功能层（导航、工具栏、输入栏、菜单、弹窗）；内容层不用。 */
+  :root, [data-theme="light"] {
+    --lg-tint: rgba(255,255,255,.38); --lg-tint-thick: rgba(255,255,255,.68);
+    --lg-rim: rgba(255,255,255,1); --lg-rim-2: rgba(255,255,255,.55); --lg-rim-dim: rgba(255,255,255,.08);
+    --lg-inner: inset 0 1px 0 rgba(255,255,255,.75), inset 0 0 0 .5px rgba(255,255,255,.35), inset 0 -10px 24px -12px rgba(255,255,255,.55);
+    --lg-drop: 0 0 0 .5px rgba(0,0,0,.06), 0 6px 22px rgba(0,0,0,.1), 0 1px 3px rgba(0,0,0,.06);
+    --lg-glow: rgba(255,255,255,.55);
+    --amb-1: rgba(0,113,227,.13); --amb-2: rgba(48,209,160,.11); --amb-3: rgba(175,82,222,.09);
+  }
+  [data-theme="dark"] {
+    --lg-tint: rgba(40,40,46,.34); --lg-tint-thick: rgba(30,30,34,.62);
+    --lg-rim: rgba(255,255,255,.55); --lg-rim-2: rgba(255,255,255,.2); --lg-rim-dim: rgba(255,255,255,.03);
+    --lg-inner: inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 .5px rgba(255,255,255,.08), inset 0 -10px 24px -14px rgba(255,255,255,.12);
+    --lg-drop: 0 0 0 .5px rgba(0,0,0,.6), 0 10px 30px rgba(0,0,0,.45);
+    --lg-glow: rgba(255,255,255,.16);
+    --amb-1: rgba(10,132,255,.2); --amb-2: rgba(48,209,160,.1); --amb-3: rgba(191,90,242,.13);
+  }
+  /* 环境底色：像 macOS 透过玻璃看到的壁纸，极淡、固定不动；只在页面最底层 */
+  body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(60vmax 50vmax at 8% 12%, var(--amb-1), transparent 70%),
+                radial-gradient(50vmax 45vmax at 92% 88%, var(--amb-2), transparent 70%),
+                radial-gradient(45vmax 40vmax at 70% 8%, var(--amb-3), transparent 70%); }
+  body { isolation: isolate; }
+
+  .lg { background: var(--lg-tint) !important; box-shadow: var(--lg-inner), var(--lg-drop) !important; border-color: transparent !important;
+        -webkit-backdrop-filter: blur(14px) saturate(1.8) brightness(1.04); backdrop-filter: blur(14px) saturate(1.8) brightness(1.04); }
+  .lg.lg-thick { background: var(--lg-tint-thick) !important; }
+  /* 镜面高光边：1px 渐变描边，随圆角 */
+  .lg::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1px; z-index: 3;
+    background: linear-gradient(135deg, var(--lg-rim) 0%, var(--lg-rim-2) 14%, var(--lg-rim-dim) 38%, var(--lg-rim-dim) 62%, var(--lg-rim-2) 86%, var(--lg-rim) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); opacity: .9; }
+  /* interactive：指针位置的柔光（--mx/--my 由 JS 设置），按下时轻微弹起 */
+  .lg-i { background-image: radial-gradient(140px circle at var(--mx, 50%) var(--my, -60px), var(--lg-glow), transparent 65%) !important;
+          transition: transform .35s cubic-bezier(.3,1.6,.5,1), background-color .2s; }
+  .lg-i:active { transform: scale(1.04); }
+
+  @media (prefers-contrast: more) {
+    :root, [data-theme="light"] { --lg-tint: rgba(255,255,255,.92); --lg-tint-thick: rgba(255,255,255,.96); --lg-rim: rgba(0,0,0,.45); --lg-rim-2: rgba(0,0,0,.45); --lg-rim-dim: rgba(0,0,0,.45); }
+    [data-theme="dark"] { --lg-tint: rgba(28,28,30,.94); --lg-tint-thick: rgba(28,28,30,.97); --lg-rim: rgba(255,255,255,.5); --lg-rim-2: rgba(255,255,255,.5); --lg-rim-dim: rgba(255,255,255,.5); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :root, [data-theme="light"] { --lg-tint: #fff; --lg-tint-thick: #fff; }
+    [data-theme="dark"] { --lg-tint: #1c1c1e; --lg-tint-thick: #1c1c1e; }
+    body::before { display: none; }
+    .lg { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  }
+  @media (prefers-reduced-motion: reduce) { .lg-i, .lg-i:active { transition: none; transform: none; } }
 </style>
 </head>
 <body>
@@ -645,6 +725,9 @@
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 8.2v7.6M18 10.2c0 4-6 3-11 6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/></symbol>
@@ -1649,7 +1732,7 @@ function renderComposerBar() {
   // 欢迎页：机器 / 助手 / 目录放在输入框上方（"在哪、用谁"）；输入框底部一行：模式 · 模型 · 推理 … 附件 · 发送
   const ctx = c ? "" : pill("machine", ic(S.target === "local" ? "i-laptop" : "i-server") + `<span>${esc(tname(S.target))}</span>`) +
     pill("agent", engIc(S.engine) + `<span>${ENG[S.engine]}</span>`) +
-    `<label class="pill" title="${t("folder")}">${ic("i-folder")}<input class="folder mono" id="folder" value="${esc(S.draft.cwd)}" list="folders" spellcheck="false"></label><datalist id="folders"></datalist>`;
+    `<button class="pill" data-pill="folder" title="${esc(S.draft.cwd)}">${ic("i-folder")}<span>${esc(fpName(S.draft.cwd))}</span>${ic("i-down", "i chev")}</button>`;
   const running = c && (c.s.status === "running" || c.s.status === "waiting");
   const h = `<div class="cbar-l">` + pill("mode", ic(md_[2]) + `<span>${t(md_[1])}</span>`, md_[3] ? "warn" : "") +
     pill("model", ic("i-cpu") + `<span>${esc(mName)}</span>`) +
@@ -1735,17 +1818,118 @@ function popMenu(anchor, items, onPick) {
   const pop = document.createElement("div"); pop.className = "pop on";
   pop.innerHTML = items.map(it => it.sep ? `<div class="sep"></div>` : it.head ? `<div class="ph">${esc(it.head)}</div>` :
     `<button class="opt ${it.danger ? "danger" : ""}" data-v="${esc(it.v)}"><span class="ck">${it.on ? ic("i-check") : ""}</span><span><b>${esc(it.label)}</b>${it.desc ? `<small>${esc(it.desc)}</small>` : ""}</span></button>`).join("");
-  anchor.appendChild(pop);
-  // 用窗口坐标定位（不被滚动容器裁掉）：保持在窗口内，上方放不下就向下展开
+  // 挂到 body 上：祖先的 backdrop-filter 会成为 fixed 的定位容器，导致菜单漂移
+  pop._anchor = anchor; document.body.appendChild(pop);
+  placePop(pop, anchor);
+  pop.onclick = e => { const b = e.target.closest(".opt"); if (!b) return; e.stopPropagation(); closePops(); onPick(b.dataset.v); };
+}
+// 用窗口坐标定位（不被滚动容器裁掉）：保持在窗口内，上方放不下就向下展开
+function placePop(pop, anchor, prefDown) {
   const a = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
-  const up = a.top - 14, down = innerHeight - a.bottom - 14, goDown = h > up && down > up;
+  const up = a.top - 14, down = innerHeight - a.bottom - 14, goDown = prefDown ? (h <= down || down > up) : (h > up && down > up);
   const maxH = Math.max(160, goDown ? down : up), hh = Math.min(h, maxH);
   Object.assign(pop.style, { position: "fixed", right: "auto", bottom: "auto", maxHeight: maxH + "px",
     left: Math.max(8, Math.min(a.left, innerWidth - 8 - w)) + "px", top: (goDown ? a.bottom + 6 : a.top - 6 - hh) + "px" });
-  pop.onclick = e => { const b = e.target.closest(".opt"); if (!b) return; e.stopPropagation(); closePops(); onPick(b.dataset.v); };
+  pop.classList.toggle("down", goDown);
+}
+
+// ======================================================================= 项目文件夹选择器
+// 像 Codex / Claude 桌面版的"选择项目"：最近项目 + 可逐级进入的文件夹列表；也能直接输入路径（Tab 补全）
+const fpName = p => { p = (p || "~").replace(/\/+$/, "") || "/"; return p === "~" ? "~" : base(p) || p; };
+const FP = { cache: {} };
+async function fpList(target, path) {
+  const k = target + "|" + path;
+  if (!FP.cache[k]) FP.cache[k] = api(`/dirs?target=${encodeURIComponent(target)}&path=${encodeURIComponent(path)}`).catch(e => { delete FP.cache[k]; throw e; });
+  return FP.cache[k];
+}
+const fpTilde = (p, home) => home && (p === home || p.startsWith(home + "/")) ? "~" + p.slice(home.length) : p;
+function fpRecent(target) {
+  const m = new Map();
+  ENGINES.forEach(e => (S.history[`${target}|${e}`] || []).forEach(x => { if (x.cwd && !m.has(x.cwd)) m.set(x.cwd, x.mtime || 0); }));
+  return [...m.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 5);
+}
+function folderPicker(anchor) {
+  closePops();
+  const target = S.target;
+  const pop = document.createElement("div"); pop.className = "pop on fpick"; pop._anchor = anchor;
+  pop.innerHTML = `<div class="fp-field">${ic("i-search")}<input id="fp-q" spellcheck="false" autocomplete="off" placeholder="${esc(L("Search, or type a path like ~/Projects", "搜索，或输入路径，例如 ~/Projects"))}"></div>
+    <div class="fp-crumbs" id="fp-crumbs"></div><div class="fp-list" id="fp-list" role="listbox"></div>
+    <div class="fp-foot"><span class="fp-hint">${esc(L("Tab completes · Enter opens · ⌘/Ctrl+Enter chooses", "Tab 补全 · 回车进入 · ⌘/Ctrl+回车 选定"))}</span><button class="btn-use" id="fp-use"></button></div>`;
+  document.body.appendChild(pop);
+  const q = pop.querySelector("#fp-q"), list = pop.querySelector("#fp-list"), crumbs = pop.querySelector("#fp-crumbs"), use = pop.querySelector("#fp-use");
+  let dir = null, home = "", rows = [], hi = -1, filter = "", seq = 0;
+  const choose = p => { S.draft.cwd = fpTilde(p, home) || "~"; saveDraft(); closePops(); renderComposerBar(); $("input")?.focus(); };
+  const draw = (d, recent) => {
+    const f = filter.toLowerCase();
+    const dirs = d.ok ? d.dirs.filter(([n]) => f ? n.toLowerCase().includes(f) : !n.startsWith(".")) : [];
+    dirs.sort((a, b) => f ? (b[0].toLowerCase().startsWith(f) - a[0].toLowerCase().startsWith(f)) : 0);
+    rows = [];
+    let h = "";
+    if (recent.length) {
+      h += `<div class="ph">${esc(L("Recent", "最近"))}</div>`;
+      recent.forEach(p => { rows.push({ pick: p }); h += `<button class="fp-row" data-i="${rows.length - 1}" title="${esc(p)}">${ic("i-clock")}<span class="fp-n">${esc(fpName(p))}</span><span class="fp-p mono"><bdi>${esc(p)}</bdi></span></button>`; });
+      h += `<div class="ph">${esc(L("Folders", "文件夹"))}</div>`;
+    }
+    if (!d.ok) h += `<div class="fp-empty">${esc(d.error || "")}</div>`;
+    else if (!dirs.length) h += `<div class="fp-empty">${esc(f ? L("No matching folders", "没有匹配的文件夹") : L("No subfolders", "没有子文件夹"))}</div>`;
+    dirs.slice(0, 300).forEach(([n, git]) => { rows.push({ go: (d.path === "/" ? "" : d.path) + "/" + n }); h += `<button class="fp-row" data-i="${rows.length - 1}">${ic(git ? "i-git" : "i-folder")}<span class="fp-n">${esc(n)}</span>${git ? `<span class="fp-tag">git</span>` : ""}${ic("i-chev", "i fp-go")}</button>`; });
+    list.innerHTML = h; hi = f && rows.some(r => r.go) ? rows.findIndex(r => r.go) : -1; mark();
+  };
+  const mark = () => list.querySelectorAll(".fp-row").forEach(b => { const on = +b.dataset.i === hi; b.classList.toggle("hi", on); if (on) b.scrollIntoView({ block: "nearest" }); });
+  async function open(path, keepQ) {
+    const my = ++seq;
+    if (!keepQ) { q.value = ""; filter = ""; }
+    list.classList.add("busy");
+    let d;
+    try { d = await fpList(target, path); } catch (e) { d = { ok: false, error: e.message, path, dirs: [] }; }
+    if (my !== seq || !pop.isConnected) return;
+    list.classList.remove("busy");
+    if (!d.ok && dir) { draw(d, []); return; }
+    dir = d; home = d.home || home;
+    const parts = d.path.split("/").filter(Boolean); let acc = "";
+    const segs = [`<button data-cd="/">/</button>`].concat(parts.map(x => { acc += "/" + x; return `<button data-cd="${esc(acc)}">${esc(acc === home ? "~" : x)}</button>`; }));
+    const hi0 = home && d.path.startsWith(home) ? home.split("/").filter(Boolean).length : 0;
+    crumbs.innerHTML = (hi0 ? segs.slice(hi0) : segs).join(`<i>/</i>`) + (d.parent ? `<span style="flex:1"></span><button data-cd="${esc(d.parent)}" title="${esc(L("Enclosing folder", "上一级"))}">${ic("i-up")}</button>` : "");
+    use.textContent = L(`Use “${fpName(fpTilde(d.path, home))}”`, `选择“${fpName(fpTilde(d.path, home))}”`);
+    draw(d, !keepQ && !filter && my === 1 ? fpRecent(target) : []);
+  }
+  // 输入：以 / 或 ~ 开头当路径（进入父目录并按最后一段过滤），否则过滤当前目录
+  q.oninput = () => {
+    const v = q.value;
+    if (/^[~\/]/.test(v)) {
+      const i = v.lastIndexOf("/"), parent = i < 0 ? "~" : (v.slice(0, i) || "/"); filter = i < 0 ? v.slice(1) : v.slice(i + 1);
+      const want = parent.startsWith("~") ? (home + parent.slice(1)) : parent;
+      if (!dir || dir.path !== want) open(parent, true); else draw(dir, []);
+    } else { filter = v; dir && draw(dir, []); }
+  };
+  q.onkeydown = e => {
+    const n = rows.length;
+    if (e.key === "ArrowDown" && n) { hi = (hi + 1) % n; mark(); e.preventDefault(); }
+    else if (e.key === "ArrowUp" && n) { hi = (hi - 1 + n) % n; mark(); e.preventDefault(); }
+    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); dir && choose(dir.path); }
+    else if (e.key === "Enter") { e.preventDefault(); const r = rows[hi]; if (r?.pick) choose(r.pick); else if (r?.go) open(r.go); else if (dir && !filter) choose(dir.path); }
+    else if (e.key === "Tab") { const r = rows[hi >= 0 ? hi : rows.findIndex(x => x.go)]; if (r?.go) { e.preventDefault(); open(r.go); } }
+    else if (e.key === "Backspace" && !q.value && dir?.parent) { e.preventDefault(); open(dir.parent); }
+    else if (e.key === "Escape") { e.preventDefault(); closePops(); }
+  };
+  pop.onclick = e => {
+    e.stopPropagation();
+    const r = e.target.closest(".fp-row"), cd = e.target.closest("[data-cd]");
+    if (r) { const x = rows[+r.dataset.i]; x.pick ? choose(x.pick) : open(x.go); }
+    else if (cd) open(cd.dataset.cd);
+    else if (e.target.closest("#fp-use") && dir) choose(dir.path);
+    q.focus();
+  };
+  pop.ondblclick = e => { const r = e.target.closest(".fp-row"); if (r && rows[+r.dataset.i]?.go) choose(rows[+r.dataset.i].go); };
+  placePop(pop, anchor, true);
+  q.focus();
+  // 从当前目录开始；目录不存在就退回家目录
+  const start = S.draft.cwd || "~";
+  fpList(target, start).then(d => open(d.ok ? start : "~")).catch(() => open("~"));
 }
 async function onPill(kind, el) {
   const c = S.conv[S.cur], eng = curEngine(), tg = curTarget();
+  if (kind === "folder") return folderPicker(el);
   if (kind === "machine") {
     popMenu(el, S.targets.map(x => ({ v: x.target, on: x.target === S.target, label: tname(x.target),
       desc: x.online === false ? t("offline") : [x.claude?.version ? "Claude " + x.claude.version.replace(/\s*\(.*\)/, "") : "Claude: " + t("notFound"), x.codex?.version ? x.codex.version.replace("codex-cli", "Codex") : "Codex: " + t("notFound")].join(" · ") })),
@@ -2020,7 +2204,7 @@ async function sendMsg() {
   inp.value = ""; autosize();
   try {
     if (!c) {
-      const fo = $("folder"); if (fo) S.draft.cwd = fo.value.trim() || "~"; saveDraft();
+      saveDraft();
       const eng = S.engine;
       const s = await api("/sessions", { engine: eng, target: S.target, cwd: S.draft.cwd, mode: S.draft.mode[eng], model: S.draft.model[eng], effort: S.draft.effort[eng] });
       openSession(s);
@@ -2233,7 +2417,7 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-attach]"))) return pickFiles();
   if ((x = el.closest("[data-unattach]"))) { e.stopPropagation(); return unattach(Number(x.dataset.unattach)); }
   if ((x = el.closest("a[data-file]"))) { e.preventDefault(); return downloadFile(x.dataset.file, e.ctrlKey || e.metaKey); }
-  if ((x = el.closest("[data-pill]"))) { e.stopPropagation(); if (x.querySelector(".pop")) return closePops(); return onPill(x.dataset.pill, x); }
+  if ((x = el.closest("[data-pill]"))) { e.stopPropagation(); if ([...document.querySelectorAll(".pop")].some(p => p._anchor === x)) return closePops(); return onPill(x.dataset.pill, x); }
   if (!el.closest(".pop")) closePops();
   if ((x = el.closest("#send-btn"))) return sendMsg();
   if ((x = el.closest("[data-target]"))) { S.target = x.dataset.target; saveDraft(); S.cur = null; history.replaceState(null, "", "#"); loadHistory(); loadModels(S.target, S.engine); return render(); }
@@ -2246,7 +2430,7 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-ask-send]"))) return sendAnswers(x.dataset.askSend);
   if ((x = el.closest("[data-revive]"))) { const c = S.conv[S.cur]; if (c) { c.reviving = false; maybeRevive(c); } return; }
   if ((x = el.closest("[data-close]"))) return S.cur && closeSession(S.cur);
-  if ((x = el.closest("[data-cwd]"))) { S.draft.cwd = x.dataset.cwd; saveDraft(); const f = $("folder"); if (f) f.value = S.draft.cwd; $("input")?.focus(); return; }
+  if ((x = el.closest("[data-cwd]"))) { S.draft.cwd = x.dataset.cwd; saveDraft(); renderComposerBar(); $("input")?.focus(); return; }
   if ((x = el.closest("[data-copy]"))) { const code = x.closest(".codeblk").querySelector("code").textContent; navigator.clipboard?.writeText(code).then(() => toast(t("copied"))); return; }
   if ((x = el.closest("#ptabs button"))) { S.panel = x.dataset.p; return renderPanel(); }
 });
@@ -2290,6 +2474,106 @@ $("lang-btn").onclick = () => { lang = lang === "en" ? "zh" : "en"; try { localS
   loadHistory(); loadModels(S.target, S.engine);
   setInterval(loadSessions, 5000);
   setInterval(loadTargets, 30000);
+})();
+</script>
+<script>
+window.LG = [
+  [".side", { thick: true, bezel: 18, blur: 10 }],
+  [".composer", { bezel: 16, blur: 8 }],
+  [".pop", { thick: true, bezel: 12, blur: 12 }],
+  [".modal", { thick: true, bezel: 18 }],
+  [".toast", { bezel: 10 }],
+  [".cctx .pill", { interactive: true, bezel: 10 }],
+  [".top .ibtn", { interactive: true, bezel: 8 }],
+];
+// ==== Liquid Glass 引擎 ====
+// 仿 SwiftUI 的 .glassEffect()：给功能层元素加 .lg（材质）和可选 .lg-i（interactive）。
+// 折射：按元素尺寸和圆角生成"边缘透镜"位移图（圆角矩形 SDF，越靠边越强，向内采样 → 边缘内容被弯折放大），
+// 作为 SVG feDisplacementMap 用在 backdrop-filter 里。只有 Chromium 支持 backdrop-filter: url()，其它浏览器自动退回模糊。
+// 用法：window.LG = [[选择器, {thick, interactive, bezel}], ...]，DOM 变化时自动跟进。
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const ua = navigator.userAgent;
+  const refract = /Chrom(e|ium)\//.test(ua) && !/Firefox/.test(ua);
+  const mqT = matchMedia("(prefers-reduced-transparency: reduce)"), mqC = matchMedia("(prefers-contrast: more)");
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("width", "0"); svg.setAttribute("height", "0"); svg.setAttribute("aria-hidden", "true");
+  svg.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
+  const filters = new Map();   // key "w×h×r×bezel" → filter id
+  let seq = 0;
+
+  // 位移图：R/G = 0.5 + 位移；位移方向为指向边缘的法线的反方向（向内采样），强度在 bezel 宽度内按 (1-d/b)^2 衰减
+  function mapURL(w, h, r, bezel) {
+    const s = Math.min(1, 300 / Math.max(w, h)) || 1;      // 位移图降采样，最长边 ≤ 300px（平滑，够用）
+    const W = Math.max(2, Math.round(w * s)), H = Math.max(2, Math.round(h * s));
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d"), img = g.createImageData(W, H), d = img.data;
+    const hw = w / 2, hh = h / 2, rr = Math.min(r, hw, hh);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const px = (x + .5) / s - hw, py = (y + .5) / s - hh;
+      const qx = Math.abs(px) - (hw - rr), qy = Math.abs(py) - (hh - rr);
+      let nx, ny, dist;
+      if (qx > 0 && qy > 0) { const L = Math.hypot(qx, qy) || 1; nx = qx / L; ny = qy / L; dist = rr - L; }
+      else if (qx > qy) { nx = 1; ny = 0; dist = rr - qx; } else { nx = 0; ny = 1; dist = rr - qy; }
+      nx *= Math.sign(px) || 1; ny *= Math.sign(py) || 1;
+      let m = 0;
+      if (dist < bezel) { const t = 1 - Math.max(0, dist) / bezel; m = t * t; }
+      const i = (y * W + x) * 4;
+      d[i] = 128 - nx * m * 127; d[i + 1] = 128 - ny * m * 127; d[i + 2] = 128; d[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    return c.toDataURL();
+  }
+  function filterFor(w, h, r, bezel, blur) {
+    const key = [w, h, r, bezel, blur].join("x");
+    if (filters.has(key)) return filters.get(key);
+    const id = "lg" + (++seq);
+    const f = document.createElementNS(NS, "filter");
+    f.id = id;
+    for (const [k, v] of Object.entries({ x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" })) f.setAttribute(k, v);
+    f.innerHTML = `<feGaussianBlur in="SourceGraphic" stdDeviation="${blur}" edgeMode="duplicate" result="b"/>` +
+      `<feImage href="${mapURL(w, h, r, bezel)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="m"/>` +
+      `<feDisplacementMap in="b" in2="m" scale="${Math.round(bezel * 1.6)}" xChannelSelector="R" yChannelSelector="G" result="d"/>` +
+      `<feColorMatrix in="d" type="saturate" values="1.7"/>`;
+    svg.appendChild(f);
+    filters.set(key, id);
+    if (filters.size > 60) { const [k0, id0] = filters.entries().next().value; filters.delete(k0); document.getElementById(id0)?.remove(); }
+    return id;
+  }
+
+  const seen = new WeakMap();
+  const ro = new ResizeObserver(es => es.forEach(e => apply(e.target)));
+  function apply(el) {
+    const o = seen.get(el); if (!o) return;
+    if (!refract || mqT.matches || mqC.matches) { el.style.removeProperty("backdrop-filter"); return; }
+    const w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight);
+    if (w < 4 || h < 4 || w * h > 1.4e6) { el.style.removeProperty("backdrop-filter"); return; }
+    const r = Math.round(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0);
+    const bezel = Math.min(o.bezel || 14, Math.max(4, Math.min(w, h) / 2 - 1));
+    const id = filterFor(w, h, r, Math.round(bezel), o.blur ?? 5);
+    el.style.setProperty("backdrop-filter", `url(#${id}) brightness(1.04)`);
+  }
+  function enroll(el, o) {
+    if (seen.has(el)) return;
+    seen.set(el, o);
+    el.classList.add("lg"); if (o.thick) el.classList.add("lg-thick");
+    if (getComputedStyle(el).position === "static") el.style.position = "relative";
+    if (o.interactive) {
+      el.classList.add("lg-i");
+      el.addEventListener("pointermove", e => { const b = el.getBoundingClientRect(); el.style.setProperty("--mx", (e.clientX - b.left) + "px"); el.style.setProperty("--my", (e.clientY - b.top) + "px"); });
+      el.addEventListener("pointerleave", () => { el.style.removeProperty("--mx"); el.style.removeProperty("--my"); });
+    }
+    ro.observe(el); apply(el);
+  }
+  function scan() {
+    if (!svg.isConnected) document.body.appendChild(svg);
+    for (const [sel, o] of (window.LG || [])) document.querySelectorAll(sel).forEach(el => enroll(el, o || {}));
+  }
+  let pend = 0;
+  const mo = new MutationObserver(() => { if (!pend) pend = requestAnimationFrame(() => { pend = 0; scan(); }); });
+  const start = () => { scan(); mo.observe(document.body, { childList: true, subtree: true }); };
+  [mqT, mqC].forEach(m => m.addEventListener("change", () => document.querySelectorAll(".lg").forEach(apply)));
+  document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", start) : start();
 })();
 </script>
 </body>
