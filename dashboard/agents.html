@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
 <title>Spark Agents</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous" onload="window.mathReady && mathReady()"></script>
@@ -13,6 +13,11 @@
   const sysTheme = () => qTheme || (mq.matches ? "dark" : "light");
   document.documentElement.dataset.theme = sysTheme();
   mq.addEventListener("change", () => document.documentElement.dataset.theme = sysTheme());
+  // 内嵌在 Dashboard 的 Agents 标签里（/agents/?embed=1，或被任何页面框起来）：不显示自己的品牌行和"返回面板"
+  // Safari / iPad（WebKit）：滚动内容上方带 mask 的 backdrop-filter 会让滚动卡住、约每秒才重绘一次 → 改用不透明渐变
+  if (/AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium|Android/.test(navigator.userAgent)) document.documentElement.classList.add("wk");
+  const EMBED = new URLSearchParams(location.search).get("embed") === "1" || window.top !== window;
+  if (EMBED) document.documentElement.classList.add("embed");
 </script>
 <style>
   /* ================= Spark × Apple 设计令牌 =================
@@ -51,7 +56,7 @@
     [data-theme="dark"] { --muted: #c7c7cc; --faint: #c7c7cc; --line: rgba(255,255,255,.22); --line-strong: rgba(255,255,255,.36); }
   }
   * { box-sizing: border-box; }
-  html, body { height: 100%; }
+  html, body { height: 100%; } html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", "Ubuntu", "Noto Sans CJK SC", "PingFang SC", sans-serif;
          -webkit-font-smoothing: antialiased; overflow: hidden; }
   button { font: inherit; color: inherit; }
@@ -124,38 +129,6 @@
   .eng.codex { background: var(--codex-soft); color: var(--codex); }
   .eng.opencode { background: var(--fill); color: var(--text); }
   .eng.antigravity { background: rgba(66,133,244,.14); color: #4285f4; }
-  /* 账户（侧栏底部，像 Claude 的账户条）、用量、登录 */
-  .acct { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: 0; background: none; border-radius: 10px; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
-  .acct:hover { background: var(--hover); }
-  .acct .av { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; color: #fff; background: var(--accent); flex: none; }
-  .acct .av.off { background: var(--faint); }
-  .acct .nm { min-width: 0; flex: 1; } .acct .nm b { display: block; font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .acct .nm small { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .acct .ring { --p: 0; width: 18px; height: 18px; border-radius: 50%; flex: none; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--line) 0); -webkit-mask: radial-gradient(circle, transparent 5.5px, #000 6px); mask: radial-gradient(circle, transparent 5.5px, #000 6px); }
-  .acct .ring.hi { background: conic-gradient(var(--warn) calc(var(--p) * 1%), var(--line) 0); }
-  .side-acct { border-top: 1px solid var(--line); padding: 6px 8px 0; }
-  .plan-tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 6px; margin-left: 4px; font-weight: 500; }
-  .modal.wide { width: min(640px, 100%); max-height: calc(100vh - 40px); overflow: auto; }
-  .modal h3.plain svg { color: var(--accent); }
-  .uacct { padding: 12px 0 6px; border-top: 1px solid var(--line); } .uacct:first-of-type { border-top: 0; }
-  .uacct .hd { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; } .uacct .hd b { font-size: 14px; } .uacct .hd span { color: var(--muted); font-size: 12.5px; }
-  .urow { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr auto; gap: 14px; align-items: center; padding: 7px 0; }
-  .urow .l b { display: block; font-size: 13px; font-weight: 500; } .urow .l small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
-  .urow .bar { height: 6px; border-radius: 9px; background: var(--line); overflow: hidden; } .urow .bar i { display: block; height: 100%; background: var(--accent); border-radius: 9px; }
-  .urow .bar i.hi { background: var(--warn); } .urow .bar i.full { background: var(--bad, #e5484d); }
-  .urow .pct { font-size: 12.5px; color: var(--muted); min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
-  .unote { font-size: 12.5px; color: var(--muted); padding: 4px 0 8px; }
-  .arow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
-  .arow:first-child { border-top: 0; } .arow .acct { padding: 0; cursor: default; } .arow .acct:hover { background: none; }
-  .arow .path { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; color: var(--faint); }
-  .arow .btns { display: flex; gap: 6px; flex: none; }
-  .login-step { border: 1px solid var(--line); background: var(--sunken); border-radius: 12px; padding: 12px 14px; margin: 10px 0; font-size: 13px; }
-  .login-step b { display: block; margin-bottom: 8px; }
-  .login-step a.b { text-decoration: none; display: inline-flex; align-items: center; }
-  .login-code { font: 600 24px/1.2 var(--mono, ui-monospace, monospace); letter-spacing: .08em; margin: 4px 0 8px; user-select: all; }
-  .login-step input, .modal .fld input, .modal .fld select { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font: inherit; font-size: 13px; }
-  .modal .fld { display: grid; gap: 5px; margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
-  .login-err { color: var(--bad, #e5484d); font-size: 12.5px; white-space: pre-wrap; margin-top: 8px; }
 
   /* ---------- 顶栏 ---------- */
   .top { height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 18px; border-bottom: 1px solid var(--line); flex: none; }
@@ -751,7 +724,6 @@
   /* ================= 打磨：一行一件事、不溢出、按可用宽度降级（不改结构） ================= */
   /* 右侧面板收起时整块隐藏：不伸出窗口、不进 Tab 顺序 */
   .app:not(.panel-on) .panel-in { visibility: hidden; transition: visibility 0s .18s; }
-  .plan-tag { white-space: nowrap; flex: none; }
   /* 侧栏：机器只显示状态点 + 名称；对话一行：图标 · 标题 · 行尾（状态点 / 时间），其余信息在悬停提示 */
   .machines .chip { gap: 7px; }
   .item .t { min-width: 0; }
@@ -782,29 +754,205 @@
   }
   @container (max-width: 359px) { .cbar .pill > .chev { display: none; } }
   @media (max-width: 900px) { .cbar-l { overflow: visible; } .cbar-l .pill span { max-width: none; } #top-info { flex: 1; } }
-  /* 用量 / 账户弹窗：标题行不折行；窄时进度条单独一行，按钮只留图标 */
   .modal { container-type: inline-size; }
-  .uacct .hd { align-items: center; min-width: 0; }
-  .uacct .hd b { white-space: nowrap; }
-  .uacct .hd .em { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .urow .l b, .urow .pct { white-space: nowrap; }
-  .arow .acct { flex: 1; min-width: 0; width: auto; }
-  .arow .acct .nm b { display: flex; align-items: center; gap: 0; }
-  .b.more { width: 32px; padding: 0; justify-content: center; }
-  @container (max-width: 520px) {
-    .uacct .hd .em { display: none; }
-    .urow { grid-template-columns: 1fr auto; grid-template-areas: "l pct" "bar bar"; gap: 6px 12px; }
-    .urow .l { grid-area: l; min-width: 0; } .urow .bar { grid-area: bar; } .urow .pct { grid-area: pct; min-width: 0; align-self: start; }
-    .urow .l small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  }
   /* 文件夹选择器：最近项目右侧只显示上级目录（~ 形式） */
   .fp-p { direction: ltr; text-align: right; }
   .kv dd { min-width: 0; }
+  /* ================= 账户条 / 用量 / 管理账户 / 登录（与 Mac 版的表单一致） ================= */
+  .side-acct { border-top: .5px solid var(--line); padding: 6px 8px; }
+  .acct { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px; border: 0; background: none; border-radius: 10px; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+  .acct:hover { background: var(--hover); }
+  .acct .nm { min-width: 0; flex: 1; }
+  .acct .nm b { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 13px; font-weight: 500; }
+  .acct .nm .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct .nm small { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct .ring { --p: 0; --c: var(--accent); width: 15px; height: 15px; border-radius: 50%; flex: none; background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--fill) 0);
+                -webkit-mask: radial-gradient(circle, transparent 4.6px, #000 5.1px); mask: radial-gradient(circle, transparent 4.6px, #000 5.1px); }
+  .acct .ring.hi { --c: #ff9500; } .acct .ring.bad { --c: var(--bad); }
+  .acct .chev { width: 13px; height: 13px; color: var(--muted); }
+  .acct-note { display: flex; align-items: center; gap: 8px; padding: 8px 6px; font-size: 12px; color: var(--muted); line-height: 1.35; }
+  .acct-note > span:not(.spin) { flex: 1; min-width: 0; } .acct-note > svg { width: 15px; height: 15px; }
+  .ac-av { --s: 26px; width: var(--s); height: var(--s); border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font-weight: 600;
+           font-size: calc(var(--s) * .46); background: linear-gradient(#3d8bff, var(--accent)); }
+  .ac-av.off { background: linear-gradient(#a8a8ad, #8e8e93); }
+  .ac-badge { flex: none; font-size: 10.5px; font-weight: 600; line-height: 1.45; color: var(--muted); background: var(--fill); border-radius: 99px; padding: 0 6px; white-space: nowrap; }
+  .b.sm { height: 26px; padding: 0 11px; font-size: 12.5px; }
+  .b:disabled { opacity: .45; cursor: default; transform: none; }
+  .b .spin { width: 12px; height: 12px; }
+  body > .pop { z-index: 120; }
+  /* 表单外壳：内容区可滚动，底栏固定（像 macOS 表单底部的按钮行） */
+  .modal.small { width: min(420px, 100%); }
+  .modal h3.plain { margin-bottom: 8px; }
+  .modal.sheet { padding: 0; display: flex; flex-direction: column; overflow: hidden; max-height: calc(100dvh - 32px); }
+  .modal.sheet.usage { width: min(640px, 100%); height: min(500px, calc(100dvh - 32px)); }
+  .modal.sheet.accts { width: min(620px, 100%); height: min(640px, calc(100dvh - 32px)); }
+  .modal.sheet.signin { width: min(520px, 100%); }
+  .modal.signin > [data-body] { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+  .sh-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 22px; }
+  .usage .sh-body { padding-top: 4px; }
+  .sh-foot { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-top: .5px solid var(--line-strong); flex: none; }
+  .sh-foot .grow, .ac-row .grow, .ac-hd .grow { flex: 1; }
+  .ac-upd { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  /* 分段控件（选助手） */
+  .ac-segwrap { display: flex; justify-content: center; padding: 18px 20px 4px; flex: none; }
+  .ac-seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill); max-width: 100%; }
+  .ac-seg button { border: 0; background: none; height: 28px; padding: 0 18px; border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--text); cursor: pointer; white-space: nowrap; transition: background .2s; }
+  .ac-seg button.on { background: var(--seg-on); box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.04); }
+  /* 分组框（Form .grouped） */
+  .grp { background: var(--fill-2); border-radius: 12px; }
+  .ac-row { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 44px; font-size: 13px; }
+  .ac-row + .ac-row::before { content: ""; position: absolute; top: 0; left: 14px; right: 14px; height: .5px; background: var(--line-strong); }
+  .ac-row > svg { width: 16px; height: 16px; flex: none; }
+  .ac-l { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .ac-l small { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .ac-msg { color: var(--muted); } .ac-warn { color: var(--warn); }
+  .ac-errbox { background: var(--bad-soft); color: var(--bad); margin-top: 12px; } .ac-errbox span { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ac-sec + .ac-sec, .ac-foot + .ac-sec { margin-top: 18px; }
+  .usage .ac-sec { margin-top: 14px; }
+  .ac-hd { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 0 0 8px 14px; }
+  .ac-hd b { font-size: 14px; font-weight: 650; white-space: nowrap; } .ac-hd .mut { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .ac-hd small { flex: 0 1 auto; min-width: 0; padding-right: 14px; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 用量行：标题 + 说明 + 重置时间 / 细进度条 / "NN% used" */
+  .ac-u { gap: 16px; padding-top: 12px; padding-bottom: 12px; }
+  .ac-u .ac-l { width: 210px; flex: none; }
+  .ac-bar { flex: 1; min-width: 60px; height: 5px; border-radius: 99px; background: var(--fill); overflow: hidden; }
+  .ac-bar.dim { opacity: .4; }
+  .ac-bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+  .ac-bar i.hi { background: #ff9500; } .ac-bar i.bad { background: var(--bad); }
+  .ac-pct { width: 76px; flex: none; text-align: right; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ac-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* 管理账户 */
+  .ac-pick { cursor: pointer; }
+  .ac-sel { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+  .ac-sel select { appearance: none; -webkit-appearance: none; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: right; text-align-last: right;
+                   padding: 4px 26px 4px 6px; cursor: pointer; max-width: 260px; text-overflow: ellipsis; }
+  .ac-sel select option { color: initial; background: initial; }
+  .ac-sel > svg { position: absolute; right: 0; width: 18px; height: 18px; padding: 3px; border-radius: 5px; background: var(--fill); pointer-events: none; }
+  .ac-foot { margin: 8px 14px 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+  .modal .ac-foot { margin: 8px 14px 0; font-size: 11.5px; }
+  .ac-eh { display: flex; align-items: center; gap: 9px; margin: 0 0 8px 14px; font-size: 15px; font-weight: 650; }
+  .ac-eh .eng { width: 22px; height: 22px; border-radius: 6px; } .ac-eh .eng svg { width: 14px; height: 14px; }
+  .ac-btns { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin: 8px 14px 0; }
+  .ac-acct { gap: 10px; }
+  .ac-acct .ac-l { flex: 1; }
+  .ac-acct .ac-l small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ac-nm { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .ac-nm b { min-width: 0; font-size: 13.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ac-path { font-size: 11.5px !important; opacity: .8; }
+  .ac-st { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .ac-st i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .6; }
+  .ac-st.on { color: var(--ok); } .ac-st.on i { background: var(--ok-dot); opacity: 1; }
+  .ac-inuse { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--accent); color: #fff; }
+  .ac-inuse svg { width: 11px; height: 11px; stroke-width: 3; }
+  .ac-more { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1.5px solid currentColor; background: none; color: var(--text); opacity: .7; display: grid; place-items: center; flex: none; cursor: pointer; }
+  .ac-more:hover { opacity: 1; background: var(--hover); }
+  .ac-more svg { width: 14px; height: 14px; stroke-width: 2.6; }
+  .ac-in { width: 100%; height: 32px; padding: 0 10px; border-radius: 8px; border: 0; box-shadow: inset 0 0 0 .5px var(--line-strong); background: color-mix(in srgb, var(--card) 80%, transparent); color: var(--text); font-size: 13px; }
+  .ac-in:focus { outline: none; box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+  .ac-fields { display: grid; gap: 8px; }
+  /* 登录 */
+  .si-hd { display: flex; align-items: center; gap: 12px; padding: 20px 20px 8px; }
+  .si-hd .gl { width: 28px; height: 28px; flex: none; color: var(--accent-ink); }
+  .si-hd h3 { margin: 0; font-size: 17px; font-weight: 600; }
+  .modal .si-hd p { margin: 1px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .si-pad { padding: 8px 20px 20px; }
+  .si-pad > .ac-errbox:first-child { margin-top: 0; }
+  .ac-field { gap: 16px; } .ac-field > span { flex: none; }
+  .ac-field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: right; padding: 4px 0; }
+  .ac-field input:focus { outline: none; }
+  .ac-tog .ac-l { flex: 1; }
+  .sw { appearance: none; -webkit-appearance: none; position: relative; width: 38px; height: 22px; margin: 0; flex: none; border-radius: 99px; background: var(--fill); cursor: pointer; transition: background .2s; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .25s var(--ease); }
+  .sw:checked { background: var(--accent); } .sw:checked::after { transform: translateX(16px); }
+  .si-steps { display: flex; flex-direction: column; gap: 18px; padding: 12px 20px 20px; }
+  .si-steps > .ac-errbox { margin-top: 0; }
+  .si-step { display: flex; align-items: flex-start; gap: 12px; }
+  .si-n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 600; }
+  .si-c { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
+  .si-c > b { font-size: 14px; font-weight: 650; line-height: 22px; }
+  .si-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .si-btns a.b { display: inline-flex; align-items: center; text-decoration: none; color: var(--text); }
+  .si-btns a.b.primary { color: #fff; }
+  .si-url { font-size: 11.5px; color: var(--muted); opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
+  .si-code { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+  .si-code .mono { font-size: 28px; font-weight: 600; line-height: 1.15; letter-spacing: .02em; user-select: all; }
+  .si-note { font-size: 12px; color: var(--muted); }
+  .si-paste { display: flex; gap: 8px; } .si-paste .ac-in { flex: 1; min-width: 0; }
+  .si-wait { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--muted); }
+  /* 新对话页：没登录时输入框上方的提示 */
+  .signnote { display: flex; align-items: center; gap: 10px; max-width: 780px; margin: 0 auto 12px; padding: 8px 8px 8px 14px; border-radius: 12px; font-size: 13px; color: var(--muted);
+              background: rgba(255,149,0,.08); box-shadow: inset 0 0 0 .5px rgba(255,149,0,.3); }
+  .signnote > svg { width: 18px; height: 18px; color: #ff9500; }
+  .signnote > span { flex: 1; min-width: 0; }
+  /* 窄（手机）：用量进度条单独一行；账户状态只留圆点；右上的路径收起 */
+  @container (max-width: 520px) {
+    .ac-u { flex-wrap: wrap; gap: 8px 12px; }
+    .ac-u .ac-l { width: auto; flex: 1; }
+    .ac-u .ac-bar { order: 3; flex-basis: 100%; }
+    .ac-hd small { display: none; }
+    .ac-st .lb { display: none; }
+    .ac-seg button { padding: 0 12px; }
+    .ac-sel select { max-width: 170px; }
+    .sh-body { padding-left: 14px; padding-right: 14px; }
+  }
+  /* 表单需要读得清：比一般玻璃更实的底（仍是玻璃材质） */
+  :root, [data-theme="light"] { --sheet-bg: rgba(250,250,252,.94); } [data-theme="dark"] { --sheet-bg: rgba(36,36,40,.95); }
+  .modal.sheet, .modal.small, .modal.sheet.lg, .modal.small.lg { background: var(--sheet-bg) !important; }
+  /* WebKit：顶栏 / 输入栏的滚动边缘不用 backdrop-filter + mask（Safari 滚动会卡），改用更实的渐变 */
+  :root, [data-theme="light"] { --edge-fade-wk: rgba(245,245,247,.97); } [data-theme="dark"] { --edge-fade-wk: rgba(0,0,0,.92); }
+  html.wk .top::before { -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-mask-image: none; mask-image: none;
+                         background: linear-gradient(var(--edge-fade-wk) 60%, transparent); }
+  html.wk #view > .composer-wrap::before { -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-mask-image: none; mask-image: none;
+                                           background: linear-gradient(transparent, var(--edge-fade-wk) 55%); }
+  html.wk .top .lg { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  /* 侧栏开关 */
+  .menu-btn { display: grid; }
+  .side-scrim { display: none; }
+  @media (min-width: 901px) {
+    .app.side-off { grid-template-columns: 1fr auto; }
+    .app.side-off .side { display: none; }
+  }
+  .side-x, .panel-x { display: none; }
+  /* 检查器：< 1200px 时是覆盖层（不挤压对话），带 ✕；顶栏的开关在面板下面也够得着（面板盖住时用 ✕ / 点外面 / Esc） */
+  @media (max-width: 1199px) {
+    .panel { position: fixed; z-index: 9; right: 0; top: 48px; bottom: 0; }
+    .panel-in { height: calc(100% - 10px); margin-top: 0; }
+    .app.panel-on:not(.side-on) .top { z-index: 10; }
+    .app.panel-on .panel { width: min(350px, 100vw); }
+    .panel-in { width: min(340px, calc(100vw - 20px)); }
+    .panel-x { display: grid; margin-left: auto; width: 44px; height: 44px; margin-top: -7px; margin-bottom: -7px; margin-right: -6px; }
+    .app.panel-on ~ .side-scrim { display: block; animation: fadeIn .2s ease; }
+    .side-scrim { position: fixed; inset: 0; z-index: 7; background: rgba(0,0,0,.18); }
+  }
+  @media (max-width: 900px) {
+    .side-x { display: grid; width: 44px; height: 44px; margin: -8px -8px -8px 0; }
+    .side-x svg { width: 20px; height: 20px; }
+    /* 内嵌：品牌行平时隐藏；手机上只留收起边栏的按钮 */
+    html.embed .app .side > .brand { display: flex; justify-content: flex-end; }
+    html.embed .app .side > .brand > :not(.side-x) { display: none; }
+    html.embed .app .new-btn { margin-top: 0; }
+    .menu-btn { width: 44px; height: 44px; margin-left: -8px; }
+    .menu-btn svg { width: 20px; height: 20px; }
+    .side-scrim { position: fixed; inset: 0; z-index: 7; background: rgba(0,0,0,.18); }
+    .app.side-on ~ .side-scrim { display: block; animation: fadeIn .2s ease; }
+  }
+  /* ================= 内嵌模式（Dashboard 的 Agents 标签） =================
+     背景透明，透出 Dashboard 自己的底色；color-scheme 与 Dashboard 一致，否则浏览器会给 iframe 垫一层不透明底 */
+  html.embed { color-scheme: light; } html.embed[data-theme="dark"] { color-scheme: dark; }
+  html.embed body { background: transparent; }
+  html.embed body::before { display: none; }
+  html.embed .side > .brand, html.embed .side-foot .to-dash { display: none; }
+  html.embed .new-btn { margin-top: 12px; }
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute">
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M9.5 4.5v15M5.6 8.2h1.6M5.6 11.2h1.6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></symbol>
+  <symbol id="i-updown" viewBox="0 0 24 24"><path d="m8 9 4-4 4 4M8 15l4 4 4-4"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.5h.01"/></symbol>
+  <symbol id="i-userx" viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M2.5 21a7.5 7.5 0 0 1 12-6M19 14v4M19 21h.01"/></symbol>
   <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
   <symbol id="i-dots" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
@@ -847,21 +995,21 @@
 </svg>
 
 <div class="app" id="app">
-  <aside class="side">
-    <div class="brand"><span class="logo"><svg viewBox="0 0 32 32"><path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/></svg></span>Spark Agents<span class="grow"></span>
-      <button class="ibtn" id="lang-btn" title="Language" aria-label="Language"><svg class="i"><use href="#i-globe"/></svg></button></div>
+  <aside class="side" id="side">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 32 32"><path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/></svg></span><span class="bt">Spark Agents</span><span class="grow"></span>
+      <button class="ibtn" id="lang-btn" title="Language" aria-label="Language"><svg class="i"><use href="#i-globe"/></svg></button><button class="ibtn side-x" id="side-x" aria-controls="side"><svg class="i"><use href="#i-sidebar"/></svg></button></div>
     <button class="new-btn" id="new-btn"><svg class="i"><use href="#i-plus"/></svg><span data-t="newChat"></span><kbd>Ctrl ⇧ O</kbd></button>
     <div class="machines" id="machines"></div>
     <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="q" data-tp="search" autocomplete="off"></div>
     <div class="list" id="list"></div>
     <div class="side-acct" id="side-acct"></div>
-    <div class="side-foot"><a href="/#agents"><svg class="i"><use href="#i-back"/></svg><span data-t="dashboard"></span></a>
+    <div class="side-foot"><a class="to-dash" href="/#agents"><svg class="i"><use href="#i-back"/></svg><span data-t="dashboard"></span></a>
       <a href="/open/opencode" target="_blank" style="margin-left:auto" title="opencode — coding agent on local models"><span class="oc-ic"><svg class="i"><use href="#i-term"/></svg></span>opencode</a></div>
   </aside>
 
   <section class="main">
     <header class="top">
-      <button class="ibtn menu-btn" id="menu-btn" aria-label="Chats"><svg class="i"><use href="#i-menu"/></svg></button>
+      <button class="ibtn menu-btn" id="menu-btn" aria-label="Sidebar" aria-controls="side" aria-expanded="true"><svg class="i"><use href="#i-sidebar"/></svg></button>
       <div id="top-info" style="display:flex;align-items:center;gap:10px;min-width:0"></div>
       <span class="grow"></span>
       <div class="seg engseg" id="engseg" role="tablist" aria-label="Agent"></div>
@@ -872,15 +1020,17 @@
     <div id="view" style="display:flex;flex-direction:column;flex:1;min-height:0"></div>
   </section>
 
-  <aside class="panel"><div class="panel-in">
+  <aside class="panel" id="panel"><div class="panel-in">
     <div class="ptabs" id="ptabs">
       <button data-p="plan"><svg class="i"><use href="#i-list"/></svg><span data-t="plan"></span></button>
       <button data-p="changes"><svg class="i"><use href="#i-edit"/></svg><span data-t="changes"></span></button>
       <button data-p="info"><svg class="i"><use href="#i-cpu"/></svg><span data-t="info"></span></button>
+      <button class="ibtn panel-x" id="panel-x" aria-controls="panel"><svg class="i"><use href="#i-x"/></svg></button>
     </div>
     <div class="pbody" id="pbody"></div>
   </div></aside>
 </div>
+<div class="side-scrim" id="side-scrim"></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -1920,11 +2070,11 @@ function renderView() {
     viewMode = want;
     $("view").innerHTML = c
       ? `<div class="scroll" id="scroller"><div class="conv" id="conv"></div></div>${composerHtml(true)}`
-      : `<div class="welcome"><h1>${t("hello")}</h1><p class="sub">${t("helloSub")}</p><div class="cctx" id="cctx"></div>${composerHtml(false)}<div class="recent" id="recent"></div></div>`;
+      : `<div class="welcome"><h1>${t("hello")}</h1><p class="sub">${t("helloSub")}</p><div id="signnote"></div><div class="cctx" id="cctx"></div>${composerHtml(false)}<div class="recent" id="recent"></div></div>`;
     bindComposer();
     const cw = document.querySelector("#view > .composer-wrap");  // 悬浮输入栏的高度 → 对话底部留白
     if (cw) { const ro = new ResizeObserver(() => $("view").style.setProperty("--cmp-h", cw.offsetHeight + "px")); ro.observe(cw); }
-    if (c) renderConv(true);
+    if (c) renderConv(true); else renderSignNote();
   } else if (c) renderConv();
   renderComposerBar();
   if (!c) renderRecent();
@@ -2299,7 +2449,7 @@ const CMDS = [
   ["diff", ["changes", "files"], "", "both", ["Show changed files", "查看改动的文件"], () => openPanel("changes")],
   ["todos", ["plan", "tasks"], "", "both", ["Show the plan / to-do list", "查看计划 / 待办"], () => openPanel("plan")],
   ["info", [], "", "both", ["Open the session info panel", "打开会话信息面板"], () => openPanel("info")],
-  ["resume", ["history"], "", "both", ["Find an earlier conversation", "查找之前的对话"], () => { $("app").classList.add("side-on"); setTimeout(() => $("q")?.focus(), 50); }],
+  ["resume", ["history"], "", "both", ["Find an earlier conversation", "查找之前的对话"], () => { toggleSide(true); setTimeout(() => $("q")?.focus(), 50); }],
   ["attach", ["upload"], "", "both", ["Attach files", "添加附件"], () => pickFiles()],
   ["exit", ["quit", "close"], "", "both", ["Close this chat", "关闭当前对话"], () => { const c = needConv(); if (c) closeSession(c.s.id); }],
 ];
@@ -2640,6 +2790,8 @@ document.addEventListener("click", e => {
   if (!el.closest(".pop")) closePops();
   if ((x = el.closest("#send-btn"))) return sendMsg();
   if ((x = el.closest("[data-acct-menu]"))) return acctMenu(x);
+  if ((x = el.closest("[data-acct-retry]"))) return loadAccounts(curTarget(), true);
+  if ((x = el.closest("[data-signin-note]"))) return signInFromNote();
   if ((x = el.closest("[data-target]"))) { S.target = x.dataset.target; saveDraft(); S.cur = null; history.replaceState(null, "", "#"); loadHistory(); loadModels(S.target, S.engine); if (!S.accounts[S.target]) loadAccounts(S.target); return render(); }
   if ((x = el.closest("[data-eng]"))) {
     S.engine = x.dataset.eng; saveDraft(); loadHistory();
@@ -2649,7 +2801,7 @@ document.addEventListener("click", e => {
   }
   if ((x = el.closest("[data-open]"))) { const s = S.sessions.find(y => y.id === x.dataset.open); if (s) openSession(s); return; }
   if ((x = el.closest("[data-del]"))) { e.stopPropagation(); return delHistory(x.dataset.del); }
-  if ((x = el.closest("[data-resume]"))) return resume(x.dataset.resume);
+  if ((x = el.closest("[data-resume]"))) { if (narrow.matches) toggleSide(false); return resume(x.dataset.resume); }
   if ((x = el.closest("[data-perm]"))) return x.dataset.opt ? resolvePerm(x.dataset.perm, null, { option: x.dataset.opt }) : resolvePerm(x.dataset.perm, x.dataset.d);
   if ((x = el.closest("[data-ask]"))) { const c = S.conv[S.cur], b = c?.byKey["p" + x.dataset.ask]; if (b) { b.sel = b.sel || {}; b.sel[x.dataset.q] = x.dataset.o; touch(b); schedule(); } return; }
   if ((x = el.closest("[data-ask-send]"))) return sendAnswers(x.dataset.askSend);
@@ -2680,226 +2832,505 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape" && c && c.s.status === "running") interrupt();
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); newChat(); }
 });
-function newChat() { S.cur = null; history.replaceState(null, "", "#"); render(); setTimeout(() => $("input")?.focus(), 30); }
+function newChat() { S.cur = null; history.replaceState(null, "", "#"); $("app").classList.remove("side-on"); render(); setTimeout(() => $("input")?.focus(), 30); }
 $("new-btn").onclick = newChat;
 $("q").oninput = renderSide;
-$("panel-btn").onclick = () => { $("app").classList.toggle("panel-on"); $("panel-btn").classList.toggle("on", $("app").classList.contains("panel-on")); try { localStorage.setItem("spark-agents-panel", $("app").classList.contains("panel-on") ? "1" : ""); } catch {} };
-$("menu-btn").onclick = () => $("app").classList.toggle("side-on");
-$("lang-btn").onclick = () => { lang = lang === "en" ? "zh" : "en"; try { localStorage.setItem("spark-lang", lang); } catch {} applyI18n(); viewMode = null; Object.values(S.conv).forEach(c => c.blocks.forEach(touch)); render(); };
+// 右侧检查器：宽（≥ 1200px）时是并排的一列（记住开关）；更窄时是覆盖层，点外面 / ✕ / Esc 关闭，加载时默认关闭
+const panelOverlay = matchMedia("(max-width: 1199px)");
+function togglePanel(force) {
+  const app = $("app"), on = force ?? !app.classList.contains("panel-on");
+  app.classList.toggle("panel-on", on); $("panel-btn").classList.toggle("on", on);
+  $("panel-btn").setAttribute("aria-expanded", String(on));
+  if (!panelOverlay.matches) try { localStorage.setItem("spark-agents-panel", on ? "1" : ""); } catch {}
+}
+$("panel-btn").onclick = () => togglePanel();
+$("panel-x").onclick = e => { e.stopPropagation(); togglePanel(false); };
+panelOverlay.addEventListener("change", () => { if (panelOverlay.matches) togglePanel(false); });
+// 侧栏开关（像 Mac / iPad 的 sidebar.left）：宽屏收起 / 展开整列（记住状态）；窄屏（手机）滑出覆盖，点对话或空白处自动收起
+const narrow = matchMedia("(max-width: 900px)");
+function sideOpen() { return narrow.matches ? $("app").classList.contains("side-on") : !$("app").classList.contains("side-off"); }
+function syncSideBtn() {
+  const open = sideOpen(), b = $("menu-btn"), x = $("side-x");
+  b.setAttribute("aria-expanded", String(open));
+  b.title = open ? L("Hide Sidebar", "隐藏边栏") : L("Show Sidebar", "显示边栏"); b.setAttribute("aria-label", b.title);
+  x.title = L("Hide Sidebar", "隐藏边栏"); x.setAttribute("aria-label", x.title); x.setAttribute("aria-expanded", String(open));
+  const px = $("panel-x"); px.title = L("Close Panel", "关闭面板"); px.setAttribute("aria-label", px.title);
+  const pb = $("panel-btn"); pb.title = L("Panel", "面板"); pb.setAttribute("aria-label", pb.title);
+}
+function toggleSide(force) {
+  const app = $("app");
+  if (narrow.matches) app.classList.toggle("side-on", force ?? !app.classList.contains("side-on"));
+  else { const off = force === undefined ? !app.classList.contains("side-off") : !force; app.classList.toggle("side-off", off); try { localStorage.setItem("spark-agents-side", off ? "0" : "1"); } catch {} }
+  syncSideBtn();
+}
+try { if (localStorage.getItem("spark-agents-side") === "0") $("app").classList.add("side-off"); } catch {}
+new MutationObserver(syncSideBtn).observe($("app"), { attributes: true, attributeFilter: ["class"] });
+narrow.addEventListener("change", () => { $("app").classList.remove("side-on"); syncSideBtn(); });
+$("menu-btn").onclick = () => toggleSide();
+$("side-scrim").onclick = () => { toggleSide(false); if (panelOverlay.matches) togglePanel(false); };
+$("side-x").onclick = () => toggleSide(false);
+// 手机：在边栏上向左滑动收起
+(() => {
+  let x0 = null, y0 = 0;
+  $("side").addEventListener("touchstart", e => { if (narrow.matches && e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
+  $("side").addEventListener("touchmove", e => {
+    if (x0 === null) return;
+    const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+    if (dx < -50 && Math.abs(dx) > Math.abs(dy) * 1.5) { x0 = null; toggleSide(false); }
+  }, { passive: true });
+  $("side").addEventListener("touchend", () => { x0 = null; }, { passive: true });
+})();
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || document.querySelector(".modal-bg,.pop")) return;
+  if (narrow.matches && $("app").classList.contains("side-on")) toggleSide(false);
+  else if (panelOverlay.matches && $("app").classList.contains("panel-on")) togglePanel(false);
+});
+syncSideBtn();
+function setLang(l) { lang = l; applyI18n(); syncSideBtn(); viewMode = null; Object.values(S.conv).forEach(c => c.blocks.forEach(touch)); render(); document.querySelectorAll(".modal[data-acct-modal]").forEach(m => m._refresh?.()); }
+$("lang-btn").onclick = () => { const l = lang === "en" ? "zh" : "en"; try { localStorage.setItem("spark-lang", l); } catch {} setLang(l); };
+// 语言与 Dashboard 共用（localStorage spark-lang）：在另一个页面 / 外层 Dashboard 里切换时跟着变
+addEventListener("storage", e => { if (e.key === "spark-lang" && (e.newValue === "en" || e.newValue === "zh") && e.newValue !== lang) setLang(e.newValue); });
 
 
-// ======================================================================= 账户：多账户、用量、登录 / 登出（像 Claude 的账户条与用量页）
-const PLAN = p => ({ max: "Max", pro: "Pro", prolite: "Pro Lite", plus: "Plus", team: "Team", enterprise: "Enterprise", free: "Free", business: "Business" }[(p || "").toLowerCase()] || p || "");
-const acctName = a => a.label || a.name || a.email || (a.default ? L("Default account", "默认账户") : a.path);
-const initial = a => (acctName(a) || "?").trim()[0].toUpperCase();
+// ======================================================================= 账户：多账户、用量、登录 / 登出（与 Mac 版 AgentsAccounts / AgentsUsage / AgentsSignIn 一致）
+const PLAN = p => ({ max: "Max", pro: "Pro", prolite: "Pro Lite", pro_lite: "Pro Lite", plus: "Plus", team: "Team", business: "Business", enterprise: "Enterprise", edu: "Edu", free: "Free" }[(p || "").toLowerCase()]
+  || String(p || "").replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()));
+const SIGNIN_METHOD = { claude: ["Claude account", "Claude 账户"], codex: ["ChatGPT account", "ChatGPT 账户"], antigravity: ["Google account", "Google 账户"] };
+const methodOf = e => L(...(SIGNIN_METHOD[e] || ["", ""]));
+const methodTitle = a => !a.method || a.method === SIGNIN_METHOD[a.engine]?.[0] ? methodOf(a.engine) : a.method;
+// 显示名：自己起的名字 > 姓名 > 邮箱 > 登录方式
+const acctName = a => a.label || a.name || a.email || (a.loggedIn ? methodTitle(a) : L("Signed Out", "未登录"));
+const acctSecondary = a => a.email && a.email !== acctName(a) ? a.email : null;
+const initial = a => (String(a.label || a.name || a.email || methodTitle(a) || "?").trim()[0] || "?").toUpperCase();
+const planOf = a => a.loggedIn && a.plan ? PLAN(a.plan) : "";
+const avatar = (a, s = 26) => `<span class="ac-av ${a.loggedIn ? "" : "off"}" style="--s:${s}px" aria-hidden="true">${esc(initial(a))}</span>`;
+const badge = s => `<span class="ac-badge">${esc(s)}</span>`;
+const engGlyph = (e, cls = "gl") => `<svg class="${cls}" aria-hidden="true"><use href="#g-${e}"/></svg>`;
+// 服务器给的用量标题是英文；常见的几个翻成中文
+const W_ZH = { "Current session": "当前时段", "This week": "本周", "Model limit": "模型限额", "Weekly limit": "每周限额", "Five hour limit": "5 小时限额" };
+const trW = s => lang === "zh" && W_ZH[s] ? W_ZH[s] : s || "";
+const pctUsed = p => L(`${Math.round(p)}% used`, `已用 ${Math.round(p)}%`);
 function acctsFor(eng = S.engine, tg = S.target) { return (S.accounts[tg]?.accounts || []).filter(a => a.engine === eng); }
-function activeAcct(eng = S.engine, tg = S.target) { return acctsFor(eng, tg).find(a => a.active); }
+// 列表：不含隐藏的；正在用的在前，然后是默认目录
+function acctList(eng = S.engine, tg = S.target) { return acctsFor(eng, tg).filter(a => !a.hidden).sort((x, y) => (!!y.active - !!x.active) || (!!y.default - !!x.default)); }
+function activeAcct(eng = S.engine, tg = S.target) { const l = acctsFor(eng, tg); return l.find(a => a.active) || l.find(a => a.default); }
+// 账户条上的小圆环：当前时段（没有就用第一个有百分比的）
+function headWin(a) { const ws = a?.usage?.windows || []; return ws.find(w => w.group === "session" && w.percent != null && !w.disabled) || ws.find(w => w.percent != null && !w.disabled); }
+function winTint(w) { const p = w.percent || 0, s = w.severity || ""; return p >= 100 || ["critical", "exceeded", "error"].includes(s) ? "bad" : p > 80 || ["high", "warning"].includes(s) ? "hi" : ""; }
+const acctLoading = new Set();
 async function loadAccounts(tg = S.target, refresh) {
+  acctLoading.add(tg); refreshAcctUI();
   try { S.accounts[tg] = await api(`/accounts?target=${encodeURIComponent(tg)}${refresh ? "&refresh=1" : ""}`); }
-  catch (e) { S.accounts[tg] = { error: e.message, accounts: [] }; }
-  renderAcct(); document.querySelector(".modal[data-acct-modal]")?._refresh?.();
+  catch (e) { if (!S.accounts[tg]?.accounts?.length) S.accounts[tg] = { error: e.message, accounts: [] }; else toast(e.message); }
+  acctLoading.delete(tg); refreshAcctUI();
 }
-function sessionPct(a) { const w = (a?.usage?.windows || []).find(x => x.group === "session" && x.percent != null) || (a?.usage?.windows || []).find(x => x.percent != null); return w ? w.percent : null; }
-function resetText(w) {
-  if (w.disabled) return L("Off", "未启用");
-  if (!w.resetsAt) return w.resetsText ? L("Resets ", "重置：") + w.resetsText : "";
-  const d = new Date(w.resetsAt * 1000), now = new Date(), same = d.toDateString() === now.toDateString();
-  const tm = d.toLocaleTimeString(lang === "zh" ? "zh-CN" : undefined, { hour: "numeric", minute: "2-digit" });
-  const day = same ? "" : d.toLocaleDateString(lang === "zh" ? "zh-CN" : undefined, d - now < 6 * 864e5 ? { weekday: "long" } : { month: "short", day: "numeric" }) + " ";
-  return L(`Resets ${same ? "at " : ""}${day}${tm}`, `${day}${tm} 重置`);
+function refreshAcctUI() { renderAcct(); document.querySelectorAll(".modal[data-acct-modal]").forEach(m => m._refresh?.()); }
+// "Resets at 8:40 AM" / "Resets tomorrow at …" / "Resets Tuesday 5:00 AM" / "Resets Dec 10, 5:00 AM"
+function resetText(at) {
+  if (!at) return "";
+  const d = new Date(at * 1000), now = new Date(), loc = lang === "zh" ? "zh-CN" : undefined;
+  if (d <= now) return L("Resets soon", "即将重置");
+  const tm = d.toLocaleTimeString(loc, { hour: "numeric", minute: "2-digit" });
+  const day0 = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), dd = Math.round((day0(d) - day0(now)) / 864e5);
+  if (dd === 0) return L(`Resets at ${tm}`, `今天 ${tm} 重置`);
+  if (dd === 1) return L(`Resets tomorrow at ${tm}`, `明天 ${tm} 重置`);
+  if (d - now < 6 * 864e5) { const wd = d.toLocaleDateString(loc, { weekday: "long" }); return L(`Resets ${wd} ${tm}`, `${wd} ${tm} 重置`); }
+  const md = d.toLocaleDateString(loc, { month: "short", day: "numeric" });
+  return L(`Resets ${md}, ${tm}`, `${md} ${tm} 重置`);
 }
+// 侧栏底部的账户条（像 Claude 侧边栏底部的 "Name  Max / Current session · 66% used ⌃⌄"）
 function renderAcct() {
+  renderSignNote();
   const el = $("side-acct"); if (!el) return;
   const eng = curEngine(), tg = curTarget(), conv = S.conv[S.cur];
-  if (!ACCT_ENG.includes(eng)) { el.innerHTML = ""; return; }
+  if (!ACCT_ENG.includes(eng)) { el.innerHTML = `<div class="acct-note">${ic("i-info")}<span>${L("Providers are configured in opencode", "模型服务在 opencode 里配置")}</span></div>`; return; }
   const d = S.accounts[tg];
-  if (!d) { el.innerHTML = ""; if (d === undefined) { S.accounts[tg] = null; loadAccounts(tg); } return; }
+  if (d === undefined) { S.accounts[tg] = null; loadAccounts(tg); }
+  if (!d) { el.innerHTML = `<div class="acct-note"><span class="spin"></span><span>${L("Loading account…", "正在加载账户…")}</span></div>`; return; }
   // 打开的对话：显示它用的账户；否则显示新对话会用的账户
   const a = (conv && acctsFor(eng, tg).find(x => x.id === conv.s.account)) || activeAcct(eng, tg);
-  if (!a) { el.innerHTML = `<button class="acct" data-acct-menu><span class="av off">${ic("i-plus")}</span><span class="nm"><b>${L("Sign In", "登录")}</b><small>${esc(ENG[eng])} · ${esc(tname(tg))}</small></span></button>`; return; }
-  const pct = sessionPct(a);
-  el.innerHTML = `<button class="acct" data-acct-menu title="${esc(a.email || "")}"><span class="av ${a.loggedIn ? "" : "off"}">${esc(initial(a))}</span>` +
-    `<span class="nm"><b>${esc(acctName(a))}${a.plan ? `<span class="plan-tag">${esc(PLAN(a.plan))}</span>` : ""}</b><small>${a.loggedIn ? esc(a.email && a.email !== acctName(a) ? a.email : a.method || "") : L("Signed out", "未登录")}</small></span>` +
-    (pct != null ? `<span class="ring ${pct >= 80 ? "hi" : ""}" style="--p:${Math.round(pct)}" title="${L("Current session", "当前时段")}: ${Math.round(pct)}%"></span>` : "") + `${ic("i-down", "i chev")}</button>`;
+  if (!a) {
+    el.innerHTML = `<div class="acct-note"><span>${d.error ? L("Accounts unavailable", "无法获取账户") : L(`${ENG[eng]} isn't set up on this machine`, `这台机器上没有设置 ${ENG[eng]}`)}</span>` +
+      `<button class="b sm" data-acct-retry>${L("Retry", "重试")}</button></div>`;
+    return;
+  }
+  const w = a.loggedIn ? headWin(a) : null;
+  const sub = !a.loggedIn ? L(`Sign in to use ${ENG[eng]}`, `登录后即可使用 ${ENG[eng]}`) : w ? `${trW(w.title)} · ${pctUsed(w.percent)}` : (acctSecondary(a) || methodTitle(a));
+  el.innerHTML = `<button class="acct" data-acct-menu aria-haspopup="menu" title="${esc(a.loggedIn ? acctName(a) + " · " + a.path : L("Not signed in", "未登录"))}">${avatar(a, 28)}` +
+    `<span class="nm"><b><span class="tx">${esc(a.loggedIn ? acctName(a) : L("Not Signed In", "未登录"))}</span>${planOf(a) ? badge(planOf(a)) : ""}</b><small>${esc(sub)}</small></span>` +
+    (w ? `<span class="ring ${winTint(w)}" style="--p:${Math.round(w.percent)}" title="${esc(trW(w.title) + ": " + pctUsed(w.percent))}"></span>` : "") +
+    `${ic("i-updown", "i chev")}</button>`;
+}
+// 新对话页：所选助手在这台机器上没登录时，输入框上方提示去登录
+function renderSignNote() {
+  const el = $("signnote"); if (!el) return;
+  const eng = S.engine, tg = S.target, a = ACCT_ENG.includes(eng) ? activeAcct(eng, tg) : null;
+  el.innerHTML = a && !a.loggedIn ? `<div class="signnote">${ic("i-userx")}<span>${esc(L(`${ENG[eng]} isn't signed in on ${tname(tg)}.`, `${ENG[eng]} 还没有在${tname(tg)}上登录。`))}</span>` +
+    `<button class="b sm" data-signin-note>${L("Sign In…", "登录…")}</button></div>` : "";
+}
+function signInFromNote() {
+  const a = activeAcct(S.engine, S.target);
+  if (a) loginDialog(a.engine, S.target, a.default ? null : a);
 }
 function acctMenu(anchor) {
   const eng = curEngine(), tg = curTarget();
   if (eng !== S.engine || tg !== S.target) { S.engine = eng; S.target = tg; saveDraft(); }  // 菜单里的操作针对这个引擎 / 机器
-  const list = acctsFor(), items = [{ head: `${ENG[S.engine]} · ${tname(S.target)}` }];
-  list.forEach(a => items.push({ v: "use:" + a.id, on: a.active, label: acctName(a) + (a.plan ? ` · ${PLAN(a.plan)}` : ""), desc: a.loggedIn ? (a.email && a.email !== acctName(a) ? a.email : a.method || "") : L("Signed out", "未登录") }));
+  const list = acctList(), a = activeAcct();
+  const items = [{ head: L(`${ENG[eng]} on ${tname(tg)}`, `${tname(tg)} · ${ENG[eng]}`) }];
+  list.forEach(x => items.push({ v: "use:" + x.id, on: x.active, label: acctName(x), desc: [x.loggedIn ? planOf(x) : L("Signed out", "未登录"), acctSecondary(x), x.path].filter(Boolean).join(" · ") }));
   items.push({ sep: 1 }, { v: "usage", label: L("Usage…", "用量…") }, { v: "manage", label: L("Manage Accounts…", "管理账户…") }, { v: "add", label: L("Add Account…", "添加账户…") });
-  const a = activeAcct();
-  if (a?.loggedIn) items.push({ sep: 1 }, { v: "logout", label: L("Sign Out", "退出登录"), danger: true });
-  else if (a) items.push({ sep: 1 }, { v: "relogin", label: L("Sign In…", "登录…") });
-  popMenu(anchor, items, async v => {
-    if (v.startsWith("use:")) return useAcct(v.slice(4));
-    if (v === "usage") return usageDialog();
-    if (v === "manage") return accountsDialog();
-    if (v === "add") return loginDialog(S.engine, S.target);
-    if (v === "relogin") return loginDialog(S.engine, S.target, a);
-    if (v === "logout") return confirmDialog(L(`Sign out of ${acctName(a)}?`, `退出 ${acctName(a)}？`), L("Chats that use this account stop working until you sign in again. The account folder stays.", "使用这个账户的对话需要重新登录后才能继续。账户目录会保留。"), L("Sign Out", "退出登录"), () => logoutAcct(a));
+  if (a) items.push({ sep: 1 }, a.loggedIn ? { v: "logout", label: L("Sign Out…", "退出登录…") } : { v: "relogin", label: L("Sign In…", "登录…") });
+  popMenu(anchor, items, v => {
+    if (v.startsWith("use:")) { const x = list.find(y => y.id === v.slice(4)); return x && !x.active && useAcct(x); }
+    if (v === "usage") return usageDialog(eng, tg);
+    if (v === "manage") return accountsDialog(tg);
+    if (v === "add") return loginDialog(eng, tg);
+    if (v === "relogin") return loginDialog(eng, tg, a);
+    if (v === "logout") return signOutAcct(a);
   });
 }
-async function useAcct(id) {
-  try { await api("/accounts/update", { account: id, use: true }); } catch (e) { return toast(e.message); }
-  (S.accounts[S.target]?.accounts || []).forEach(a => { if (a.engine === S.engine) a.active = a.id === id; });
-  delete S.history[`${S.target}|${S.engine}`]; delete S.models[`${S.target}|${S.engine}`];
-  renderAcct(); loadHistory(true); loadModels(S.target, S.engine); render();
-  toast(L("Switched account for new chats", "新对话将使用这个账户"));
+async function useAcct(a) {
+  try { await api("/accounts/update", { account: a.id, use: true }); } catch (e) { return toast(e.message); }
+  (S.accounts[a.target]?.accounts || []).forEach(x => { if (x.engine === a.engine) x.active = x.id === a.id; });
+  delete S.history[`${a.target}|${a.engine}`]; delete S.models[`${a.target}|${a.engine}`];
+  if (a.target === S.target && a.engine === S.engine) { loadHistory(true); loadModels(S.target, S.engine); }
+  render(); refreshAcctUI();
+  toast(L(`Using ${acctName(a)}`, `正在使用 ${acctName(a)}`));
+  loadAccounts(a.target);
 }
-async function logoutAcct(a) {
-  try { await api("/accounts/logout", { account: a.id }); toast(L("Signed out", "已退出登录")); } catch (e) { toast(e.message); }
-  loadAccounts(a.target, true);
+function signOutAcct(a) {
+  confirmDialog(L(`Sign out of ${acctName(a)}?`, `退出 ${acctName(a)}？`),
+    L(`${ENG[a.engine]} on ${tname(a.target)} stops using this account (${a.path}). Running conversations that use it may stop working. You can sign in again later.`,
+      `${tname(a.target)}上的 ${ENG[a.engine]} 将不再使用这个账户（${a.path}）。正在使用它的对话可能会中断。之后可以重新登录。`),
+    L("Sign Out", "退出登录"), async () => {
+      try { await api("/accounts/logout", { account: a.id }); toast(L(`Signed out of ${acctName(a)}`, `已退出 ${acctName(a)}`)); } catch (e) { toast(e.message); }
+      loadAccounts(a.target, true);
+    });
 }
-function modal(html, cls = "wide") {
+function removeAcct(a) {
+  confirmDialog(L(`Remove ${acctName(a)}?`, `移除 ${acctName(a)}？`),
+    a.managed ? L(`This account was added in Spark. Its folder ${a.path} is deleted, including its sign-in and settings.`, `这个账户是在 Spark 里添加的。它的目录 ${a.path} 会被删除，包括登录信息和设置。`)
+      : L(`The folder ${a.path} is kept; Spark only stops showing it. Add it again with Add Existing Folder….`, `目录 ${a.path} 会保留，Spark 只是不再显示它。可以用「添加已有目录…」重新加入。`),
+    L("Remove", "移除"), async () => {
+      try { await api("/accounts/forget", { account: a.id }); toast(L(`Removed ${acctName(a)}`, `已移除 ${acctName(a)}`)); } catch (e) { toast(e.message); }
+      loadAccounts(a.target);
+    });
+}
+function modal(html, cls = "wide", label) {
   closePops();
   const bg = document.createElement("div"); bg.className = "modal-bg";
-  bg.innerHTML = `<div class="modal ${cls}" data-acct-modal>${html}</div>`;
+  bg.innerHTML = `<div class="modal ${cls}" data-acct-modal role="dialog" aria-modal="true"${label ? ` aria-label="${esc(label)}"` : ""}>${html}</div>`;
   document.body.appendChild(bg);
   bg.addEventListener("mousedown", e => { if (e.target === bg) bg._close(); });
-  bg._close = () => { bg.remove(); bg._onclose?.(); };
+  // Esc 关闭最上面的一层
+  const onKey = e => { if (e.key === "Escape" && [...document.querySelectorAll(".modal-bg")].pop() === bg && !document.querySelector(".pop")) { e.preventDefault(); e.stopPropagation(); bg._close(); } };
+  document.addEventListener("keydown", onKey, true);
+  bg._close = () => { if (!bg.isConnected) return; bg.remove(); document.removeEventListener("keydown", onKey, true); bg._onclose?.(); };
   return bg;
 }
 function confirmDialog(title, text, ok, fn) {
-  const bg = modal(`<h3>${ic("i-shield")}${esc(title)}</h3><p>${esc(text)}</p><div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b danger" data-ok>${esc(ok)}</button></div>`, "");
+  const bg = modal(`<h3 class="plain">${esc(title)}</h3><p>${esc(text)}</p><div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b danger" data-ok>${esc(ok)}</button></div>`, "small", title);
   bg.onclick = e => { if (e.target.closest("[data-x]")) bg._close(); else if (e.target.closest("[data-ok]")) { bg._close(); fn(); } };
 }
-function usageHtml(tg) {
+// 小表单（重命名 / 添加已有目录），像 macOS 带输入框的提示框
+function formDialog(title, text, fields, ok, fn) {
+  const bg = modal(`<h3 class="plain">${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ""}<div class="ac-fields">` +
+    fields.map((f, i) => `<input class="ac-in ${f.mono ? "mono" : ""}" data-f="${i}" value="${esc(f.value || "")}" placeholder="${esc(f.ph || "")}" aria-label="${esc(f.ph || title)}" spellcheck="false" autocomplete="off">`).join("") +
+    `</div><div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b primary" data-ok>${esc(ok)}</button></div>`, "small", title);
+  const ins = [...bg.querySelectorAll("[data-f]")], okb = bg.querySelector("[data-ok]");
+  const check = () => { okb.disabled = fields.some((f, i) => f.required && !ins[i].value.trim()); };
+  check();
+  ins.forEach(x => { x.oninput = check; x.onkeydown = e => { if (e.key === "Enter" && !okb.disabled) okb.click(); }; });
+  setTimeout(() => ins[0]?.focus(), 30);
+  bg.onclick = e => {
+    if (e.target.closest("[data-x]")) return bg._close();
+    if (e.target.closest("[data-ok]") && !okb.disabled) { const v = ins.map(x => x.value.trim()); bg._close(); fn(v); }
+  };
+}
+async function copyText(s) {
+  try { await navigator.clipboard.writeText(s); return; } catch {}
+  const ta = document.createElement("textarea"); ta.value = s; ta.style.cssText = "position:fixed;opacity:0"; document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); } catch {} ta.remove();
+}
+
+// ---- 用量（模仿 Claude › Settings › Usage：顶部选助手，每个账户一组：标题 + 重置时间 / 细进度条 / "52% used"）
+function usageRow(w) {
+  const p = w.percent, off = !!w.disabled, pc = off ? 0 : Math.min(100, Math.max(0, p || 0));
+  const reset = off ? "" : w.resetsAt ? resetText(w.resetsAt) : w.resetsText ? L("Resets ", "重置：") + w.resetsText : "";
+  return `<div class="ac-row ac-u"><div class="ac-l"><span>${esc(trW(w.title))}</span>${w.detail ? `<small>${esc(trW(w.detail))}</small>` : ""}${reset ? `<small>${esc(reset)}</small>` : ""}</div>` +
+    `<div class="ac-bar ${off || p == null ? "dim" : ""}" role="progressbar" aria-valuenow="${Math.round(pc)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(trW(w.title))}"><i class="${winTint(w)}" style="width:${pc > 0 ? `max(4px, ${pc}%)` : 0}"></i></div>` +
+    `<span class="ac-pct">${off ? L("Off", "未启用") : p == null ? "–" : pctUsed(p)}</span></div>`;
+}
+// Claude：{enabled, used, limit, currency}；Codex：{balance, unlimited, has}
+function creditsOf(a) {
+  const c = a.usage?.credits, loc = lang === "zh" ? "zh-CN" : undefined;
+  if (!c) return null;
+  if (c.balance != null) {
+    if (c.has === false) return null;
+    return [c.unlimited ? L("Unlimited", "无限") : Number(c.balance).toLocaleString(loc, { maximumFractionDigits: 2 }), L("Credit balance", "额度余额")];
+  }
+  if (c.used != null) {
+    const money = v => { try { return Number(v).toLocaleString(loc, { style: "currency", currency: c.currency || "USD" }); } catch { return String(v); } };
+    if (c.enabled === false) return [money(c.used), L("Off · used when you hit a plan limit", "未开启 · 达到套餐上限后才会使用")];
+    if (c.limit != null) return [money(c.used), L(`of ${money(c.limit)} this month`, `本月上限 ${money(c.limit)}`)];
+    return [money(c.used), L("Used this month", "本月已用")];
+  }
+  return null;
+}
+const grp = rows => `<div class="grp">${rows}</div>`;
+const msgRow = (txt, spin) => `<div class="ac-row ac-msg">${spin ? `<span class="spin"></span>` : ""}<span>${esc(txt)}</span></div>`;
+function usageHtml(tg, e) {
   const d = S.accounts[tg];
-  if (!d) return `<div class="unote">${t("loading")}</div>`;
-  const list = (d.accounts || []).filter(a => a.loggedIn && (!S.usageEng || a.engine === S.usageEng)).sort((x, y) => (y.engine === S.engine) - (x.engine === S.engine) || y.active - x.active);
-  if (!list.length) return `<div class="unote">${L("No signed-in accounts on this machine.", "这台机器上没有已登录的账户。")}</div>`;
+  if (!d) return `<section class="ac-sec">${grp(msgRow(L("Loading usage…", "正在加载用量…"), true))}</section>`;
+  if (d.error && !(d.accounts || []).length) return `<section class="ac-sec"><div class="grp ac-errbox"><div class="ac-row">${ic("i-warn")}<span>${esc(d.error)}</span></div></div></section>`;
+  const list = acctList(e, tg);
+  if (!list.length) return `<section class="ac-sec">${grp(msgRow(L(`${ENG[e]} has no accounts on ${tname(tg)}.`, `${tname(tg)}上没有 ${ENG[e]} 账户。`)))}</section>`;
   return list.map(a => {
-    const u = a.usage || {}, ws = u.windows || [];
-    return `<div class="uacct"><div class="hd">${engIc(a.engine)}<b>${esc(acctName(a))}</b>${a.plan ? `<span class="plan-tag">${esc(PLAN(a.plan))}</span>` : ""}${a.active ? `<span class="plan-tag">${L("In use", "使用中")}</span>` : ""}<span class="em">${esc(a.email && a.email !== acctName(a) ? a.email : "")}</span></div>` +
-      ws.map(w => {
-        const p = w.percent, cls = p == null ? "" : p >= 100 ? "full" : p >= 80 ? "hi" : "";
-        return `<div class="urow"><div class="l"><b>${esc(w.title)}</b><small>${esc([w.detail, resetText(w)].filter(Boolean).join(" · "))}</small></div>` +
-          `<div class="bar"><i class="${cls}" style="width:${Math.min(100, Math.max(0, p || 0))}%"></i></div><div class="pct">${p == null ? "–" : L(`${Math.round(p)}% used`, `已用 ${Math.round(p)}%`)}</div></div>`;
-      }).join("") +
-      (u.credits && u.credits.balance != null ? `<div class="unote">${L("Credits", "额度")}: ${esc(Number(u.credits.balance).toLocaleString())}</div>` : "") +
-      (u.credits && u.credits.limit != null && u.credits.enabled ? `<div class="unote">${L("Extra usage", "额外用量")}: ${esc(u.credits.used ?? 0)} / ${esc(u.credits.limit)} ${esc(u.credits.currency || "")}</div>` : "") +
-      (u.error ? `<div class="unote">${esc(u.error)}</div>` : !ws.length ? `<div class="unote">${L("No usage limits reported.", "没有用量限制信息。")}</div>` : "") + `</div>`;
+    const u = a.usage || {}, ws = u.windows || [], c = creditsOf(a);
+    let rows = "";
+    if (!a.loggedIn) rows += `<div class="ac-row"><span class="ac-msg grow">${L("Signed out", "未登录")}</span><button class="b sm" data-u-signin="${esc(a.id)}">${L("Sign In…", "登录…")}</button></div>`;
+    else if (!ws.length && !u.error) rows += msgRow(L("This account doesn't report usage limits.", "这个账户没有提供用量限制信息。"));
+    rows += ws.map(usageRow).join("");
+    if (u.limitReached) rows += `<div class="ac-row ac-warn">${ic("i-warn")}<span>${L("Usage limit reached", "已达到用量上限")}</span></div>`;
+    if (c) rows += `<div class="ac-row"><div class="ac-l"><span>${L("Usage credits", "用量额度")}</span><small>${esc(c[1])}</small></div><span class="grow"></span><span class="ac-num">${esc(c[0])}</span></div>`;
+    if (u.error) rows += `<div class="ac-row ac-msg">${ic("i-warn")}<span>${esc(u.error)}</span></div>`;
+    const right = [a.active ? (acctSecondary(a) || a.label || a.name) : acctSecondary(a), a.path].filter(Boolean).join(" · ");
+    return `<section class="ac-sec"><div class="ac-hd"><b>${a.active ? L("Your usage", "你的用量") : esc(acctName(a))}</b>${planOf(a) ? `<span class="mut">${esc(planOf(a))}</span>` : ""}` +
+      `<span class="grow"></span><small title="${esc(right)}">${esc(right)}</small></div>${grp(rows)}</section>`;
   }).join("");
 }
-function usageDialog(eng) {
-  S.usageEng = eng || null;
-  const tg = S.target;
-  const bg = modal(`<h3 class="plain">${ic("i-chart")}${L("Usage", "用量")} · ${esc(tname(tg))}</h3><div data-body>${usageHtml(tg)}</div>` +
-    `<div class="acts"><button class="b" data-refresh>${L("Refresh", "刷新")}</button><button class="b primary" data-x>${L("Done", "完成")}</button></div>`);
-  const m = bg.querySelector(".modal"); m._refresh = () => { m.querySelector("[data-body]").innerHTML = usageHtml(tg); };
-  bg.onclick = e => { if (e.target.closest("[data-x]")) bg._close(); else if (e.target.closest("[data-refresh]")) { m.querySelector("[data-body]").innerHTML = `<div class="unote">${t("loading")}</div>`; loadAccounts(tg, true); } };
+function usageDialog(eng, tg = S.target) {
+  let e = ACCT_ENG.includes(eng) ? eng : ACCT_ENG.includes(S.engine) ? S.engine : "claude";
+  const bg = modal(`<div class="ac-segwrap"><div class="ac-seg" role="tablist" data-seg></div></div><div class="sh-body" data-body></div>` +
+    `<div class="sh-foot"><span class="ac-upd" data-upd></span><span class="grow"></span><button class="b" data-refresh></button><button class="b primary" data-x></button></div>`, "sheet usage", L("Usage", "用量"));
+  const m = bg.querySelector(".modal"), body = m.querySelector("[data-body]");
+  m._refresh = () => {
+    const d = S.accounts[tg], busy = acctLoading.has(tg), top = body.scrollTop;
+    m.querySelector("[data-seg]").innerHTML = ACCT_ENG.map(x => `<button role="tab" aria-selected="${x === e}" class="${x === e ? "on" : ""}" data-seg-e="${x}">${ENG[x]}</button>`).join("");
+    body.innerHTML = usageHtml(tg, e); body.scrollTop = top;
+    m.querySelector("[data-upd]").textContent = d?.at ? L("Updated ", "更新于 ") + new Date(d.at * 1000).toLocaleTimeString(lang === "zh" ? "zh-CN" : undefined, { hour: "numeric", minute: "2-digit" }) : "";
+    const rb = m.querySelector("[data-refresh]"); rb.disabled = busy; rb.innerHTML = busy ? `<span class="spin"></span>` : L("Refresh", "刷新"); rb.setAttribute("aria-label", L("Refresh", "刷新"));
+    m.querySelector("[data-x]").textContent = L("Done", "完成");
+  };
+  m._refresh();
+  bg.onclick = ev => {
+    let x;
+    if ((x = ev.target.closest("[data-seg-e]"))) { e = x.dataset.segE; body.scrollTop = 0; return m._refresh(); }
+    if (ev.target.closest("[data-x]")) return bg._close();
+    if (ev.target.closest("[data-refresh]")) return loadAccounts(tg, true);
+    if ((x = ev.target.closest("[data-u-signin]"))) { const a = (S.accounts[tg]?.accounts || []).find(y => y.id === x.dataset.uSignin); if (a) loginDialog(a.engine, tg, a); }
+  };
+  if (!S.accounts[tg]) loadAccounts(tg);
+}
+
+// ---- 管理账户：机器选择 + 每个助手一组账户
+function acctRow(a) {
+  const line = [acctSecondary(a), methodTitle(a) === acctName(a) ? null : methodTitle(a)].filter(Boolean).join(" · ");
+  return `<div class="ac-row ac-acct">${avatar(a, 30)}<div class="ac-l"><span class="ac-nm"><b>${esc(acctName(a))}</b>${planOf(a) ? badge(planOf(a)) : ""}${a.default ? badge(L("Default", "默认")) : ""}</span>` +
+    (line ? `<small>${esc(line)}</small>` : "") + `<small class="mono ac-path" title="${esc(a.path)}">${esc(a.path)}</small></div>` +
+    `<span class="ac-st ${a.loggedIn ? "on" : ""}" title="${a.loggedIn ? L("Signed In", "已登录") : L("Signed Out", "未登录")}"><i></i><span class="lb">${a.loggedIn ? L("Signed In", "已登录") : L("Signed Out", "未登录")}</span></span>` +
+    (a.active ? `<span class="ac-inuse" role="img" title="${L("In use", "使用中")}" aria-label="${L("In use", "使用中")}">${ic("i-check")}</span>` : `<button class="b sm" data-a-use="${esc(a.id)}">${L("Use", "使用")}</button>`) +
+    `<button class="ac-more" data-a-more="${esc(a.id)}" title="${L("More", "更多")}" aria-label="${L("More", "更多")}" aria-haspopup="menu">${ic("i-dots")}</button></div>`;
 }
 function accountsHtml(tg) {
-  const d = S.accounts[tg];
-  if (!d) return `<div class="unote">${t("loading")}</div>`;
-  if (d.error) return `<div class="login-err">${esc(d.error)}</div>`;
-  return ACCT_ENG.map(e => {
-    const list = (d.accounts || []).filter(a => a.engine === e);
-    return `<h4 style="margin:16px 0 4px;display:flex;align-items:center;gap:8px">${engIc(e)}${ENG[e]}${d.installed && !d.installed[e] ? `<span class="plan-tag">${L("Not installed", "未安装")}</span>` : ""}</h4>` +
-      list.map(a => `<div class="arow"><div class="acct" title="${esc(tilde(a.path) + (a.default ? " · " + L("default", "默认") : ""))}"><span class="av ${a.loggedIn ? "" : "off"}">${esc(initial(a))}</span><span class="nm"><b>${esc(acctName(a))}${a.plan ? `<span class="plan-tag">${esc(PLAN(a.plan))}</span>` : ""}${a.active ? `<span class="plan-tag">${L("In use", "使用中")}</span>` : ""}</b>` +
-        `<small>${a.loggedIn ? esc([a.email !== acctName(a) && a.email, a.method].filter(Boolean).join(" · ")) : L("Signed out", "未登录")}</small></span></div>` +
-        `<div class="btns">${a.loggedIn && !a.active ? `<button class="b" data-a-use="${a.id}">${L("Use", "使用")}</button>` : ""}` +
-        `${a.loggedIn ? "" : `<button class="b primary" data-a-login="${a.id}">${L("Sign In", "登录")}</button>`}` +
-        `<button class="b more" data-a-more="${a.id}" title="${L("More", "更多")}" aria-label="${L("More", "更多")}">${ic("i-dots", "i")}</button></div></div>`).join("") +
-      (list.length ? "" : `<div class="unote">${L("No accounts found.", "没有找到账户。")}</div>`) +
-      `<div style="display:flex;gap:6px;margin:6px 0 4px"><button class="b" data-a-add="${e}">${ic("i-plus")}${L("Add Account", "添加账户")}</button><button class="b" data-a-folder="${e}">${L("Add Existing Folder…", "添加已有目录…")}</button></div>`;
+  const d = S.accounts[tg], targets = S.targets.length ? S.targets : [{ target: "local" }];
+  let h = `<div class="grp"><label class="ac-row ac-pick"><span class="grow">${L("Machine", "机器")}</span><span class="ac-sel"><select data-machine>` +
+    targets.map(x => `<option value="${esc(x.target)}" ${x.target === tg ? "selected" : ""}>${esc(tname(x.target))}</option>`).join("") + `</select>${ic("i-updown")}</span></label></div>` +
+    `<p class="ac-foot">${L("Each account lives in its own folder on the machine, so several accounts can stay signed in. Accounts that are already signed in are found automatically.",
+      "每个账户在机器上有自己的配置目录，所以可以同时保持多个账户登录。已经登录的账户会被自动发现。")}</p>`;
+  if (d?.error && !(d.accounts || []).length) h += `<div class="grp ac-errbox"><div class="ac-row">${ic("i-warn")}<span>${esc(d.error)}</span></div></div>`;
+  return h + ACCT_ENG.map(e => {
+    const list = d ? acctList(e, tg) : [], inst = !(d?.installed && d.installed[e] === false);
+    const rows = !d ? msgRow(L("Loading…", "正在加载…"), true) : !inst ? msgRow(L(`${ENG[e]} isn't installed on this machine.`, `这台机器上没有安装 ${ENG[e]}。`))
+      : !list.length ? msgRow(L("No accounts yet.", "还没有账户。")) : list.map(acctRow).join("");
+    return `<section class="ac-sec"><h4 class="ac-eh">${engIc(e)}${ENG[e]}</h4>${grp(rows)}` +
+      (d && inst ? `<div class="ac-btns"><button class="b sm" data-a-folder="${e}">${L("Add Existing Folder…", "添加已有目录…")}</button><button class="b sm" data-a-add="${e}">${L("Add Account…", "添加账户…")}</button></div>` : "") + `</section>`;
   }).join("");
 }
-function accountsDialog() {
-  const tg = S.target;
-  const bg = modal(`<h3 class="plain">${ic("i-user")}${L("Accounts", "账户")} · ${esc(tname(tg))}</h3>` +
-    `<p>${L("Signed-in Claude Code, Codex and Antigravity accounts on this machine are found automatically. Each account keeps its own config folder, so you can use several at once.", "自动发现这台机器上已登录的 Claude Code、Codex 与 Antigravity 账户。每个账户使用独立的配置目录，可以同时使用多个。")}</p>` +
-    `<div data-body>${accountsHtml(tg)}</div><div class="acts"><button class="b" data-refresh>${L("Refresh", "刷新")}</button><button class="b primary" data-x>${L("Done", "完成")}</button></div>`);
-  const m = bg.querySelector(".modal"); m._refresh = () => { m.querySelector("[data-body]").innerHTML = accountsHtml(tg); };
+function accountsDialog(tg0) {
+  let tg = tg0 || S.target;
+  const bg = modal(`<div class="sh-body" data-body></div><div class="sh-foot"><button class="b" data-refresh></button><span class="grow"></span><button class="b primary" data-x></button></div>`, "sheet accts", L("Manage Accounts", "管理账户"));
+  const m = bg.querySelector(".modal"), body = m.querySelector("[data-body]");
+  m._refresh = () => {
+    if (body.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
+    const top = body.scrollTop, busy = acctLoading.has(tg);
+    body.innerHTML = accountsHtml(tg); body.scrollTop = top;
+    const rb = m.querySelector("[data-refresh]"); rb.disabled = busy; rb.innerHTML = busy ? `<span class="spin"></span>` : L("Refresh", "刷新"); rb.setAttribute("aria-label", L("Refresh", "刷新"));
+    m.querySelector("[data-x]").textContent = L("Done", "完成");
+  };
+  m._refresh();
   const find = id => (S.accounts[tg]?.accounts || []).find(a => a.id === id);
-  bg.onclick = async e => {
+  body.onchange = ev => { if (ev.target.matches("[data-machine]")) { tg = ev.target.value; ev.target.blur(); if (!S.accounts[tg]) loadAccounts(tg); m._refresh(); } };
+  bg.onclick = ev => {
     let x;
-    if (e.target.closest("[data-x]")) return bg._close();
-    if (e.target.closest("[data-refresh]")) { m.querySelector("[data-body]").innerHTML = `<div class="unote">${t("loading")}</div>`; return loadAccounts(tg, true); }
-    if ((x = e.target.closest("[data-a-use]"))) { const a = find(x.dataset.aUse); const keep = S.engine; S.engine = a.engine; await useAcct(a.id); S.engine = keep; renderAcct(); return m._refresh(); }
-    if ((x = e.target.closest("[data-a-login]"))) { const a = find(x.dataset.aLogin); return loginDialog(a.engine, tg, a); }
-    if ((x = e.target.closest("[data-a-add]"))) return loginDialog(x.dataset.aAdd, tg);
-    if ((x = e.target.closest("[data-a-folder]"))) {
-      const eng = x.dataset.aFolder, dir = prompt(L(`Config folder of another ${ENG[eng]} account on ${tname(tg)} (for example ~/.${eng === "antigravity" ? "gemini" : eng === "claude" ? "claude" : "codex"}-work):`, `${tname(tg)} 上另一个 ${ENG[eng]} 账户的配置目录（例如 ~/.${eng === "antigravity" ? "gemini" : eng === "claude" ? "claude" : "codex"}-work）：`));
-      if (!dir) return;
-      try { S.accounts[tg] = await api("/accounts/add", { target: tg, engine: eng, dir: dir.trim() }); m._refresh(); renderAcct(); } catch (err) { toast(err.message); }
-      return;
-    }
-    if ((x = e.target.closest("[data-a-more]"))) {
-      const a = find(x.dataset.aMore);
-      const items = [{ v: "rename", label: L("Rename…", "重命名…") }, { v: "usage", label: L("Usage…", "用量…") }];
-      if (a.loggedIn) items.push({ v: "relogin", label: L("Sign In Again…", "重新登录…") }, { v: "logout", label: L("Sign Out", "退出登录"), danger: true });
-      if (!a.default) items.push({ sep: 1 }, { v: "forget", label: a.managed ? L("Remove Account", "移除账户") : L("Hide from List", "从列表隐藏"), danger: true });
-      popMenu(x, items, async v => {
-        if (v === "rename") { const n = prompt(L("Account name", "账户名称"), a.label || ""); if (n == null) return; try { await api("/accounts/update", { account: a.id, label: n }); a.label = n.trim() || null; m._refresh(); renderAcct(); } catch (err) { toast(err.message); } }
-        if (v === "usage") { bg._close(); usageDialog(a.engine); }
-        if (v === "relogin") loginDialog(a.engine, tg, a);
-        if (v === "logout") confirmDialog(L(`Sign out of ${acctName(a)}?`, `退出 ${acctName(a)}？`), L("The account folder stays; sign in again any time.", "账户目录会保留，可以随时重新登录。"), L("Sign Out", "退出登录"), () => logoutAcct(a));
-        if (v === "forget") confirmDialog(a.managed ? L(`Remove ${acctName(a)}?`, `移除 ${acctName(a)}？`) : L(`Hide ${acctName(a)}?`, `隐藏 ${acctName(a)}？`),
-          a.managed ? L(`Signs out and deletes the account folder ${tilde(a.path)}.`, `退出登录并删除账户目录 ${tilde(a.path)}。`) : L(`Only hides it here; ${tilde(a.path)} is not changed.`, `只是在这里隐藏；不会改动 ${tilde(a.path)}。`),
-          a.managed ? L("Remove", "移除") : L("Hide", "隐藏"),
-          async () => { try { await api("/accounts/forget", { account: a.id }); } catch (err) { toast(err.message); } loadAccounts(tg, true); });
+    if (ev.target.closest("[data-x]")) return bg._close();
+    if (ev.target.closest("[data-refresh]")) return loadAccounts(tg, true);
+    if ((x = ev.target.closest("[data-a-use]"))) { const a = find(x.dataset.aUse); return a && useAcct(a); }
+    if ((x = ev.target.closest("[data-a-add]"))) return loginDialog(x.dataset.aAdd, tg);
+    if ((x = ev.target.closest("[data-a-folder]"))) return addFolderDialog(x.dataset.aFolder, tg);
+    if ((x = ev.target.closest("[data-a-more]"))) {
+      ev.stopPropagation();
+      const a = find(x.dataset.aMore); if (!a) return;
+      const items = [];
+      if (!a.active) items.push({ v: "use", label: L("Use", "使用") });
+      items.push({ v: "rename", label: L("Rename…", "重命名…") }, { v: "usage", label: L("Usage…", "用量…") });
+      if (!a.loggedIn) items.push({ v: "relogin", label: L("Sign In Again…", "重新登录…") });
+      items.push({ v: "copy", label: L("Copy Folder Path", "复制目录路径") });
+      const tail = [];
+      if (a.loggedIn) tail.push({ v: "logout", label: L("Sign Out…", "退出登录…"), danger: true });
+      if (!a.default) tail.push({ v: "forget", label: L("Remove…", "移除…"), danger: true });
+      if (tail.length) items.push({ sep: 1 }, ...tail);
+      popMenu(x, items, v => {
+        if (v === "use") return useAcct(a);
+        if (v === "rename") return formDialog(L("Rename Account", "重命名账户"), L("A short name like Work or Personal.", "简短的名字，例如「工作」或「个人」。"), [{ value: a.label || "", ph: L("Name", "名称") }], L("Rename", "重命名"),
+          async ([n]) => { try { await api("/accounts/update", { account: a.id, label: n }); } catch (err) { toast(err.message); } loadAccounts(tg); });
+        if (v === "usage") return usageDialog(a.engine, tg);
+        if (v === "relogin") return loginDialog(a.engine, tg, a);
+        if (v === "copy") { copyText(a.path); return toast(L("Copied", "已复制")); }
+        if (v === "logout") return signOutAcct(a);
+        if (v === "forget") return removeAcct(a);
       });
     }
   };
   if (!S.accounts[tg]) loadAccounts(tg);
 }
+function addFolderDialog(e, tg) {
+  const ph = { claude: "~/.claude-work", codex: "~/.codex-work", antigravity: "~/.gemini-work" }[e];
+  formDialog(L("Add Existing Folder", "添加已有目录"), L(`A ${ENG[e]} configuration folder on ${tname(tg)} that is already signed in.`, `${tname(tg)}上一个已经登录的 ${ENG[e]} 配置目录。`),
+    [{ ph, mono: true, required: true }, { ph: L("Name (optional)", "名称（可选）") }], L("Add", "添加"), async ([dir, label]) => {
+      try {
+        const j = await api("/accounts/add", { target: tg, engine: e, dir, ...(label ? { label } : {}) });
+        if (j.accounts) { S.accounts[tg] = j; refreshAcctUI(); } else loadAccounts(tg);
+        toast(L(`Added ${dir}`, `已添加 ${dir}`));
+      } catch (err) { toast(err.message); }
+    });
+}
+
+// ---- 登录（POST accounts/login → 打开链接 → Codex 输入一次性代码 / Claude、Antigravity 粘贴授权码 → 轮询直到完成）
 function loginDialog(eng, tg, acct) {
-  const d = S.accounts[tg], def = (d?.accounts || []).find(a => a.engine === eng && a.default);
-  const st = { job: null, timer: 0 };
-  const bg = modal(`<h3 class="plain">${engIc(eng)}${acct ? L(`Sign In to ${acctName(acct)}`, `登录 ${acctName(acct)}`) : L(`Add ${ENG[eng]} Account`, `添加 ${ENG[eng]} 账户`)}</h3><div data-body></div>`, "");
-  const body = bg.querySelector("[data-body]");
-  bg._onclose = () => { clearTimeout(st.timer); if (st.job && !["done", "error", "cancelled"].includes(st.job.state)) api("/accounts/login/cancel", { id: st.job.id }).catch(() => {}); };
-  const form = () => {
-    body.innerHTML = `<p>${L(`Signs in on ${tname(tg)} with the official ${ENG[eng]} sign-in. Each account gets its own folder, so existing sign-ins are not touched.`, `在 ${tname(tg)} 上使用 ${ENG[eng]} 的官方登录。每个账户使用单独的目录，不影响已有的登录。`)}</p>` +
-      (acct ? "" : `<label class="fld">${L("Name (optional)", "名称（可选）")}<input data-label placeholder="${L("For example Work", "例如 工作")}"></label>` +
-        (def && !def.loggedIn ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px"><input type="checkbox" data-def checked>${L(`Use the default folder (${tilde(def.path)})`, `使用默认目录（${tilde(def.path)}）`)}</label>` : "")) +
-      `<div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b primary" data-start>${L("Continue", "继续")}</button></div>`;
+  const st = { eng: acct?.engine || eng, tg: acct?.target || tg, label: "", useDef: false, flow: null, starting: false, err: null, code: "", sending: false, opened: false, copied: "", timer: 0 };
+  const bg = modal(`<div data-body></div>`, "sheet signin", acct ? L("Sign In Again", "重新登录") : L("Add Account", "添加账户"));
+  const m = bg.querySelector(".modal"), body = m.querySelector("[data-body]");
+  const state = () => st.flow?.state || (st.starting ? "starting" : "");
+  const ended = () => ["done", "error", "cancelled"].includes(state());
+  const defAcct = () => (S.accounts[st.tg]?.accounts || []).find(a => a.engine === st.eng && a.default);
+  const step = (n, title, inner) => `<div class="si-step"><span class="si-n" aria-hidden="true">${n}</span><div class="si-c"><b>${title}</b>${inner}</div></div>`;
+  const errBox = s => `<div class="grp ac-errbox"><div class="ac-row">${ic("i-warn")}<span>${esc(s)}</span></div></div>`;
+  const draw = () => {
+    const f = st.flow || {}, s = state(), setup = !st.flow && !st.starting;
+    const sub = acct ? [ENG[acct.engine], acct.path, tname(st.tg)].join(" · ")
+      : L(`Sign in to ${ENG[st.eng]} with a ${methodOf(st.eng)}.`, `使用 ${methodOf(st.eng)}登录 ${ENG[st.eng]}。`);
+    let h = `<div class="si-hd">${engGlyph(st.eng)}<div><h3>${acct ? L("Sign In Again", "重新登录") : L("Add Account", "添加账户")}</h3><p>${esc(sub)}</p></div></div>`;
+    if (setup) {
+      let rows = "";
+      if (!acct) {
+        const targets = S.targets.length ? S.targets : [{ target: "local" }];
+        rows += `<label class="ac-row ac-pick"><span class="grow">${L("Agent", "助手")}</span><span class="ac-sel"><select data-si-eng>${ACCT_ENG.map(e => `<option value="${e}" ${e === st.eng ? "selected" : ""}>${ENG[e]}</option>`).join("")}</select>${ic("i-updown")}</span></label>` +
+          `<label class="ac-row ac-pick"><span class="grow">${L("Machine", "机器")}</span><span class="ac-sel"><select data-si-tg>${targets.map(x => `<option value="${esc(x.target)}" ${x.target === st.tg ? "selected" : ""}>${esc(tname(x.target))}</option>`).join("")}</select>${ic("i-updown")}</span></label>` +
+          `<label class="ac-row ac-field"><span>${L("Name", "名称")}</span><input data-si-label value="${esc(st.label)}" placeholder="${L("Optional, e.g. Work", "可选，例如「工作」")}" spellcheck="false" autocomplete="off"></label>`;
+        const d = defAcct();
+        if (d && !d.loggedIn) rows += `<label class="ac-row ac-tog"><div class="ac-l"><span>${L("Use the default folder", "使用默认目录")}</span>` +
+          `<small>${esc(L(`Sign in to ${d.path}, which ${ENG[st.eng]} uses when started without options. Otherwise a new folder is created for this account.`, `登录到 ${d.path}，也就是 ${ENG[st.eng]} 不带参数启动时使用的目录。否则会为这个账户新建一个目录。`))}</small></div>` +
+          `<input type="checkbox" class="sw" role="switch" data-si-def ${st.useDef ? "checked" : ""}></label>`;
+      }
+      h += `<div class="si-pad">${rows ? grp(rows) : ""}${st.err ? errBox(st.err) : ""}</div>`;
+    } else {
+      h += `<div class="si-steps">`;
+      if (s === "error" || s === "cancelled") h += errBox(f.error || (s === "cancelled" ? L("Sign-in was cancelled.", "登录已取消。") : L("Sign-in failed.", "登录失败。")));
+      else if (!f.url) h += `<div class="si-wait"><span class="spin"></span><span>${esc(L(`Getting the sign-in link from ${tname(st.tg)}…`, `正在从${tname(st.tg)}获取登录链接…`))}</span></div>`;
+      else {
+        h += step(1, L("Open the sign-in page", "打开登录页面"),
+          `<div class="si-btns"><a class="b ${st.opened ? "" : "primary"}" href="${esc(f.url)}" target="_blank" rel="noopener" data-si-open>${L("Open in Browser", "在浏览器中打开")}</a>` +
+          `<button class="b" data-si-copy="url">${st.copied === "url" ? L("Copied", "已复制") : L("Copy Link", "复制链接")}</button></div><div class="si-url mono" title="${esc(f.url)}">${esc(f.url)}</div>`);
+        if (f.userCode) h += step(2, L("Enter this code on the page", "在页面上输入这个代码"),
+          `<div class="si-code"><span class="mono">${esc(f.userCode)}</span><button class="b" data-si-copy="code">${st.copied === "code" ? L("Copied", "已复制") : L("Copy Code", "复制代码")}</button></div>` +
+          `<small class="si-note">${L("The code expires after a few minutes.", "代码几分钟后失效。")}</small>`);
+        else if (f.needsCode) h += step(2, L("Paste the code shown after you sign in", "粘贴登录后页面显示的代码"),
+          `<div class="si-paste"><input class="ac-in mono" data-si-code value="${esc(st.code)}" placeholder="${L("Authorization code", "授权码")}" aria-label="${L("Authorization code", "授权码")}" spellcheck="false" autocomplete="off" ${s === "verifying" ? "disabled" : ""}>` +
+          `<button class="b ${st.opened ? "primary" : ""}" data-si-send ${!st.code.trim() || st.sending ? "disabled" : ""}>${L("Continue", "继续")}</button></div>`);
+        h += `<div class="si-wait"><span class="spin"></span><span>${s === "verifying" ? L("Verifying…", "正在验证…") : L("Waiting for you to finish signing in…", "等待你完成登录…")}</span></div>`;
+      }
+      h += `</div>`;
+    }
+    h += `<div class="sh-foot"><span class="grow"></span>` + (setup ? `<button class="b" data-x>${t("cancel")}</button><button class="b primary" data-si-start>${L("Start Sign-In", "开始登录")}</button>`
+      : s === "error" || s === "cancelled" ? `<button class="b" data-x>${t("cancel")}</button><button class="b primary" data-si-retry>${L("Try Again", "重试")}</button>`
+      : `<button class="b" data-x>${t("cancel")}</button>`) + `</div>`;
+    body.innerHTML = h;
   };
-  const step = () => {
-    const j = st.job;
-    if (j.state === "done") { bg._close(); toast(L("Signed in", "已登录")); loadAccounts(tg, true); delete S.history[`${tg}|${eng}`]; delete S.models[`${tg}|${eng}`]; loadHistory(true); return; }
-    const err = j.state === "error" ? `<div class="login-err">${esc(j.error || L("Sign-in failed", "登录失败"))}</div>` : "";
-    body.innerHTML = `<div class="login-step"><b>1. ${L("Open the sign-in page", "打开登录页面")}</b>` +
-      `<div style="display:flex;gap:8px"><a class="b primary" href="${esc(j.url)}" target="_blank" rel="noopener">${L("Open in Browser", "在浏览器中打开")}</a><button class="b" data-copy="${esc(j.url)}">${L("Copy Link", "复制链接")}</button></div></div>` +
-      (j.userCode ? `<div class="login-step"><b>2. ${L("Enter this one-time code on the page", "在页面上输入这个一次性代码")}</b><div class="login-code">${esc(j.userCode)}</div><button class="b" data-copy="${esc(j.userCode)}">${L("Copy Code", "复制代码")}</button>` +
-        `<div class="unote" style="margin-top:8px">${L("This window closes by itself once you finish.", "完成后这个窗口会自动关闭。")}</div></div>`
-        : `<div class="login-step"><b>2. ${L("Paste the code shown after you sign in", "粘贴登录后页面显示的授权码")}</b><input data-code autocomplete="off" spellcheck="false" placeholder="${L("Authorization code", "授权码")}" ${j.state === "verifying" ? "disabled" : ""}></div>`) +
-      (j.state === "verifying" ? `<div class="unote">${L("Checking…", "正在验证…")}</div>` : "") + err +
-      `<div class="acts"><button class="b" data-x>${t("cancel")}</button>${j.state === "error" ? `<button class="b" data-retry>${L("Try Again", "重试")}</button>` : ""}${!j.userCode && j.state === "waiting" ? `<button class="b primary" data-code-send>${L("Continue", "继续")}</button>` : ""}</div>`;
-    body.querySelector("[data-code]")?.addEventListener("keydown", ev => { if (ev.key === "Enter") body.querySelector("[data-code-send]")?.click(); });
+  // 账户列表加载完（"使用默认目录"开关要用）或切换语言时重画；正在输入时不打断
+  m._refresh = () => { if (!body.contains(document.activeElement) || document.activeElement.tagName === "BUTTON") draw(); };
+  m._step = flow => { st.flow = flow; draw(); };  // 调试 / 截图：直接显示某个登录状态（不连服务器）
+  const finish = async () => {
+    const newId = st.flow.account, e = st.eng, tg2 = st.tg;
+    bg._close(); toast(L("Signed in", "已登录"));
+    delete S.history[`${tg2}|${e}`]; delete S.models[`${tg2}|${e}`];
+    await loadAccounts(tg2, true);
+    // 当前账户没登录：自动改用刚登录的账户
+    const cur = activeAcct(e, tg2), a = (S.accounts[tg2]?.accounts || []).find(x => x.id === newId);
+    if (newId && cur && !cur.loggedIn && cur.id !== newId && a?.loggedIn) return useAcct(a);
+    if (tg2 === S.target && e === S.engine) { loadHistory(true); loadModels(tg2, e); }
   };
   const poll = async () => {
     clearTimeout(st.timer);
-    try { const j = await api(`/accounts/login?id=${st.job.id}`); const changed = j.state !== st.job.state; st.job = j; if (changed) step(); } catch {}
-    if (st.job && !["done", "error", "cancelled"].includes(st.job.state)) st.timer = setTimeout(poll, 1500);
+    if (!bg.isConnected || !st.flow?.id || ended()) return;
+    const id = st.flow.id, key = j => JSON.stringify([j.state, j.url, j.userCode, j.needsCode, j.error]);
+    try { const j = await api(`/accounts/login?id=${encodeURIComponent(id)}`); if (st.flow?.id === id && key(j) !== key(st.flow)) { st.flow = j; if (j.state === "done") return finish(); draw(); } } catch {}
+    if (bg.isConnected && !ended()) st.timer = setTimeout(poll, 1500);
   };
   const start = async () => {
-    const lbl = body.querySelector("[data-label]")?.value.trim(), useDef = body.querySelector("[data-def]")?.checked;
-    body.innerHTML = `<div class="unote">${L("Starting sign-in…", "正在启动登录…")}</div>`;
-    try {
-      st.job = await api("/accounts/login", { target: tg, engine: eng, ...(acct ? { account: acct.id } : useDef ? { useDefault: true } : { label: lbl || "" }) });
-      step(); poll();
-    } catch (e) { body.innerHTML = `<div class="login-err">${esc(e.message)}</div><div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b" data-retry>${L("Try Again", "重试")}</button></div>`; }
+    const b = { target: st.tg, engine: st.eng };
+    if (acct) b.account = acct.id;
+    else if (st.useDef && defAcct()?.loggedIn === false) b.useDefault = true;
+    else b.label = st.label.trim();
+    st.starting = true; st.err = null; draw();
+    try { st.flow = await api("/accounts/login", b); } catch (e) { st.err = e.message; }
+    st.starting = false;
+    if (st.flow?.state === "done") return finish();
+    draw(); st.timer = setTimeout(poll, 1500);
   };
-  bg.onclick = async e => {
+  const sendCode = async () => {
+    const c = st.code.trim(); if (!c || !st.flow?.id || st.sending) return;
+    st.sending = true; draw();
+    try { const j = await api("/accounts/login/code", { id: st.flow.id, code: c }); if (j.state) st.flow = j; } catch (e) { toast(e.message); }
+    st.sending = false;
+    if (st.flow?.state === "done") return finish();
+    draw(); st.timer = setTimeout(poll, 1500);
+  };
+  bg._onclose = () => {
+    clearTimeout(st.timer);
+    if (st.flow?.id && !ended()) api("/accounts/login/cancel", { id: st.flow.id }).catch(() => {});
+  };
+  body.oninput = ev => {
+    const x = ev.target;
+    if (x.matches("[data-si-label]")) st.label = x.value;
+    if (x.matches("[data-si-code]")) { st.code = x.value; const sb = body.querySelector("[data-si-send]"); if (sb) sb.disabled = !st.code.trim() || st.sending; }
+  };
+  body.onchange = ev => {
+    const x = ev.target;
+    if (x.matches("[data-si-eng]")) { st.eng = x.value; st.useDef = false; }
+    else if (x.matches("[data-si-tg]")) { st.tg = x.value; st.useDef = false; if (!S.accounts[st.tg]) loadAccounts(st.tg); }
+    else if (x.matches("[data-si-def]")) { st.useDef = x.checked; return; }
+    else return;
+    x.blur(); draw();
+  };
+  body.onkeydown = ev => { if (ev.key === "Enter" && ev.target.matches("[data-si-code]")) { ev.preventDefault(); sendCode(); } else if (ev.key === "Enter" && ev.target.matches("[data-si-label]")) { ev.preventDefault(); start(); } };
+  bg.onclick = ev => {
     let x;
-    if (e.target.closest("[data-x]")) return bg._close();
-    if (e.target.closest("[data-start]") || e.target.closest("[data-retry]")) return acct ? start() : (st.job ? (st.job = null, form()) : start());
-    if ((x = e.target.closest("[data-copy]"))) { navigator.clipboard?.writeText(x.dataset.copy); return toast(L("Copied", "已复制")); }
-    if (e.target.closest("[data-code-send]")) {
-      const code = body.querySelector("[data-code]")?.value.trim(); if (!code) return;
-      try { st.job = await api("/accounts/login/code", { id: st.job.id, code }); step(); poll(); } catch (err) { toast(err.message); }
-    }
+    if (ev.target.closest("[data-x]")) return bg._close();
+    if (ev.target.closest("[data-si-start]")) return start();
+    if (ev.target.closest("[data-si-retry]")) { st.flow = null; st.code = ""; st.opened = false; return start(); }
+    if (ev.target.closest("[data-si-open]")) { st.opened = true; return setTimeout(draw, 0); }
+    if ((x = ev.target.closest("[data-si-copy]"))) { copyText(x.dataset.siCopy === "url" ? st.flow.url : st.flow.userCode); st.copied = x.dataset.siCopy; return draw(); }
+    if (ev.target.closest("[data-si-send]")) return sendCode();
   };
-  if (acct) start(); else form();
+  draw();
+  if (!S.accounts[st.tg]) loadAccounts(st.tg);
 }
 
 // ======================================================================= 启动
 (async function init() {
   applyI18n();
-  try { if (localStorage.getItem("spark-agents-panel") === "1") { $("app").classList.add("panel-on"); $("panel-btn").classList.add("on"); } } catch {}
+  try { if (localStorage.getItem("spark-agents-panel") === "1" && !matchMedia("(max-width: 1199px)").matches) { $("app").classList.add("panel-on"); $("panel-btn").classList.add("on"); } } catch {}
   render();
   loadTargets();
   await loadSessions();
@@ -2992,7 +3423,9 @@ window.LG = [
     if (seen.has(el)) return;
     seen.set(el, o);
     el.classList.add("lg"); if (o.thick) el.classList.add("lg-thick");
-    if (getComputedStyle(el).position === "static") el.style.position = "relative";
+    // 只给正在显示、确实是 static 的元素加 relative（::after 高光要定位）；隐藏的弹出层 / dialog 打开后才是 fixed，不能覆盖
+    const cs = getComputedStyle(el);
+    if (cs.position === "static" && cs.display !== "none" && el.tagName !== "DIALOG") el.style.position = "relative";
     if (o.interactive) {
       el.classList.add("lg-i");
       el.addEventListener("pointermove", e => { const b = el.getBoundingClientRect(); el.style.setProperty("--mx", (e.clientX - b.left) + "px"); el.style.setProperty("--my", (e.clientY - b.top) + "px"); });

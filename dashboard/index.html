@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
 <title>Spark Dashboard</title>
 <script>
   // 尽早应用主题，避免闪烁
@@ -10,6 +10,10 @@
   const qp = new URLSearchParams(location.search), mq = matchMedia("(prefers-color-scheme: dark)");
   const sysTheme = () => qp.get("theme") || (mq.matches ? "dark" : "light");
   document.documentElement.dataset.theme = sysTheme();
+  // 调试开关：?dbg=noblur,nobg,nolive,nonav（排查 Safari 滚动卡顿用）
+  (qp.get("dbg") || "").split(",").filter(Boolean).forEach(x => document.documentElement.classList.add("dbg-" + x));
+  // Safari/iOS（WebKit）：粘性顶栏上的 backdrop-filter 会让滚动画面冻结、按秒跳动，换成纯渐变
+  if (/AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium|Android/.test(navigator.userAgent)) document.documentElement.classList.add("wk");
   try { localStorage.removeItem("spark-theme"); } catch {}
 </script>
 <style>
@@ -307,7 +311,7 @@
 
   /* ================= Apple 设计语言组件层（覆盖上面的旧规则） ================= */
   :root { --ease: cubic-bezier(.32,.72,0,1); --ease-out: cubic-bezier(.2,.8,.2,1); --r-card: 18px; --r-ctl: 10px; --side-w: 232px; }
-  html { -webkit-tap-highlight-color: transparent; }
+  html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow-x: clip; } body { overflow-x: clip; }
   body { font: 13px/1.47 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", "Ubuntu", "Noto Sans CJK SC", "PingFang SC", sans-serif;
          letter-spacing: -.003em; text-rendering: optimizeLegibility; }
   .mono, textarea, dialog pre { font-family: ui-monospace, "SF Mono", "Cascadia Mono", "Ubuntu Mono", Menlo, monospace; }
@@ -472,7 +476,7 @@
   .page-title { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.022em; white-space: nowrap; }
   .meta { font-size: 13px; }
   main { max-width: calc(1440px + var(--side-w)); padding: 24px 28px 56px; }
-  .more-pop { display: none; }
+  .more-pop { display: none; position: fixed; }
   .term-grid, .term-empty { height: calc(100vh - 160px); }
   .share-banner { background: var(--accent-soft); border-bottom: .5px solid var(--line); }
 
@@ -643,6 +647,13 @@
                        background: linear-gradient(var(--edge-fade), transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
                        -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
   .top-in { position: relative; }
+  html.dbg-noblur *, html.dbg-noblur *::before, html.dbg-noblur *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  html.dbg-nobg body::before { display: none; }
+  html.dbg-nonav .appnav { display: none !important; }
+  html.wk header.top::before { -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-mask-image: none; mask-image: none;
+                               background: linear-gradient(var(--edge-fade-wk) 70%, transparent); }
+  :root, [data-theme="light"] { --edge-fade-wk: rgba(245,245,247,.97); } [data-theme="dark"] { --edge-fade-wk: rgba(0,0,0,.92); }
+  html.wk header.top .lg { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   .icon-btn { background: var(--glass); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge); }
   .icon-btn:hover { background: var(--glass-thick); }
   /* 菜单 / 弹窗 / 提示 */
@@ -753,6 +764,7 @@
     .srv-h { flex-wrap: wrap; }
     .srv-h .srv-acts { width: 100%; justify-content: flex-start; }
     #term-layout { display: none !important; }
+    td.fill .cell { flex-wrap: wrap; } td.fill .cell > .mono, td.fill .cell > a.mono { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
   }
   .legend { flex-wrap: nowrap; }
   #share-hours { flex-wrap: nowrap; } #share-hours input { flex: 1 1 110px; min-width: 64px; max-width: 110px; }
@@ -770,6 +782,18 @@
     .seg-row { flex-wrap: nowrap; }
     .seg-row .b { padding: 0 11px; }
     .seg-row .b .lbl, .card-h .b .lbl { display: none; }
+  }
+  /* ---- Agents 标签：整块就是 Spark Agents（同源 iframe），不显示页面标题，贴满内容区 ---- */
+  body.tab-agents { overflow: hidden; }
+  body.tab-agents header.top { display: none; }
+  /* 左边距少 10px：Agents 自己的侧栏有 10px 外边距，和 Dashboard 侧栏之间保持同样 10px 的间隙 */
+  body.tab-agents main { max-width: none; margin: 0 0 0 calc(var(--side-w) - 10px); padding: 0; }
+  #page-agents.on { height: 100vh; height: 100dvh; animation: none; }
+  #page-agents iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
+  @media (max-width: 680px) {
+    body.tab-agents main { margin-left: 0; padding: 0; }
+    /* 手机：让出底部悬浮的胶囊标签栏（10px 间距 + 62px 高 + 安全区） */
+    #page-agents.on { height: calc(100vh - 78px - env(safe-area-inset-bottom)); height: calc(100dvh - 78px - env(safe-area-inset-bottom)); }
   }
 </style>
 </head>
@@ -1092,24 +1116,8 @@
   <div class="term-bg" id="term-bg"></div>
 </section>
 
-<!-- ================= Claude Code / Codex ================= -->
-<section class="page" id="page-agents">
-  <div class="row c2">
-    <div class="card appcard">
-      <span class="ticon tlg" style="--c:#0071e3"><svg class="i"><use href="#i-chat"/></svg></span>
-      <div class="appcard-b"><h2>Spark Agents</h2><p class="muted" data-i18n="agStudioHint"></p>
-        <div class="acts" style="justify-content:flex-start"><a class="b primary" href="/agents/" target="_blank"><span data-i18n="agStudioOpen"></span><svg class="i"><use href="#i-ext"/></svg></a></div></div>
-    </div>
-    <div class="card appcard">
-      <span class="ticon tlg" style="--c:#3a3a3c"><svg class="i"><use href="#i-term"/></svg></span>
-      <div class="appcard-b"><h2>opencode</h2><p class="muted" data-i18n="ocCardHint"></p>
-        <div class="acts" style="justify-content:flex-start"><button class="b primary" onclick="openOpencode()"><span data-i18n="ocOpen"></span><svg class="i"><use href="#i-ext"/></svg></button>
-          <button class="b ghost" onclick="opencodeInfo()" data-i18n="ocDetailsS" data-i18n-label="ocDetails"></button></div></div>
-    </div>
-  </div>
-  <p class="note" data-i18n="agIntro" style="margin:-4px 4px 16px"></p>
-  <div id="ag-list"></div>
-</section>
+<!-- ================= Spark Agents（内嵌 /agents/，像 Mac 应用里的 Agents 一项） ================= -->
+<section class="page" id="page-agents" aria-label="Spark Agents"></section>
 
 <!-- ================= Docker ================= -->
 <section class="page" id="page-docker">
@@ -1292,7 +1300,7 @@
 // =============== i18n ===============
 const I18N = {
   en: {
-    overview: "Overview", more: "More", memOther: "Other apps", deployShort: "Deploy…", ocDetailsS: "Details", tsOnS: "Reachable by Tailscale IP or name", tsSshS: "SSH in with a Tailscale identity", tsAdvExitS: "Route other devices' internet here", tsShieldsS: "Block incoming connections", tsServeS: "Dashboard and WebUI on the tailnet", qDesktopOn: "GNOME desktop", qDesktopOff: "Console only", qScreenOn: "Follows the lid", qScreenOff: "Always off", qBoostOn: "{0} W · {1} °C", qBoostOff: "Firmware default", qBoostHot: "Paused · {0} °C", qBoostNA: "Service not running", qShare: "Temporary public link", loadTip: "Load average over 1 / 5 / 15 minutes", tsOnlineS: "{0}/{1} online", models: "Models", memory: "Memory", unified: "CPU + GPU shared", storage: "Storage", network: "Network",
+    overview: "Overview", more: "More", memOther: "Other apps", deployShort: "Deploy…", tsOnS: "Reachable by Tailscale IP or name", tsSshS: "SSH in with a Tailscale identity", tsAdvExitS: "Route other devices' internet here", tsShieldsS: "Block incoming connections", tsServeS: "Dashboard and WebUI on the tailnet", qDesktopOn: "GNOME desktop", qDesktopOff: "Console only", qScreenOn: "Follows the lid", qScreenOff: "Always off", qBoostOn: "{0} W · {1} °C", qBoostOff: "Firmware default", qBoostHot: "Paused · {0} °C", qBoostNA: "Service not running", qShare: "Temporary public link", loadTip: "Load average over 1 / 5 / 15 minutes", tsOnlineS: "{0}/{1} online", models: "Models", memory: "Memory", unified: "CPU + GPU shared", storage: "Storage", network: "Network",
     services: "Services", quick: "Quick actions", gpuProcs: "GPU processes", activeModels: "Active models", runningCtrs: "Running containers",
     manage: "Manage", open: "Open", downloads: "Downloads", installedOllama: "Installed models", refresh: "Refresh",
     model: "Model", params: "Params", quant: "Quant", size: "Size", status: "Status", searchOllama: "Search ollama.com",
@@ -1379,14 +1387,8 @@ const I18N = {
     termTab: "Terminal", termNew: "New terminal", termEmpty: "No terminal open", termEmptyNote: "Click \"New terminal\" to open a shell on this Spark or one of your servers. Terminals keep running in tmux when you close the tab.",
     termHide: "Hide", termEnd: "End", termBg: "Running in background:", termConfirmEnd: "End terminal {0}? Anything running in it stops.",
     agentsTab: "Agents", agTitle: "Claude Code & Codex",
-    agIntro: "Run Claude Code or Codex here or on a connected server, in a browser terminal. Sessions live in tmux: closing the tab keeps them running, and Open reconnects. Local runs on this Spark; servers run in their own environment (your ~/.bashrc).",
-    agLocal: "This Spark", agFolder: "Working folder", agNew: "New session", agLogin: "Log in", agLoggedIn: "Logged in", agNotLoggedIn: "Not logged in",
-    agNotFound: "Not found", agSetPath: "Set path", agPathPrompt: "Full path to the {0} program on {1} (leave empty to auto-detect):",
-    agSessions: "Sessions", agNoSessions: "No sessions running.", agOpen: "Open", agEnd: "End", agAttached: "open in a tab", agDetached: "running in background",
-    agConfirmEnd: "End session {0}? Anything still running in it stops.", agClaudeLoginHint: "Claude Code: run it and type /login.",
-    agChecking: "Checking…", agAuto: "auto-detected", agManual: "set manually",
-    agStudioOpen: "Open Spark Agents", ocCardHint: "Open-source coding agent with a web UI, wired to the models running on this Spark (Ollama / vLLM / TensorFold) — no cloud account needed.", ocDetails: "Password & models", running: "Running", agStudioHint: "Full-screen chat for Claude Code and Codex on this Spark and your servers: streaming replies, tool calls, diffs, approvals, plans and history.",
-    agResume: "Resume", agTerminal: "Terminal",
+    agLocal: "This Spark",
+    running: "Running",
     serversTab: "Servers", remoteGpus: "Remote GPUs", gpuAvailable: "Available", gpuMine: "Mine", gpuShared: "Mine + others", gpuBusy: "In use",
     gpuHidden: "in use (process not visible)", srvConnecting: "Connecting…", srvAvail: "{0}/{1} available", srvMine: "{0} mine",
     srvNoGpu: "No NVIDIA GPU found", srvNone: "No remote servers yet.", srvAdd: "Add a server", srvHost: "Host", srvUser: "User",
@@ -1437,7 +1439,7 @@ const I18N = {
     job_interrupted: "Interrupted — resuming automatically", tokenCleared: "Token cleared", reconnecting: "Disconnected — retrying…",
   },
   zh: {
-    overview: "概览", more: "更多", memOther: "其他程序", deployShort: "部署…", ocDetailsS: "详情", tsOnS: "可用 Tailscale IP 或名字访问", tsSshS: "用 Tailscale 身份免密码 SSH", tsAdvExitS: "让其他设备经这里上网", tsShieldsS: "阻止设备连入", tsServeS: "在私有网络中打开面板和 WebUI", qDesktopOn: "GNOME 桌面", qDesktopOff: "仅命令行", qScreenOn: "随合盖开关", qScreenOff: "始终关闭", qBoostOn: "{0} W · {1} °C", qBoostOff: "固件默认", qBoostHot: "已暂停 · {0} °C", qBoostNA: "服务未运行", qShare: "临时公网链接", loadTip: "1 / 5 / 15 分钟平均负载", tsOnlineS: "{0}/{1} 在线", models: "模型", memory: "内存", unified: "CPU + GPU 共享", storage: "存储", network: "网络",
+    overview: "概览", more: "更多", memOther: "其他程序", deployShort: "部署…", tsOnS: "可用 Tailscale IP 或名字访问", tsSshS: "用 Tailscale 身份免密码 SSH", tsAdvExitS: "让其他设备经这里上网", tsShieldsS: "阻止设备连入", tsServeS: "在私有网络中打开面板和 WebUI", qDesktopOn: "GNOME 桌面", qDesktopOff: "仅命令行", qScreenOn: "随合盖开关", qScreenOff: "始终关闭", qBoostOn: "{0} W · {1} °C", qBoostOff: "固件默认", qBoostHot: "已暂停 · {0} °C", qBoostNA: "服务未运行", qShare: "临时公网链接", loadTip: "1 / 5 / 15 分钟平均负载", tsOnlineS: "{0}/{1} 在线", models: "模型", memory: "内存", unified: "CPU + GPU 共享", storage: "存储", network: "网络",
     services: "服务", quick: "快捷操作", gpuProcs: "GPU 进程", activeModels: "运行中的模型", runningCtrs: "运行中的容器",
     manage: "管理", open: "打开", downloads: "下载任务", installedOllama: "已下载的模型", refresh: "刷新",
     model: "模型", params: "参数量", quant: "量化", size: "大小", status: "状态", searchOllama: "搜索 ollama.com",
@@ -1523,14 +1525,8 @@ const I18N = {
     termTab: "终端", termNew: "新建终端", termEmpty: "还没有打开终端", termEmptyNote: "点「新建终端」在这台 Spark 或你的服务器上打开一个 shell。关掉网页后终端会在 tmux 里继续运行。",
     termHide: "收起", termEnd: "结束", termBg: "后台运行中：", termConfirmEnd: "结束终端 {0}？其中正在运行的程序会停止。",
     agentsTab: "编程助手", agTitle: "Claude Code 与 Codex",
-    agIntro: "在网页终端里运行本机或已连接服务器上的 Claude Code / Codex。会话放在 tmux 里：关掉网页会继续运行，点「打开」可重新接上。本机在这台 Spark 上运行；服务器上使用它自己的环境（你的 ~/.bashrc）。",
-    agLocal: "本机 Spark", agFolder: "工作目录", agNew: "新建会话", agLogin: "登录", agLoggedIn: "已登录", agNotLoggedIn: "未登录",
-    agNotFound: "未找到", agSetPath: "指定路径", agPathPrompt: "{1} 上 {0} 程序的完整路径（留空 = 自动检测）：",
-    agSessions: "会话", agNoSessions: "没有正在运行的会话。", agOpen: "打开", agEnd: "结束", agAttached: "已在网页中打开", agDetached: "后台运行中",
-    agConfirmEnd: "结束会话 {0}？其中正在运行的任务会停止。", agClaudeLoginHint: "Claude Code：运行后输入 /login 登录。",
-    agChecking: "检测中…", agAuto: "自动检测", agManual: "手动指定",
-    agStudioOpen: "打开 Spark Agents", ocCardHint: "开源编程智能体，自带网页界面，直接使用本机运行的模型（Ollama / vLLM / TensorFold），不需要云端账号。", ocDetails: "密码与模型", running: "运行中", agStudioHint: "Claude Code 与 Codex 的全屏对话界面，支持本机和已连接的服务器：流式回复、工具调用、文件 diff、权限确认、计划和历史对话。",
-    agResume: "继续对话", agTerminal: "终端",
+    agLocal: "本机 Spark",
+    running: "运行中",
     serversTab: "服务器", remoteGpus: "远程 GPU", gpuAvailable: "可用", gpuMine: "我的", gpuShared: "我的 + 他人", gpuBusy: "占用中",
     gpuHidden: "占用中（看不到进程）", srvConnecting: "连接中…", srvAvail: "{0}/{1} 可用", srvMine: "{0} 张是我的",
     srvNoGpu: "没有找到 NVIDIA GPU", srvNone: "还没有添加远程服务器。", srvAdd: "添加服务器", srvHost: "主机", srvUser: "用户名",
@@ -1610,8 +1606,6 @@ const date = s => new Date(typeof s === "number" ? s * 1000 : s).toLocaleDateStr
 // 长路径 / 仓库名只显示最后一段，完整内容放到悬停提示里
 const baseName = s => String(s ?? "").replace(/\/+$/, "").split("/").pop();
 const shortImg = s => String(s ?? "").replace(/^[\w.-]+\.[\w.-]+(:\d+)?\//, "").split("/").pop();
-const shortPath = (p, home) => { p = String(p ?? ""); if (home && p.startsWith(home)) p = "~" + p.slice(home.length); else p = p.replace(/^\/home\/[^/]+/, "~");
-  const parts = p.split("/"); return parts.length > 3 ? "…/" + parts.slice(-2).join("/") : p; };
 const icon = (name, cls = "i") => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
 
 // =============== 分享（Gradio 公网链接）===============
@@ -1720,6 +1714,27 @@ const trOr = (rows, empty, cols) => rows.length ? rows.join("") : `<tr><td colsp
 
 // 只在内容变化时替换 DOM —— 否则每秒重绘会吞掉按钮点击
 let last = {};
+// 滚动或手指按住时不改 DOM：iPad/iPhone Safari 滚动中整块改写 innerHTML 会让画面冻结、每秒跳一下
+let lastScroll = 0, touching = 0;
+addEventListener("scroll", () => { lastScroll = performance.now(); }, { passive: true, capture: true });
+addEventListener("touchstart", () => { touching++; }, { passive: true });
+addEventListener("touchend", () => { touching = Math.max(0, touching - 1); lastScroll = performance.now(); }, { passive: true });
+addEventListener("touchcancel", () => { touching = 0; }, { passive: true });
+const busy = () => touching > 0 || performance.now() - lastScroll < 700;
+const idle = fn => (...a) => { if (!busy()) return fn(...a); };
+// ?dbg=hud：左下角显示诊断数据（主线程帧间隔、滚动事件、刷新次数），排查 Safari 卡顿用
+if (document.documentElement.classList.contains("dbg-hud")) {
+  const hud = document.createElement("pre"), st = { ticks: 0, skip: 0, scroll: 0, touch: 0, gap: 0, gaps: [], lastF: performance.now(), sy: 0 };
+  hud.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:9999;margin:0;padding:6px 8px;font:11px/1.3 ui-monospace,monospace;background:rgba(0,0,0,.75);color:#0f0;border-radius:6px;pointer-events:none;white-space:pre";
+  addEventListener("DOMContentLoaded", () => document.body.appendChild(hud));
+  addEventListener("scroll", () => st.scroll++, { passive: true, capture: true });
+  addEventListener("touchstart", () => st.touch++, { passive: true });
+  window.__hud = st;
+  const f = now => { const d = now - st.lastF; st.lastF = now; if (d > st.gap) st.gap = d; requestAnimationFrame(f); };
+  requestAnimationFrame(f);
+  setInterval(() => { st.gaps.unshift(Math.round(st.gap)); st.gaps.length = Math.min(st.gaps.length, 8); st.gap = 0;
+    hud.textContent = `tick ${st.ticks} skip ${st.skip}  scrollEv ${st.scroll} touch ${st.touch}/${touching}\ny ${Math.round(scrollY)} busy ${busy() ? 1 : 0}\nmaxFrameGap/s ${st.gaps.join(" ")}`; }, 250);
+}
 function put(id, html) { if (last[id] !== html) { last[id] = html; $(id).innerHTML = html; } }
 
 const fwdPort = location.port || (location.protocol === "https:" ? "443" : "80");
@@ -1822,7 +1837,8 @@ function showTab(tab) {
   if (tab === "docker") showSec(showSec.cur || "containers");
   if (tab === "network") { loadTs(); loadNetcheck(); }
   if (tab === "servers" || tab === "overview") loadServers();
-  if (tab === "agents") loadAgents();
+  document.body.classList.toggle("tab-agents", tab === "agents");
+  if (tab === "agents") agentsShow();
   if (tab === "terminal") termShow();
   if (tab === "overview") redrawCharts();
   try { localStorage.setItem("spark-tab", tab); } catch {}
@@ -1863,7 +1879,8 @@ const N = 90, hist = { gpu: [], cpu: [], mem: [], disk: [], net: [] };
 function push(k, v) { hist[k].push(v ?? 0); if (hist[k].length > N) hist[k].shift(); }
 function chart(id, data, max) {
   const c = $(id); if (!c || !c.offsetParent) return;
-  const dpr = devicePixelRatio || 1; c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr;
+  const dpr = devicePixelRatio || 1, cw = Math.round(c.clientWidth * dpr), ch = Math.round(c.clientHeight * dpr);
+  if (c.width !== cw) c.width = cw; if (c.height !== ch) c.height = ch;
   const g = c.getContext("2d"), w = c.width, h = c.height, css = getComputedStyle(document.documentElement);
   const accent = css.getPropertyValue("--accent").trim(), line = css.getPropertyValue("--line").trim();
   g.clearRect(0, 0, w, h);
@@ -2574,7 +2591,7 @@ function renderLocalNet(n, inet) {
     ...(w ? [[t("wifi"), `${esc(w.ssid)} · ${esc(w.security || "")}`], [t("signal"), `${w.signal}% (${w.dbm} dBm) · ${esc(w.freq || "")}`], [t("tsLinkRate"), esc(w.rate || "–")]] : []),
     [t("latency"), inet?.latency != null ? inet.latency + " ms" : "–"]]));
 }
-setInterval(() => { if ($("page-network").classList.contains("on")) loadTs(); }, 5000);
+setInterval(() => { if (!busy() && $("page-network").classList.contains("on")) loadTs(); }, 5000);
 
 // =============== opencode ===============
 const ocDlg = $("oc-dlg");
@@ -2670,7 +2687,7 @@ async function addServer() {
   }
   $("srv-pw").value = ""; btn.disabled = false;
 }
-setInterval(() => { if ($("page-overview").classList.contains("on") || $("page-servers").classList.contains("on")) loadServers(); }, 5000);
+setInterval(() => { if (!busy() && ($("page-overview").classList.contains("on") || $("page-servers").classList.contains("on"))) loadServers(); }, 5000);
 
 // =============== 终端（多个网页终端，ttyd + tmux）===============
 // 每个终端 = tmux 会话 ag-shell-<id>（本机或经 SSH 在服务器上），关掉网页继续运行；打开的终端和布局记在浏览器里
@@ -2747,81 +2764,23 @@ function termRender() {
 }
 document.querySelectorAll("#term-layout button").forEach(b => b.onclick = () => { term.layout = +b.dataset.l; termSave(); termRender(); });
 
-// =============== Claude Code / Codex ===============
+// =============== Spark Agents（内嵌） ===============
+// 第一次打开这一项时才建 iframe，之后切换标签不重新加载（对话、滚动位置都保留）
+function agentsShow() {
+  const pg = $("page-agents");
+  if (pg.querySelector("iframe")) return;
+  const f = document.createElement("iframe");
+  f.src = "/agents/?embed=1"; f.title = "Spark Agents";
+  f.allow = "clipboard-read; clipboard-write";
+  pg.appendChild(f);
+}
+// 机器上的 tmux 会话（终端页用来列出后台还在运行的终端）
 let agData = [];
-const AG_TOOLS = [["claude", "Claude Code"], ["codex", "Codex"]];
-const agFolder = {};  // 目标 -> 输入框里的工作目录（重绘时保留）
 async function loadAgents(refresh) {
   try { agData = await api("/api/agents" + (refresh ? "?refresh=1" : "")); } catch { return; }
-  renderAgents();
-  if (refresh) setTimeout(() => loadAgents(), 4000);
-}
-function agOpen(target, tool, sess, cwd) {
-  const q = [target, tool, sess, cwd || "~"].map(a => "arg=" + encodeURIComponent(a)).join("&");
-  window.open("/term/?" + q, "_blank");
-  setTimeout(() => loadAgents(true), 3000);
-}
-function agNew(target, tool) {
-  const cwd = (agFolder[target] ?? "").trim() || "~";
-  agOpen(target, tool, `${tool}-${Date.now().toString(36).slice(-5)}`, cwd);
-}
-async function agSetPath(target, tool, cur) {
-  const v = prompt(t("agPathPrompt", tool, target === "local" ? t("agLocal") : target), cur || "");
-  if (v === null) return;
-  try { agData = await api("/api/agents/action", { target, action: "path", tool, path: v.trim() }); renderAgents(); } catch (e) { toast(t("error") + e.message, 6000); }
-}
-async function agKill(target, session) {
-  if (!confirm(t("agConfirmEnd", session.replace(/^ag-/, "")))) return;
-  try { agData = await api("/api/agents/action", { target, action: "kill", session }); renderAgents(); } catch (e) { toast(t("error") + e.message, 6000); }
-}
-function renderAgents() {
   if ($("page-terminal").classList.contains("on")) termRender();
-  // 正在输入工作目录时不重绘，免得打断输入
-  if (document.activeElement?.classList.contains("ag-folder")) return;
-  put("ag-list", agData.map(a => {
-    const sv = srvData.find(x => x.name === a.target);
-    const tg = esc(a.target), title = a.target === "local" ? t("agLocal") : esc(a.target);
-    const state = a.online === null || a.online === undefined ? `<span class="pill">${t("agChecking")}</span>`
-      : a.online ? `<span class="pill ok"><i class="dot on"></i>${t("online")}</span>` : `<span class="pill bad">${t("offline")}</span>`;
-    const tools = AG_TOOLS.map(([k, label]) => {
-      const x = a[k] || {}, manual = !!a.paths?.[k];
-      const ver = x.version ? esc(x.version.replace(/\s*\(Claude Code\)/, "").replace(/^codex-cli\s*/, "")) : "";
-      const login = !a.online ? "" : !x.path ? `<span class="pill bad">${t("agNotFound")}</span>`
-        : x.logged_in ? `<span class="pill ok">${t("agLoggedIn")}</span>` : `<span class="pill warn">${t("agNotLoggedIn")}</span>`;
-      const btns = !a.online || !x.path ? "" :
-        `<button class="b sm" title="${t("agTerminal")}" onclick="agNew('${tg}','${k}')">${t("agTerminal")}</button>` +
-        `<button class="b sm ghost" onclick="agNew('${tg}','${k}-resume')">${t("agResume")}</button>` +
-        (!x.logged_in && k === "codex" ? `<button class="b sm" onclick="agOpen('${tg}','codex-login','codex-login','~')">${t("agLogin")}</button>` : "");
-      return `<tr><td class="ag-tool"><div class="cell"><b>${label}</b>${ver ? `<span class="faint small mono">${ver}</span>` : ""}</div></td>` +
-        `<td${!x.logged_in && x.path && k === "claude" ? ` title="${esc(t("agClaudeLoginHint"))}"` : ""}>${login}</td>` +
-        `<td class="fill small" title="${esc(x.path || "")}${a.online ? " · " + (manual ? t("agManual") : t("agAuto")) : ""}"><div class="cell">` +
-        `<span class="mono faint hide-md">${esc(shortPath(x.path || "", a.home))}</span>` +
-        (a.online ? `<a href="#" class="ag-set" onclick="agSetPath('${tg}','${k}','${esc(a.paths?.[k] || "")}');return false">${t("agSetPath")}</a>` : "") +
-        `</div></td><td class="r"><div class="acts">${btns}</div></td></tr>`;
-    }).join("");
-    const sessions = (a.sessions || []).filter(s => !s.name.startsWith("ag-shell-")).map(s => {
-      const name = s.name.replace(/^ag-/, ""), tool = (name.match(/^(codex-login|claude-resume|codex-resume)/) || [name.split("-")[0]])[0];
-      const when = new Date(s.created * 1000);
-      return `<tr><td class="mono ag-tool">${esc(name)}</td><td class="fill mono small faint" title="${esc(s.cwd || "")}">${esc(shortPath(s.cwd || "", a.home))}</td>` +
-        `<td class="small" title="${esc(when.toLocaleString())}">${s.attached ? `<span class="pill ok">${t("agAttached")}</span>` : `<span class="pill">${t("agDetached")}</span>`}` +
-        ` <span class="faint hide-lg">${esc(when.toLocaleString(lang === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }))}</span></td>` +
-        `<td class="r"><div class="acts"><button class="b sm" onclick="agOpen('${tg}','${esc(tool)}','${esc(name)}','')">${t("agOpen")}</button>` +
-        `<button class="b sm danger" onclick="agKill('${tg}','${esc(s.name)}')">${t("agEnd")}</button></div></td></tr>`;
-    }).join("");
-    const host = a.target === "local" ? (a.home ? `<span class="faint small mono">${esc(a.arch || "")}</span>` : "")
-      : "";
-    return `<div class="card" style="margin-bottom:16px"><div class="srv-h"><b title="${sv ? esc(sv.user) + "@" + esc(sv.host) : esc(a.arch || "")}">${title}</b>${host}${state}<span class="grow"></span>` +
-        `<button class="b sm ghost" onclick="loadAgents(true)">${t("refresh")}</button></div>` +
-      (a.error && !a.online ? `<div class="msg err">${esc(a.error)}</div>` : "") +
-      `<div class="scroll"><table><tbody>${tools}</tbody></table></div>` +
-      (a.online ? `<div class="form" style="margin-top:12px"><div><label>${t("agFolder")}</label>` +
-        `<input class="mono ag-folder" value="${esc(agFolder[a.target] ?? "~")}" oninput="agFolder['${tg}']=this.value" placeholder="~"></div></div>` : "") +
-      `<h3 style="margin:16px 0 6px;font-size:14px">${t("agSessions")}</h3>` +
-      (sessions ? `<div class="scroll"><table><tbody>${sessions}</tbody></table></div>` : `<div class="faint small">${t("agNoSessions")}</div>`) +
-      `</div>`;
-  }).join(""));
 }
-setInterval(() => { if ($("page-agents").classList.contains("on") || $("page-terminal").classList.contains("on")) loadAgents(); }, 5000);
+setInterval(() => { if (!busy() && $("page-terminal").classList.contains("on")) loadAgents(); }, 5000);
 
 // =============== 远程部署 ===============
 let remoteData = [];
@@ -2936,7 +2895,7 @@ async function doRemoteDeploy() {
   } catch (e) { $("rd-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
   btn.disabled = false;
 }
-setInterval(() => { if ($("page-models").classList.contains("on") || $("page-overview").classList.contains("on")) loadRemote(); }, 5000);
+setInterval(() => { if (!busy() && ($("page-models").classList.contains("on") || $("page-overview").classList.contains("on"))) loadRemote(); }, 5000);
 
 // =============== 启动 ===============
 setTheme(sysTheme());
@@ -2947,9 +2906,9 @@ try { startTab = localStorage.getItem("spark-tab") || startTab; } catch {}
 const hashTab = location.hash.slice(1);
 if (["ollama", "vllm", "tensorfold"].includes(hashTab)) { showModelSec.cur = hashTab; showTab("models"); }
 else showTab(["overview", "models", "docker", "network", "servers", "agents", "terminal"].includes(hashTab) ? hashTab : startTab);
-tick(); setInterval(tick, 1000);
+tick(); setInterval(() => { const h = window.__hud; if (!busy() && !document.documentElement.classList.contains("dbg-nolive")) { if (h) h.ticks++; tick(); } else if (h) h.skip++; }, 1000);
 loadServers(); loadRemote();
-pollJobs(); setInterval(pollJobs, 1500);
+pollJobs(); setInterval(idle(pollJobs), 1500);
 setInterval(() => {
   if (!$("page-models").classList.contains("on")) return;
   if (showModelSec.cur === "vllm") loadVllm();
@@ -3035,7 +2994,9 @@ window.LG = [
     if (seen.has(el)) return;
     seen.set(el, o);
     el.classList.add("lg"); if (o.thick) el.classList.add("lg-thick");
-    if (getComputedStyle(el).position === "static") el.style.position = "relative";
+    // 只给正在显示、确实是 static 的元素加 relative（::after 高光要定位）；隐藏的弹出层 / dialog 打开后才是 fixed，不能覆盖
+    const cs = getComputedStyle(el);
+    if (cs.position === "static" && cs.display !== "none" && el.tagName !== "DIALOG") el.style.position = "relative";
     if (o.interactive) {
       el.classList.add("lg-i");
       el.addEventListener("pointermove", e => { const b = el.getBoundingClientRect(); el.style.setProperty("--mx", (e.clientX - b.left) + "px"); el.style.setProperty("--my", (e.clientY - b.top) + "px"); });
