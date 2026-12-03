@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 原生 Agents 页面：工具栏中间是 agent 分段控件（Claude Code / Codex / opencode / Antigravity，和 Models 页一样），
-/// 中间一栏是这个 agent 在当前机器上的对话（底部是账户条），右边是对话。计划和改动在输入框上方，会话信息在工具栏 ⓘ。
+/// 原生 Agents 页面（和网页版同一套结构）：工具栏中间是 agent 分段控件；左边浮着一块玻璃侧栏（新对话、机器、搜索、
+/// 项目 / 未分类、归档、账户），右边是对话、新对话或归档。侧栏的分组、归档都由服务器决定，这里只显示。
 struct AgentsRootView: View {
     @Environment(AppState.self) private var app
     @State private var store = AgentsStore.shared
@@ -16,22 +16,24 @@ struct AgentsRootView: View {
             if store.showList {
                 AgentsListColumn()
                     .frame(width: listWidth)
-                AgentsColumnDivider(width: $listWidth)
+                    .padding([.leading, .bottom], 10)
+                    .padding(.top, 6)
+                    .overlay(alignment: .trailing) { AgentsColumnDivider(width: $listWidth).offset(x: 4) }
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                    .zIndex(1)
             }
             detail
                 .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
         }
+        .background { AgentsAmbientBackground() }
         .navigationTitle(title)
         .navigationSubtitle(subtitle)
-        .searchable(text: $store.search, placement: .toolbar, prompt: "Search Conversations")
         .toolbar { toolbar }
         .focusedSceneValue(\.pageCommands, commands)
         .task { await store.start() }
         .onChange(of: app.newChatRequest) { store.newChat() }
         .onChange(of: app.refreshRequest) { store.refreshAll() }
-        .onChange(of: store.selection) { _, new in store.select(new) }
-        .onChange(of: store.search) { if !store.search.isEmpty { store.showList = true } }
         .fileImporter(isPresented: $store.showFileImporter, allowedContentTypes: store.importImages ? [.image] : [.item], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { store.addFiles(urls) }
         }
@@ -48,19 +50,21 @@ struct AgentsRootView: View {
             if let p = Agents.MD.filePath(url) { store.download(p); return .handled }
             return .systemAction
         })
-        .alert("Rename Conversation", isPresented: Binding(get: { store.renaming != nil }, set: { if !$0 { store.renaming = nil } })) {
-            TextField("Title", text: $renameText)
-            Button("Rename") { if let s = store.renaming { Task { await store.rename(s, renameText) } } }
+        .alert(store.renaming?.title ?? "", isPresented: Binding(get: { store.renaming != nil }, set: { if !$0 { store.renaming = nil } }),
+               presenting: store.renaming) { r in
+            TextField(r.placeholder, text: $renameText)
+            Button("Rename") { Task { await r.perform(renameText) } }
             Button("Cancel", role: .cancel) {}
+        } message: { r in
+            if !r.message.isEmpty { Text(r.message) }
         }
-        .onChange(of: store.renaming) { renameText = store.renaming?.title ?? "" }
-        .confirmationDialog("Delete this conversation permanently?",
-                            isPresented: Binding(get: { store.deleting != nil }, set: { if !$0 { store.deleting = nil } }),
-                            presenting: store.deleting) { id in
-            Button("Delete", role: .destructive) { Task { await store.delete(id) } }
+        .onChange(of: store.renaming?.id) { renameText = store.renaming?.value ?? "" }
+        .alert("Delete Chat?", isPresented: Binding(get: { store.deleting != nil }, set: { if !$0 { store.deleting = nil } }),
+               presenting: store.deleting) { c in
+            Button("Delete", role: .destructive) { Task { await store.deleteChat(c) } }
             Button("Cancel", role: .cancel) {}
-        } message: { id in
-            Text(deleteMessage(id))
+        } message: { c in
+            Text("Delete this conversation permanently?\n\n\(String(c.displayTitle.prefix(80)))")
         }
         .alert("Conversation is open somewhere else", isPresented: Binding(get: { store.lockPrompt != nil }, set: { if !$0 { store.lockPrompt = nil } }),
                presenting: store.lockPrompt) { lp in
@@ -78,8 +82,8 @@ struct AgentsRootView: View {
         ZStack {
             if let c = store.conv {
                 AgentsChatView(conv: c).id(c.s.id)
-            } else if let h = store.historyItem {
-                AgentsHistoryPreview(item: h)
+            } else if store.showArchive {
+                AgentsArchiveView()
             } else {
                 AgentsNewChatView()
             }
@@ -110,28 +114,23 @@ struct AgentsRootView: View {
 
     private var title: String {
         if let c = store.conv { return c.s.title.isEmpty ? String(localized: "New Chat") : c.s.title }
-        if let h = store.historyItem { return h.title }
-        return store.engine.title
+        if store.showArchive { return String(localized: "Archive") }
+        return String(localized: "New Chat")
     }
 
     private var subtitle: String {
         if let c = store.conv {
             return [Agents.targetName(c.s.target), c.info.cwd ?? c.s.cwd].joined(separator: " · ")
         }
-        if let h = store.historyItem { return [Agents.targetName(store.target), h.cwd ?? ""].filter { !$0.isEmpty }.joined(separator: " · ") }
         return Agents.targetName(store.target)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            Button { withAnimation { store.showList.toggle() } } label: {
-                Label("Conversations", systemImage: "sidebar.squares.left")
-            }
-            .help(store.showList ? "Hide Conversation List" : "Show Conversation List")
-        }
         ToolbarItem(placement: .principal) {
-            Picker("Agent", selection: Binding(get: { store.engine }, set: { store.setEngine($0) })) {
-                ForEach(Agents.Engine.allCases) { e in Text(e.title).tag(e) }
+            Picker("Agent", selection: Binding(get: { store.conv?.s.engine ?? store.engine }, set: { store.setEngine($0) })) {
+                ForEach(Agents.Engine.allCases) { e in
+                    Label(e.title, systemImage: e.symbol).labelStyle(.titleOnly).tag(e)
+                }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -152,8 +151,8 @@ struct AgentsRootView: View {
 
     private var commands: PageCommands {
         let c = store.conv
-        let selected: Agents.ListID? = store.selection
         let e = store.engine
+        let row = store.convChat
         var items: [PageCommand] = [
             .init("New Chat", key: "o", modifiers: [.command, .shift]) { store.newChat() },
             .init("Stop", key: ".", disabled: !(c?.s.isBusy ?? false)) { Task { await store.interrupt() } },
@@ -161,14 +160,12 @@ struct AgentsRootView: View {
         if let c, ["disconnected", "error"].contains(c.s.status) {
             items.append(.init("Reconnect") { Task { await store.revive(c) } })
         }
-        if case .history(let hid) = selected, let h = store.historyList()?.first(where: { $0.id == hid }) {
-            items.append(.init("Resume Conversation") { Task { await store.resume(h) } })
-        }
         items += [
             .divider,
-            .init("Rename…", disabled: c == nil) { if let c { store.renaming = c.s } },
+            .init("Rename…", disabled: c == nil) { store.renameCurrent() },
+            .init("Archive", disabled: row?.hid == nil || row?.active == true) { if let row { Task { await store.setArchived(row, true) } } },
             .init("Close Conversation", disabled: c == nil) { if let c { Task { await store.close(c.s.id) } } },
-            .init("Delete…", key: .delete, modifiers: .command, disabled: selected == nil) { store.deleting = selected },
+            .init("Show Archive") { store.openArchive() },
             .divider,
             .init("Attach Files…", key: "a", modifiers: [.command, .shift]) { store.importImages = false; store.showFileImporter = true },
             .init("Copy Last Reply", key: "c", modifiers: [.command, .shift], disabled: c == nil) { Task { _ = await store.runCommand("/copy") } },
@@ -193,15 +190,6 @@ struct AgentsRootView: View {
             items.append(.init("Sign Out of \(a.displayName)…") { store.signingOut = a })
         }
         return PageCommands(menu: "Chat", items: items)
-    }
-
-    private func deleteMessage(_ id: Agents.ListID) -> String {
-        switch id {
-        case .history(let h): return store.historyList()?.first { $0.id == h }?.title ?? h
-        case .session(let s):
-            let t = store.sessions.first { $0.id == s }?.title ?? s
-            return t + "\n\n" + String(localized: "The running agent is stopped and its saved conversation is deleted.")
-        }
     }
 
     private func lockMessage(_ lp: Agents.LockPrompt) -> String {
@@ -230,187 +218,316 @@ private struct AgentsDebugAppearance: ViewModifier {
     }
 }
 
-// MARK: - 对话列表（中间一栏）
+/// 内容区后面很淡的环境色（和网页一样：左上偏蓝、上方偏紫、右下偏青），给浮着的玻璃侧栏和输入框一点可以折射的东西
+struct AgentsAmbientBackground: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let k = scheme == .dark ? 1.6 : 1.0
+        GeometryReader { g in
+            let r = max(g.size.width, g.size.height)
+            ZStack {
+                Color(nsColor: .textBackgroundColor)
+                RadialGradient(colors: [Color.blue.opacity(0.07 * k), .clear], center: .topLeading, startRadius: 0, endRadius: r * 0.45)
+                RadialGradient(colors: [Color.purple.opacity(0.06 * k), .clear], center: UnitPoint(x: 0.6, y: 0.08), startRadius: 0, endRadius: r * 0.42)
+                RadialGradient(colors: [Color.teal.opacity(0.07 * k), .clear], center: .bottomTrailing, startRadius: 0, endRadius: r * 0.5)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 侧栏（浮着的玻璃面板，和网页一样）
 
 struct AgentsListColumn: View {
     @State private var store = AgentsStore.shared
+    @State private var addingProject = false
+    @FocusState private var searchFocused: Bool
+
+    private static let shownPerProject = 5
+    private static let unfiledKey = "@unfiled"
 
     var body: some View {
         @Bindable var store = store
-        let e = store.engine, t = store.target
         VStack(spacing: 0) {
             header
-            List(selection: $store.selection) {
-                let mine = store.sessions.filter { $0.engine == e && match($0) }
-                let here = mine.filter { $0.target == t }
-                let elsewhere = mine.filter { $0.target != t }
-                if !here.isEmpty {
-                    Section("Active") {
-                        ForEach(here) { s in AgentsSessionRow(s: s, showMachine: false).tag(Agents.ListID.session(s.id)) }
-                    }
-                }
-                if !elsewhere.isEmpty {
-                    Section("On Other Machines") {
-                        ForEach(elsewhere) { s in AgentsSessionRow(s: s, showMachine: true).tag(Agents.ListID.session(s.id)) }
-                    }
-                }
-                if let hist = store.historyList() {
-                    let activeNative = Set(store.sessions.compactMap(\.nativeID))
-                    let items = hist.filter { !activeNative.contains($0.id) && match($0) }
-                    if items.isEmpty {
-                        Section {
-                            Text(store.search.isEmpty ? "No conversations yet." : "No matches.")
-                                .foregroundStyle(.secondary).font(.callout)
-                                .selectionDisabled()
-                        }
-                    }
-                    if e.groupsByFolder {
-                        ForEach(folders(items), id: \.path) { g in
-                            Section {
-                                ForEach(g.items) { h in AgentsHistoryRow(h: h, showFolder: false).tag(Agents.ListID.history(h.id)) }
-                            } header: {
-                                Label(AgentsFmt.base(g.path), systemImage: "folder").help(g.path)
-                            }
-                        }
-                    } else {
-                        ForEach(buckets(items), id: \.title) { b in
-                            Section(b.title) {
-                                ForEach(b.items) { h in AgentsHistoryRow(h: h, showFolder: true).tag(Agents.ListID.history(h.id)) }
-                            }
-                        }
-                    }
-                } else {
-                    Section {
-                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading…").foregroundStyle(.secondary) }
-                            .selectionDisabled()
-                    }
-                }
+            // 行是按钮（和网页一样）：单击 / 回车打开，已打开的直接切过去，否则从历史恢复。
+            // 不绑定 List 的选择，所以列表拿到焦点、方向键移动都不会打开任何对话。
+            List {
+                content
             }
-            .listStyle(.inset)
-            .contextMenu(forSelectionType: Agents.ListID.self) { ids in
-                if let id = ids.first { menu(id) }
-            } primaryAction: { ids in
-                if let id = ids.first { primary(id) }
-            }
-            .onDeleteCommand { if let s = store.selection { store.deleting = s } }
-            .refreshable { await store.loadHistory(refresh: true) }
-            Divider()
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            archiveRow
+            Divider().padding(.horizontal, 12)
             AgentsAccountChip()
+                .padding(.vertical, 2)
         }
-        .background(.background)
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .popover(isPresented: $addingProject, arrowEdge: .trailing) {
+            AgentsFolderPicker(target: store.target, adding: true) { p in
+                addingProject = false
+                Task { await store.addProject(p) }
+            } onCancel: { addingProject = false }
+        }
     }
+
+    // MARK: 顶部：新对话、机器、搜索
 
     private var header: some View {
-        HStack(spacing: 6) {
-            Menu {
-                ForEach(store.targets) { t in
-                    Button {
-                        store.setTarget(t.id)
-                    } label: {
-                        Label {
-                            Text(Agents.targetName(t.id))
-                            Text(t.detail)
-                        } icon: {
-                            Image(systemName: t.id == store.target ? "checkmark" : (t.id == "local" ? "laptopcomputer" : "server.rack"))
-                        }
-                    }
-                    .disabled(!store.engine.available(on: t.id))
+        @Bindable var store = store
+        return VStack(spacing: 10) {
+            Button { store.newChat() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus").fontWeight(.medium).foregroundStyle(.tint)
+                    Text("New Chat")
+                    Spacer(minLength: 4)
+                    Text("⌘N").font(.caption).foregroundStyle(.tertiary)
                 }
-                Divider()
-                Button("Refresh Machines") { Task { await store.loadTargets() } }
-            } label: {
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .contentShape(.rect)
+            }
+            .buttonStyle(AgentsCardButtonStyle())
+            .help("New Chat (⌘N)")
+
+            ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    Circle().fill(dotColor).frame(width: 7, height: 7)
-                    Text(Agents.targetName(store.target)).fontWeight(.medium)
+                    ForEach(store.targets) { t in machineChip(t) }
+                }
+                .padding(.horizontal, 1)
+                .padding(.vertical, 2)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search Chats and Projects", text: $store.search)
+                    .textFieldStyle(.plain)
+                    .focused($searchFocused)
+                    .onExitCommand { store.search = ""; searchFocused = false }
+                if !store.search.isEmpty {
+                    Button { store.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                        .buttonStyle(.plain)
+                        .help("Clear Search")
                 }
             }
-            .menuStyle(.button)
-            .buttonStyle(.accessoryBar)
-            .fixedSize()
-            .help("Machine")
-            Spacer()
-            Button { Task { await store.loadHistory(refresh: true) } } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.accessoryBar)
-                .help("Refresh History")
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(.fill.tertiary, in: .rect(cornerRadius: 10))
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 9)
-        .padding(.bottom, 6)
-    }
-    private var dotColor: Color {
-        let t = store.targets.first { $0.id == store.target }
-        return t?.online == false ? .red : t?.online == true ? .green : .secondary
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
     }
 
-    private func match(_ s: Agents.Summary) -> Bool {
-        let q = store.search.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty || s.title.lowercased().contains(q) || s.cwd.lowercased().contains(q)
+    private func machineChip(_ t: Agents.Target) -> some View {
+        let on = t.id == store.target
+        let ok = store.engine.available(on: t.id)
+        return Button { store.setTarget(t.id) } label: {
+            HStack(spacing: 6) {
+                Circle().fill(t.online == false ? Color.red : t.online == true ? Color.green : Color.secondary).frame(width: 6, height: 6)
+                Text(Agents.targetName(t.id)).lineLimit(1)
+            }
+            .font(.callout.weight(on ? .medium : .regular))
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background {
+                if on {
+                    Capsule().fill(.background).shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+                } else {
+                    Capsule().fill(.fill.quaternary)
+                }
+            }
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .disabled(!ok)
+        .help(Agents.targetName(t.id) + " · " + t.detail)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func match(_ h: Agents.HistoryItem) -> Bool {
-        let q = store.search.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty || h.title.lowercased().contains(q) || (h.cwd ?? "").lowercased().contains(q)
+    // MARK: 项目 / 未分类
+
+    private struct SideGroup: Identifiable {
+        let id: String
+        let project: Agents.Project?
+        let chats: [Agents.Chat]
+        let all: [Agents.Chat]
     }
 
-    private func buckets(_ items: [Agents.HistoryItem]) -> [(title: String, items: [Agents.HistoryItem])] {
-        let cal = Calendar.current
-        let d0 = cal.startOfDay(for: Date()).timeIntervalSince1970
-        var out: [(String, [Agents.HistoryItem])] = []
-        for x in items.prefix(150) {
-            let t = x.mtime
-            let b = t >= d0 ? "Today" : t >= d0 - 86400 ? "Yesterday" : t >= d0 - 7 * 86400 ? "Previous 7 Days" : "Older"
-            if out.last?.0 == b { out[out.count - 1].1.append(x) } else { out.append((b, [x])) }
+    private var query: String { store.search.trimmingCharacters(in: .whitespaces).lowercased() }
+
+    /// 搜索：项目名 / 路径匹配就显示整个项目，否则只显示标题匹配的对话
+    private func groups(_ d: Agents.Sidebar) -> [SideGroup] {
+        let q = query
+        var out: [SideGroup] = []
+        let raw: [(String, Agents.Project?, [Agents.Chat])] = d.projects.map { ($0.path, $0, $0.chats) } + (d.unfiled.isEmpty ? [] : [(Self.unfiledKey, nil, d.unfiled)])
+        for (k, p, chats) in raw {
+            if q.isEmpty { out.append(SideGroup(id: k, project: p, chats: chats, all: chats)); continue }
+            let name = p?.name ?? String(localized: "Unfiled")
+            if name.lowercased().contains(q) || (p?.path.lowercased().contains(q) ?? false) {
+                out.append(SideGroup(id: k, project: p, chats: chats, all: chats))
+            } else {
+                let hit = chats.filter { $0.title.lowercased().contains(q) }
+                if !hit.isEmpty { out.append(SideGroup(id: k, project: p, chats: hit, all: chats)) }
+            }
         }
         return out
     }
 
-    /// 按项目文件夹分组（像 Codex / Antigravity 的应用），文件夹按最近使用排序
-    private func folders(_ items: [Agents.HistoryItem]) -> [(path: String, items: [Agents.HistoryItem])] {
-        var order: [String] = []
-        var groups: [String: [Agents.HistoryItem]] = [:]
-        for x in items.prefix(200) {
-            let k = x.cwd?.isEmpty == false ? x.cwd! : "~"
-            if groups[k] == nil { order.append(k) }
-            groups[k, default: []].append(x)
-        }
-        return order.map { ($0, groups[$0]!) }
-    }
-
-    @ViewBuilder private func menu(_ id: Agents.ListID) -> some View {
-        switch id {
-        case .session(let sid):
-            if let s = store.sessions.first(where: { $0.id == sid }) {
-                Button("Open") { store.open(s) }
-                Button("Rename…") { store.renaming = s }
-                Divider()
-                Button("Copy Session ID") { copy(s.nativeID ?? s.id) }
-                Divider()
-                Button("Close Conversation") { Task { await store.close(sid) } }
-                Button("Delete…", role: .destructive) { store.deleting = id }
-            }
-        case .history(let hid):
-            if let h = store.historyList()?.first(where: { $0.id == hid }) {
-                Button("Resume Conversation") { Task { await store.resume(h) } }
-                Button("Copy Session ID") { copy(h.id) }
-                if let cwd = h.cwd {
-                    Button("New Chat in This Folder") { store.draft.cwd = cwd; store.newChat() }
+    @ViewBuilder private var content: some View {
+        if let d = store.sidebar {
+            let gs = groups(d)
+            if query.isEmpty {
+                Section {
+                    if d.projects.isEmpty {
+                        note("Choose a folder when you start a chat, or add one with +.")
+                    }
+                } header: {
+                    HStack {
+                        Text("Projects")
+                        Spacer()
+                        Button { addingProject = true } label: { Image(systemName: "plus") }
+                            .buttonStyle(.borderless)
+                            .help("Add Project…")
+                            .accessibilityLabel("Add Project…")
+                    }
                 }
-                Divider()
-                Button("Delete…", role: .destructive) { store.deleting = id }
             }
+            ForEach(gs) { g in
+                Section(isExpanded: Binding(get: { !query.isEmpty || !store.isCollapsed(g.id) },
+                                            set: { store.setCollapsed(g.id, !$0) })) {
+                    let more = query.isEmpty && !store.showAll.contains(g.id) && g.chats.count > Self.shownPerProject + 1
+                    ForEach(more ? Array(g.chats.prefix(Self.shownPerProject)) : g.chats) { c in
+                        let on = c.sid != nil && c.sid == store.current
+                        Button { store.openChat(c) } label: { AgentsChatRow(chat: c) }
+                            .buttonStyle(.plain)
+                            .contextMenu { chatMenu(c) }
+                            .listRowBackground(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear)).padding(.horizontal, 10))
+                            .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                    if more {
+                        Button("Show \(g.chats.count - Self.shownPerProject) More") { store.showAll.insert(g.id) }
+                            .buttonStyle(.link)
+                            .font(.callout)
+                    }
+                    if g.project != nil && g.all.isEmpty { note("No chats here yet") }
+                } header: {
+                    groupHeader(g)
+                }
+            }
+            if gs.isEmpty && !query.isEmpty {
+                note("No chats match “\(store.search.trimmingCharacters(in: .whitespaces))”.")
+            } else if gs.isEmpty && d.projects.isEmpty {
+                note("No conversations yet.")
+            }
+        } else if store.sideFailed.contains(store.sideKey()) {
+            note("Can't load conversations.")
+        } else {
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading…").foregroundStyle(.secondary) }
         }
     }
 
-    private func primary(_ id: Agents.ListID) {
-        switch id {
-        case .session(let sid): if let s = store.sessions.first(where: { $0.id == sid }) { store.open(s) }
-        case .history(let hid): if let h = store.historyList()?.first(where: { $0.id == hid }) { Task { await store.resume(h) } }
+    private func groupHeader(_ g: SideGroup) -> some View {
+        HStack(spacing: 6) {
+            if g.project == nil { Image(systemName: "tray").foregroundStyle(.secondary) }
+            Text(g.project?.name ?? String(localized: "Unfiled"))
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if store.isCollapsed(g.id) && g.all.contains(where: \.active) {
+                Circle().fill(.green).frame(width: 6, height: 6)
+            }
+            Spacer(minLength: 4)
+            if !g.all.isEmpty {
+                Text("\(g.all.count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            if let p = g.project {
+                Menu { projectMenu(p) } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.button)
+                    .buttonStyle(.borderless)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Project Actions")
+            } else {
+                Color.clear.frame(width: 20, height: 1)  // 和项目的 ⋯ 对齐
+            }
         }
+        .help(g.project.map { AgentsFmt.tilde($0.path, home: store.home) }
+              ?? String(localized: "Chats started without a project folder. Each has its own folder in ~/.spark/chats; unused for 30 days, they move to the archive."))
+        .contextMenu { if let p = g.project { projectMenu(p) } }
+    }
+
+    @ViewBuilder private func projectMenu(_ p: Agents.Project) -> some View {
+        Button("New Chat Here") { store.newChat(in: p) }
+        Button("Rename…") { store.renameProject(p) }
+        Button("Copy Path") { copy(p.path) }
+        if p.chats.isEmpty {
+            Divider()
+            Button("Remove from Sidebar") { Task { await store.removeProject(p) } }
+        }
+    }
+
+    @ViewBuilder private func chatMenu(_ c: Agents.Chat) -> some View {
+        Button(c.sid != nil ? "Open" : "Resume Conversation") { store.openChat(c) }
+
+        Divider()
+        if c.hid != nil { Button("Rename…") { store.renameChat(c) } }
+        if c.hid != nil && !c.active { Button("Archive") { Task { await store.setArchived(c, true) } } }
+        if let sid = c.sid { Button("Close Conversation") { Task { await store.close(sid) } } }
+        if c.hid != nil && c.sid == nil {
+            Divider()
+            Button("Delete…", role: .destructive) { store.deleting = c }
+        }
+    }
+
+    private func note(_ t: LocalizedStringKey) -> some View {
+        Text(t).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: 底部：归档
+
+    private var archiveRow: some View {
+        let n = store.sidebar?.archived ?? 0
+        let on = store.showArchive
+        return Button { store.openArchive() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "archivebox").foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).frame(width: 18)
+                Text("Archive")
+                Spacer()
+                if n > 0 { Text("\(n)").font(.callout).foregroundStyle(.secondary).monospacedDigit() }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(on ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .help("Archived chats on \(Agents.targetName(store.target))")
     }
 
     private func copy(_ s: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
+        Toasts.shared.show(String(localized: "Copied"))
+    }
+}
+
+/// 侧栏里的按钮（"New Chat"）：内容层的小卡片，悬停 / 按下时变深
+struct AgentsCardButtonStyle: ButtonStyle {
+    @State private var hover = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(.background.opacity(configuration.isPressed ? 0.6 : hover ? 1 : 0.85), in: .rect(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(.separator.opacity(0.5), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
+            .onHover { hover = $0 }
     }
 }
 
@@ -427,61 +544,26 @@ struct AgentsEngineIcon: View {
     }
 }
 
-struct AgentsSessionRow: View {
-    let s: Agents.Summary
-    var showMachine = false
+/// 一行一个对话：标题 · 时间（在 Spark 里活着时加状态点）
+struct AgentsChatRow: View {
+    let chat: Agents.Chat
     @State private var store = AgentsStore.shared
 
     var body: some View {
-        let status = store.convs[s.id]?.s.status ?? s.status
-        let title = store.convs[s.id]?.s.title.nonEmpty ?? s.title.nonEmpty ?? String(localized: "New Chat")
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Circle()
-                .fill(Agents.statusColor(status) ?? Color.secondary.opacity(0.35))
-                .frame(width: 7, height: 7)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).fontWeight(.semibold).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(AgentsFmt.ago(s.updated)).font(.caption).foregroundStyle(.secondary)
-                }
-                HStack(spacing: 5) {
-                    if let col = Agents.statusColor(status) {
-                        Circle().fill(col).frame(width: 6, height: 6)
-                        Text(Agents.statusTitle(status)).foregroundStyle(col)
-                        Text("·").foregroundStyle(.tertiary)
-                    } else if status == "disconnected" || status == "starting" {
-                        Text(Agents.statusTitle(status))
-                        Text("·").foregroundStyle(.tertiary)
-                    }
-                    Text(showMachine ? "\(Agents.targetName(s.target)) · \(AgentsFmt.base(s.cwd))" : AgentsFmt.base(s.cwd)).lineLimit(1).truncationMode(.middle)
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        let status = chat.sid.flatMap { store.convs[$0]?.s.status } ?? chat.status ?? ""
+        let title = chat.sid.flatMap { store.convs[$0]?.s.title.nonEmpty } ?? chat.displayTitle
+        HStack(spacing: 6) {
+            Text(title).lineLimit(1)
+            Spacer(minLength: 4)
+            Text(AgentsFmt.agoShort(chat.mtime)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            if chat.active {
+                Circle().fill(Agents.statusColor(status) ?? .green).frame(width: 6, height: 6)
+                    .accessibilityLabel(Agents.statusTitle(status))
             }
         }
-        .padding(.vertical, 4)
-        .help(s.title)
-    }
-}
-
-struct AgentsHistoryRow: View {
-    let h: Agents.HistoryItem
-    var showFolder = true
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(h.title).lineLimit(2)
-                Spacer(minLength: 4)
-                Text(AgentsFmt.ago(h.mtime)).font(.caption).foregroundStyle(.secondary)
-            }
-            if showFolder, let c = h.cwd, !c.isEmpty {
-                Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
-            }
-        }
-        .padding(.vertical, 3)
-        .help(h.title)
+        .contentShape(.rect)
+        .help([title, [AgentsFmt.tilde(chat.cwd, home: store.home), AgentsFmt.ago(chat.mtime), chat.active ? Agents.statusTitle(status) : ""]
+                .filter { !$0.isEmpty }.joined(separator: " · ")].joined(separator: "\n"))
     }
 }
 
@@ -489,39 +571,7 @@ extension String {
     fileprivate var nonEmpty: String? { isEmpty ? nil : self }
 }
 
-// MARK: - 历史对话（还没打开）：确认后再恢复（避免方向键扫过列表就把每个都拉起来）
-
-struct AgentsHistoryPreview: View {
-    let item: Agents.HistoryItem
-    @State private var store = AgentsStore.shared
-    @State private var busy = false
-
-    var body: some View {
-        ContentUnavailableView {
-            Label {
-                Text(item.title).lineLimit(3).multilineTextAlignment(.center)
-            } icon: {
-                AgentsEngineIcon(engine: store.engine, size: 44)
-            }
-        } description: {
-            Text("\(store.engine.title) on \(Agents.targetName(store.target)) · \(item.cwd ?? "~")\nLast active \(Date(timeIntervalSince1970: item.mtime).formatted(date: .abbreviated, time: .shortened))")
-        } actions: {
-            Button {
-                busy = true
-                Task { await store.resume(item); busy = false }
-            } label: {
-                if busy { ProgressView().controlSize(.small) } else { Text("Resume Conversation") }
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .keyboardShortcut(.defaultAction)
-            .disabled(busy)
-        }
-        .frame(maxWidth: 560)
-    }
-}
-
-// MARK: - 新对话（空状态：居中的标题 + 大输入框 + 机器 / 文件夹 / 最近文件夹）
+// MARK: - 新对话（空状态：居中的标题，上面机器 / 项目，下面输入框和最近的项目）
 
 struct AgentsNewChatView: View {
     @State private var store = AgentsStore.shared
@@ -531,7 +581,7 @@ struct AgentsNewChatView: View {
         let e = store.engine
         VStack(spacing: 0) {
             Spacer(minLength: 40)
-            VStack(spacing: 26) {
+            VStack(spacing: 22) {
                 VStack(spacing: 10) {
                     Image(systemName: e.symbol)
                         .font(.system(size: 26, weight: .medium))
@@ -541,10 +591,11 @@ struct AgentsNewChatView: View {
                         .font(titleFont(e))
                         .multilineTextAlignment(.center)
                 }
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(spacing: 12) {
+                    contextRow
                     signInNotice
                     AgentsComposer()
-                    contextRow
+                    recentRow
                 }
                 .frame(maxWidth: 720)
             }
@@ -590,65 +641,73 @@ struct AgentsNewChatView: View {
         }
     }
 
+    /// 输入框上方："在哪"——机器和项目（玻璃胶囊，和网页的药丸按钮一样）
     private var contextRow: some View {
         @Bindable var store = store
-        return HStack(spacing: 2) {
-            Menu {
-                ForEach(store.targets) { t in
-                    Button {
-                        store.setTarget(t.id)
-                    } label: {
-                        Label { Text(Agents.targetName(t.id)); Text(t.detail) } icon: {
-                            Image(systemName: t.id == store.target ? "checkmark" : (t.id == "local" ? "laptopcomputer" : "server.rack"))
-                        }
-                    }
-                    .disabled(t.online == false || !store.engine.available(on: t.id))
-                }
-            } label: {
-                Label(Agents.targetName(store.target), systemImage: store.target == "local" ? "laptopcomputer" : "server.rack")
-            }
-            .agentsBarMenu()
-            .controlSize(.regular)
-            .help("Machine")
-
-            Button { store.pickingFolder = true } label: {
-                Label(folderName, systemImage: "folder")
-            }
-            .buttonStyle(.accessoryBar)
-            .controlSize(.regular)
-            .help(store.draft.cwd)
-            .popover(isPresented: $store.pickingFolder, arrowEdge: .bottom) {
-                AgentsFolderPicker(target: store.target) { p in
-                    store.draft.cwd = p
-                    store.pickingFolder = false
-                    store.focusToken += 1
-                } onCancel: { store.pickingFolder = false }
-            }
-
-            let folders = store.recentFolders(store.target).filter { $0 != store.draft.cwd }
-            if !folders.isEmpty {
-                Divider().frame(height: 14).padding(.horizontal, 4)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 2) {
-                        ForEach(folders.prefix(5), id: \.self) { p in
-                            Button { store.draft.cwd = p; store.focusToken += 1 } label: {
-                                Text(AgentsFmt.base(p)).foregroundStyle(.secondary)
+        return GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(store.targets) { t in
+                        Button {
+                            store.setTarget(t.id)
+                        } label: {
+                            Label { Text(Agents.targetName(t.id)); Text(t.detail) } icon: {
+                                Image(systemName: t.id == store.target ? "checkmark" : (t.id == "local" ? "laptopcomputer" : "server.rack"))
                             }
-                            .buttonStyle(.accessoryBar)
-                            .help(p)
                         }
+                        .disabled(t.online == false || !store.engine.available(on: t.id))
+                    }
+                } label: {
+                    Label(Agents.targetName(store.target), systemImage: store.target == "local" ? "laptopcomputer" : "server.rack")
+                }
+                .menuStyle(.button)
+                .buttonStyle(.glass)
+                .fixedSize()
+                .help("Machine")
+
+                Button { store.pickingFolder = true } label: {
+                    HStack(spacing: 5) {
+                        Label(store.folderName(store.draft.cwd), systemImage: store.draft.cwd.isEmpty ? "tray" : "folder")
+                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize)
+                .buttonStyle(.glass)
+                .help(store.draft.cwd.isEmpty ? String(localized: "No project (Unfiled): the chat gets its own new folder in ~/.spark/chats") : store.draft.cwd)
+                .popover(isPresented: $store.pickingFolder, arrowEdge: .bottom) {
+                    AgentsFolderPicker(target: store.target) { p in
+                        store.draft.cwd = p
+                        store.pickingFolder = false
+                        store.focusToken += 1
+                    } onCancel: { store.pickingFolder = false }
+                }
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 6)
     }
 
-    private var folderName: String {
-        let p = store.draft.cwd.isEmpty ? "~" : store.draft.cwd
-        return p == "~" ? "~" : AgentsFmt.base(p)
+    /// 输入框下方：最近的项目（点一下就选这个文件夹）
+    @ViewBuilder private var recentRow: some View {
+        let ps = store.sidebar?.recentProjects ?? []
+        if !ps.isEmpty {
+            let cur = store.draft.cwd
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(ps) { p in
+                        let on = store.draftPath(p.path) == cur || p.path == cur
+                        Button { store.draft.cwd = store.draftPath(p.path); store.focusToken += 1 } label: {
+                            Label(p.name, systemImage: "folder")
+                                .font(.callout)
+                                .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .help(AgentsFmt.tilde(p.path, home: store.home))
+                    }
+                }
+                .padding(.vertical, 2)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
     }
 }
 
@@ -752,28 +811,23 @@ struct AgentsChatView: View {
     }
 }
 
-/// 对话列表和对话之间的分隔线：可拖动调整列表宽度
+/// 侧栏右边缘：拖动调整宽度（看不见的把手，侧栏本身是浮着的面板）
 struct AgentsColumnDivider: View {
     @Binding var width: Double
     @State private var start: Double?
 
     var body: some View {
-        Rectangle()
-            .fill(.separator)
-            .frame(width: 1)
-            .overlay {
-                Color.clear
-                    .frame(width: 8)
-                    .contentShape(.rect)
-                    .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .onChanged { g in
-                            let s0 = start ?? width
-                            start = s0
-                            width = min(max(s0 + g.translation.width, 240), 440)
-                        }
-                        .onEnded { _ in start = nil })
-            }
-            .zIndex(1)
+        Color.clear
+            .frame(width: 8)
+            .contentShape(.rect)
+            .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { g in
+                    let s0 = start ?? width
+                    start = s0
+                    width = min(max(s0 + g.translation.width, 240), 440)
+                }
+                .onEnded { _ in start = nil })
+            .accessibilityHidden(true)
     }
 }

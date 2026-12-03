@@ -157,9 +157,21 @@ final class AgentsSSE: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 // MARK: - 页面状态
 
 extension Agents {
-    enum ListID: Hashable {
-        case session(String)
-        case history(String)
+    /// 改名提示框（对话 / 项目共用）
+    struct Renaming: Identifiable {
+        let id = UUID()
+        let title: String
+        let message: String
+        let value: String
+        let placeholder: String
+        let perform: (String) async -> Void
+    }
+
+    /// 归档里待确认的删除（all = 全部删除）
+    struct ArchiveDeletion: Identifiable {
+        let id = UUID()
+        let items: [Chat]
+        let all: Bool
     }
 
     /// 页面上的弹出表单
@@ -188,7 +200,8 @@ extension Agents {
     }
 
     struct Draft: Codable {
-        var cwd = "~"
+        /// "" = 不选项目（未分类：服务器在 ~/.spark/chats 下新建一个目录）
+        var cwd = ""
         var mode: [String: String] = [:]
         var model: [String: String] = [:]
         var effort: [String: String] = [:]
@@ -279,11 +292,20 @@ final class AgentsStore {
     var engine: Agents.Engine { didSet { UserDefaults.standard.set(engine.rawValue, forKey: "agents.engine") } }
     var sessions: [Agents.Summary] = []
     var sessionsLoaded = false
-    var history: [String: [Agents.HistoryItem]] = [:]
+    /// "机器|引擎" -> /sidebar 的结果；sideFailed：加载失败（且没有旧数据）
+    var side: [String: Agents.Sidebar] = [:]
+    var sideFailed: Set<String> = []
+    /// 机器 -> /archive 的结果；showArchive：右边显示归档
+    var archive: [String: Agents.Archive] = [:]
+    var showArchive = false
+    var archiveSelection: Set<String> = []
+    var archiveDeleting: Agents.ArchiveDeletion?
+    /// 折叠的项目（按机器记住）和展开了"Show N More"的项目
+    var collapsed: [String: [String]] { didSet { UserDefaults.standard.set(collapsed, forKey: "agents.collapsed") } }
+    var showAll: Set<String> = []
     var models: [String: [Agents.ModelInfo]] = [:]
     var convs: [String: Agents.Conversation] = [:]
     var current: String?
-    var selection: Agents.ListID?
     var draft: Agents.Draft { didSet { saveDraft() } }
     var search = ""
     var inputs: [String: String] = [:]
@@ -306,8 +328,8 @@ final class AgentsStore {
     var showFileImporter = false
     var importImages = false
     var pickingFolder = false
-    var renaming: Agents.Summary?
-    var deleting: Agents.ListID?
+    var renaming: Agents.Renaming?
+    var deleting: Agents.Chat?
 
     @ObservationIgnored private var streams: [String: AgentsSSE] = [:]
     @ObservationIgnored private var lastSeen: [String: Date] = [:]
@@ -323,6 +345,8 @@ final class AgentsStore {
         } else {
             draft = Agents.Draft()
         }
+        collapsed = d.dictionary(forKey: "agents.collapsed") as? [String: [String]] ?? [:]
+        if draft.cwd == "~" { draft.cwd = "" }  // 旧版默认的家目录 -> 不选项目（未分类）
         // 调试（截图用）：-agentsEngine codex 启动时切到某个 agent
         if let e = d.string(forKey: "agentsEngine"), let eng = Agents.Engine(rawValue: e) { engine = eng }
     }
@@ -386,24 +410,24 @@ final class AgentsStore {
     }
     var isRunning: Bool { conv?.s.isBusy ?? false }
 
-    func historyList(_ t: String? = nil, _ e: Agents.Engine? = nil) -> [Agents.HistoryItem]? {
-        history["\(t ?? target)|\((e ?? engine).rawValue)"]
-    }
+    func sideKey(_ t: String? = nil, _ e: Agents.Engine? = nil) -> String { "\(t ?? target)|\((e ?? engine).rawValue)" }
+    /// 当前机器 + 当前助手的侧栏（nil = 还在加载）
+    var sidebar: Agents.Sidebar? { side[sideKey()] }
+    var home: String { sidebar?.home ?? targets.first { $0.id == target }?.home ?? "" }
 
-    var historyItem: Agents.HistoryItem? {
-        if case .history(let id) = selection { return historyList()?.first { $0.id == id } }
-        return nil
-    }
+    func chat(_ key: String) -> Agents.Chat? { sidebar?.allChats.first { $0.id == key } }
 
-    /// 最近用过的目录（本机器所有引擎的历史，按时间）
-    func recentFolders(_ t: String, limit: Int = 6) -> [String] {
-        var seen: [String: Double] = [:]
-        for e in Agents.Engine.allCases {
-            for x in history["\(t)|\(e.rawValue)"] ?? [] {
-                if let c = x.cwd, !c.isEmpty, seen[c] == nil { seen[c] = x.mtime }
-            }
-        }
-        return seen.sorted { $0.value > $1.value }.prefix(limit).map(\.key)
+    /// 当前对话在侧栏里的那一行（改名、归档等用）
+    var convChat: Agents.Chat? { conv.flatMap { c in sidebar?.allChats.first { $0.id == Agents.Chat.key(c.s) || $0.sid == c.s.id } } }
+
+    /// 项目的绝对路径 -> 草稿里用的 ~ 路径
+    func draftPath(_ p: String) -> String { AgentsFmt.tilde(p, home: home) }
+
+    /// 文件夹在侧栏里的名字（项目的自定名，否则最后一段）
+    func folderName(_ cwd: String) -> String {
+        if cwd.isEmpty { return String(localized: "No Project") }
+        let abs = cwd == "~" || cwd.hasPrefix("~/") ? home + cwd.dropFirst() : cwd
+        return sidebar?.projects.first { $0.path == abs }?.name ?? AgentsFmt.base(cwd)
     }
 
     // MARK: 启动 / 轮询
@@ -417,7 +441,11 @@ final class AgentsStore {
                 open(s)
             }
             Task { await loadTargets() }
-            Task { await loadHistory() }
+            Task {
+                await loadSidebar()
+                // 调试（截图用）：-agentsResume <对话 id> 启动时像单击侧栏那一行一样打开它
+                if let k = UserDefaults.standard.string(forKey: "agentsResume"), let c = chat(k) { openChat(c) }
+            }
             Task { await loadModels(target, engine) }
             Task { await poll() }
             // 调试（截图用）：-agentsSheet usage|accounts|login 启动时打开表单
@@ -430,6 +458,13 @@ final class AgentsStore {
                     case "login": sheet = .signIn(Agents.SignInRequest(engine: engine.hasAccounts ? engine : .claude, target: target))
                     case "review": sheet = .review
                     case "info": showInfo = true
+                    case "archive", "archive-select", "archive-confirm":  // 归档；-select 选中前两个，-confirm 再打开删除确认
+                        openArchive()
+                        guard sh != "archive" else { break }
+                        try? await Task.sleep(for: .seconds(1.5))
+                        let items = archive[target]?.items ?? []
+                        archiveSelection = Set(items.prefix(2).map(\.id))
+                        if sh == "archive-confirm" { archiveDeleting = Agents.ArchiveDeletion(items: Array(items.prefix(2)), all: false) }
                     default: break
                     }
                 }
@@ -445,6 +480,7 @@ final class AgentsStore {
             try? await Task.sleep(for: .seconds(5))
             tick += 1
             await loadSessions()
+            await loadSidebar()
             if tick % 6 == 0 { await loadTargets() }
             // 看门狗：服务器每 15 秒发 ping；40 秒没收到任何东西就认为连接已悄悄断开，重连
             for (id, t) in lastSeen where Date().timeIntervalSince(t) > 40 {
@@ -458,7 +494,8 @@ final class AgentsStore {
         Task {
             await loadSessions()
             await loadTargets()
-            await loadHistory(refresh: true)
+            await loadSidebar(refresh: true)
+            if showArchive { await loadArchive() }
             await loadAccounts(target, refresh: true)
         }
     }
@@ -488,22 +525,17 @@ final class AgentsStore {
         sessionsLoaded = true
     }
 
-    func loadHistory(refresh: Bool = false) async {
-        let t = target, e = engine
-        let key = "\(t)|\(e.rawValue)"
+    /// 侧栏：服务器把会话和历史合并、按项目分好组，这里只存下来显示
+    func loadSidebar(refresh: Bool = false, _ t: String? = nil, _ e: Agents.Engine? = nil) async {
+        let t = t ?? target, e = e ?? engine
+        let k = sideKey(t, e)
         do {
-            let j = try await AgentsAPI.get("/agents/api/history?target=\(AgentsAPI.q(t))&engine=\(e.rawValue)\(acctQuery(e, t))\(refresh ? "&refresh=1" : "")")
-            history[key] = j.array.map(Agents.HistoryItem.init).filter { !$0.title.isEmpty }
+            let j = try await AgentsAPI.get("/agents/api/sidebar?target=\(AgentsAPI.q(t))&engine=\(e.rawValue)\(acctQuery(e, t))\(refresh ? "&refresh=1" : "")")
+            let d = Agents.Sidebar(j)
+            side[k] = d
+            sideFailed.remove(k)
         } catch {
-            history[key] = []
-        }
-        // 其他引擎的历史也拉一下（最近目录用）
-        for other in Agents.Engine.allCases where other != e && other.available(on: t) && history["\(t)|\(other.rawValue)"] == nil {
-            Task {
-                if let j = try? await AgentsAPI.get("/agents/api/history?target=\(AgentsAPI.q(t))&engine=\(other.rawValue)\(acctQuery(other, t))") {
-                    history["\(t)|\(other.rawValue)"] = j.array.map(Agents.HistoryItem.init).filter { !$0.title.isEmpty }
-                }
-            }
+            if side[k] == nil { sideFailed.insert(k) }
         }
     }
 
@@ -533,23 +565,19 @@ final class AgentsStore {
 
     // MARK: 选择 / 打开
 
-    func select(_ id: Agents.ListID?) {
-        switch id {
-        case .session(let sid):
-            if current != sid, let s = sessions.first(where: { $0.id == sid }) { open(s) }
-        case .history:
-            current = nil
-        case nil:
-            break
-        }
+    /// 打开侧栏里的一个对话：已在 Spark 里打开的直接切过去，否则从历史恢复（用它自己的账户）
+    func openChat(_ c: Agents.Chat) {
+        if let sid = c.sid, let s = sessions.first(where: { $0.id == sid }) { open(s); return }
+        if c.hid != nil { Task { await resume(c) } }
     }
 
     func setTarget(_ t: String) {
         guard t != target else { return }
         target = t
         if !engine.available(on: t) { engine = .claude }
-        if case .history = selection { selection = nil }
-        Task { await loadHistory() }
+        archiveSelection = []
+        Task { await loadSidebar() }
+        if showArchive { Task { await loadArchive() } }
         Task { await loadModels(target, engine) }
         Task { await loadAccounts(t) }
     }
@@ -559,18 +587,19 @@ final class AgentsStore {
         guard e != engine else { return }
         engine = e
         if !e.available(on: target) { target = "local" }
-        if case .history = selection { selection = nil }
-        if let c = conv, c.s.engine != e { current = nil; selection = nil }
+        if let c = conv, c.s.engine != e { current = nil }
         showInfo = false
         focusToken += 1
-        Task { await loadHistory() }
+        Task { await loadSidebar() }
         Task { await loadModels(target, engine) }
         if accounts[target] == nil { Task { await loadAccounts(target) } }
     }
 
-    func newChat() {
+    /// 新对话：默认不选项目（未分类）；keepFolder = 保留已选的目录（"New Chat Here"、/clear）
+    func newChat(keepFolder: Bool = false) {
+        if !keepFolder { draft.cwd = "" }
         current = nil
-        selection = nil
+        showArchive = false
         focusToken += 1
     }
 
@@ -579,11 +608,11 @@ final class AgentsStore {
         if s.engine != engine || s.target != target {
             engine = s.engine
             target = s.target
-            Task { await loadHistory() }
+            Task { await loadSidebar() }
             if accounts[s.target] == nil { Task { await loadAccounts(s.target) } }
         }
         current = s.id
-        selection = .session(s.id)
+        showArchive = false
         if convs[s.id] == nil {
             let c = Agents.Conversation(s)
             c.onClaudeCommands = { [weak self] cmds in self?.claudeCmds[s.target] = cmds }
@@ -730,6 +759,7 @@ final class AgentsStore {
                 if let a = activeAccount(e, target) { body["account"] = a.id }
                 let s = Agents.Summary(try await AgentsAPI.post("/agents/api/sessions", body))
                 open(s)
+                Task { await loadSidebar() }
                 try await waitReady(s.id)
                 try await AgentsAPI.post("/agents/api/sessions/\(s.id)/send", ["text": text])
                 if convs[s.id]?.s.title.isEmpty == true { convs[s.id]?.s.title = String(text.prefix(120)) }
@@ -819,24 +849,26 @@ final class AgentsStore {
 
     // MARK: 恢复 / 关闭 / 删除 / 重命名
 
-    func resume(_ h: Agents.HistoryItem, force: Bool = false) async {
+    func resume(_ c: Agents.Chat, force: Bool = false) async {
+        guard let hid = c.hid else { return }
         Toasts.shared.show(String(localized: force ? "Taking over…" : "Opening conversation…"), seconds: force ? 8 : 2.6)
-        let e = engine
-        var body: [String: Any] = ["engine": e.rawValue, "target": target, "cwd": h.cwd ?? "~", "resume": h.id, "title": h.title,
+        let e = c.engine
+        var body: [String: Any] = ["engine": e.rawValue, "target": target, "cwd": c.cwd ?? "~", "resume": hid, "title": c.title,
                                    "force": force, "mode": draftMode(e)]
         body["model"] = draftModel(e)
         body["effort"] = draftEffort(e)
-        if let a = activeAccount(e, target) { body["account"] = a.id }
+        if e.hasAccounts, let a = c.account ?? activeAccount(e, target)?.id { body["account"] = a }
         do {
             let r = try await AgentsAPI.post("/agents/api/sessions", body)
             if r["locked"].bool == true {
-                lockPrompt = Agents.LockPrompt(title: h.title, holders: r["holders"].array) { [weak self] in
-                    Task { await self?.resume(h, force: true) }
+                lockPrompt = Agents.LockPrompt(title: c.displayTitle, holders: r["holders"].array) { [weak self] in
+                    Task { await self?.resume(c, force: true) }
                 }
                 return
             }
             if let sid = r["session"].str, let ex = sessions.first(where: { $0.id == sid }) { open(ex); return }
             open(Agents.Summary(r))
+            await loadSidebar()
         } catch {
             Toasts.shared.error(error)
         }
@@ -847,35 +879,129 @@ final class AgentsStore {
         drop(id)
         convs[id] = nil
         sessions.removeAll { $0.id == id }
-        if current == id { current = nil; selection = nil }
+        if current == id { current = nil }
         await loadSessions()
-        await loadHistory(refresh: true)
+        await loadSidebar(refresh: true)
     }
 
-    /// 删除：进行中的先关闭，再删掉磁盘上的对话记录
-    func delete(_ id: Agents.ListID) async {
+    // MARK: 侧栏操作（数据都在服务器上，改完重新拉 /sidebar）
+
+    /// 删除对话记录（只对没在 Spark 里打开的对话；文件夹和文件保留）
+    func deleteChat(_ c: Agents.Chat) async {
         do {
-            switch id {
-            case .history(let hid):
-                var body: [String: Any] = ["target": target, "engine": engine.rawValue, "id": hid]
-                if let a = activeAccount(engine, target) { body["account"] = a.id }
-                try await AgentsAPI.post("/agents/api/history/delete", body)
-                history["\(target)|\(engine.rawValue)"]?.removeAll { $0.id == hid }
-                if selection == id { selection = nil }
-            case .session(let sid):
-                guard let s = sessions.first(where: { $0.id == sid }) else { return }
-                await close(sid)
-                if let nid = s.nativeID {
-                    var body: [String: Any] = ["target": s.target, "engine": s.engine.rawValue, "id": nid]
-                    if let a = s.account { body["account"] = a }
-                    try await AgentsAPI.post("/agents/api/history/delete", body)
-                    history["\(s.target)|\(s.engine.rawValue)"]?.removeAll { $0.id == nid }
-                }
-            }
+            try await AgentsAPI.post("/agents/api/history/delete", c.ref(target))
             Toasts.shared.show(String(localized: "Conversation deleted"))
-        } catch {
-            Toasts.shared.error(error)
+        } catch { Toasts.shared.error(error) }
+        await loadSidebar()
+    }
+
+    func renameChat(_ c: Agents.Chat) {
+        renaming = Agents.Renaming(title: String(localized: "Rename Chat"), message: "", value: c.title, placeholder: String(localized: "Title")) { [weak self] t in
+            await self?.renameChat(c, t)
         }
+    }
+
+    func renameChat(_ c: Agents.Chat, _ title: String) async {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try await AgentsAPI.post("/agents/api/chats/rename", c.ref(target).merging(["title": t]) { $1 })
+            if let sid = c.sid, let cv = convs[sid], !t.isEmpty { cv.s.title = t; cv.version += 1 }
+            if let sid = c.sid, let i = sessions.firstIndex(where: { $0.id == sid }), !t.isEmpty { sessions[i].title = t }
+        } catch { Toasts.shared.error(error) }
+        await loadSidebar()
+    }
+
+    /// 当前对话改名：有原生 id 的走 /chats/rename（所有客户端一致），刚开始的会话直接告诉 agent
+    func renameCurrent() {
+        guard let c = conv else { return }
+        if let ch = convChat, ch.hid != nil { renameChat(ch); return }
+        renaming = Agents.Renaming(title: String(localized: "Rename Chat"), message: "", value: c.s.title, placeholder: String(localized: "Title")) { [weak self] t in
+            await self?.rename(c.s, t)
+        }
+    }
+
+    func setArchived(_ c: Agents.Chat, _ on: Bool) async {
+        do {
+            try await AgentsAPI.post("/agents/api/archive/set", c.ref(target).merging(["archived": on]) { $1 })
+            Toasts.shared.show(String(localized: on ? "Moved to the archive" : "Restored"))
+        } catch { Toasts.shared.error(error); return }
+        if !on, var a = archive[target] { a.items.removeAll { $0.id == c.id }; archive[target] = a; archiveSelection.remove(c.id) }
+        await loadSidebar()
+    }
+
+    func renameProject(_ p: Agents.Project) {
+        let t = target
+        renaming = Agents.Renaming(title: String(localized: "Rename Project"), message: AgentsFmt.tilde(p.path, home: home),
+                                   value: p.named ? p.name : "", placeholder: AgentsFmt.tilde(p.path, home: home)) { [weak self] name in
+            do { try await AgentsAPI.post("/agents/api/projects/rename", ["target": t, "path": p.path, "name": name]) } catch { Toasts.shared.error(error) }
+            await self?.loadSidebar()
+        }
+    }
+
+    func addProject(_ path: String) async {
+        do {
+            try await AgentsAPI.post("/agents/api/projects/add", ["target": target, "path": path])
+            Toasts.shared.show(String(localized: "Project added"))
+        } catch { Toasts.shared.error(error) }
+        await loadSidebar()
+    }
+
+    func removeProject(_ p: Agents.Project) async {
+        do { try await AgentsAPI.post("/agents/api/projects/remove", ["target": target, "path": p.path]) } catch { Toasts.shared.error(error) }
+        await loadSidebar()
+    }
+
+    func newChat(in p: Agents.Project) {
+        draft.cwd = draftPath(p.path)
+        newChat(keepFolder: true)
+    }
+
+    func isCollapsed(_ key: String) -> Bool { (collapsed[target] ?? []).contains(key) }
+
+    func setCollapsed(_ key: String, _ on: Bool) {
+        var l = collapsed[target] ?? []
+        l.removeAll { $0 == key }
+        if on { l.append(key) }
+        collapsed[target] = l.isEmpty ? nil : l
+    }
+
+    // MARK: 归档（右边）：这台机器上所有助手的归档对话；可恢复、删除所选或全部
+
+    func openArchive() {
+        showArchive = true
+        current = nil
+        archiveSelection = []
+        showInfo = false
+        Task { await loadArchive() }
+    }
+
+    func loadArchive() async {
+        let t = target
+        do { archive[t] = Agents.Archive(try await AgentsAPI.get("/agents/api/archive?target=\(AgentsAPI.q(t))")) }
+        catch { archive[t] = Agents.Archive(error: error.localizedDescription) }
+        if let a = archive[t] { archiveSelection.formIntersection(a.items.map(\.id)) }
+    }
+
+    func deleteArchived(_ d: Agents.ArchiveDeletion) async {
+        let t = target
+        var body: [String: Any] = ["target": t]
+        if d.all { body["all"] = true } else {
+            body["items"] = d.items.map { c -> [String: Any] in
+                var x: [String: Any] = ["engine": c.engine.rawValue, "id": c.hid ?? ""]
+                if let a = c.account { x["account"] = a }
+                return x
+            }
+        }
+        do {
+            let r = try await AgentsAPI.post("/agents/api/archive/delete", body)
+            let skipped = r["skipped"].array
+            var msg = "Deleted \(r["deleted"].array.count)"
+            if let first = skipped.first { msg += " · \(skipped.count) skipped: " + (first["reason"].str ?? "") }
+            Toasts.shared.show(msg, seconds: skipped.isEmpty ? 2.6 : 6)
+        } catch { Toasts.shared.error(error) }
+        archiveSelection = []
+        await loadArchive()
+        await loadSidebar()
     }
 
     func rename(_ s: Agents.Summary, _ title: String) async {
@@ -889,6 +1015,7 @@ final class AgentsStore {
         } catch {
             Toasts.shared.error(error)
         }
+        await loadSidebar()
     }
 
     private func openConvForControl(_ s: Agents.Summary) -> Agents.Conversation? {
@@ -963,12 +1090,12 @@ final class AgentsStore {
                     let e = c.s.engine
                     target = c.s.target
                     engine = e
-                    draft.cwd = c.info.cwd ?? c.s.cwd
+                    draft.cwd = convChat?.unfiled == true ? "" : (c.info.cwd ?? c.s.cwd)
                     draft.model[e.rawValue] = c.s.model ?? ""
                     draft.mode[e.rawValue] = c.s.mode
                     draft.effort[e.rawValue] = c.s.effort ?? ""
                 }
-                newChat()
+                newChat(keepFolder: conv != nil)
             case "model":
                 await loadModels(curTarget, eng)
                 if arg.isEmpty { listChoices("/model", curModels.map { "`\($0.id.isEmpty ? "default" : $0.id)` — \($0.name)" }); return .handled }
@@ -1031,7 +1158,7 @@ final class AgentsStore {
                 else { note(c, "/context", "No usage reported yet.") }
             case "rename":
                 guard let c = needConv() else { return .handled }
-                if arg.isEmpty { renaming = c.s; return .handled }
+                if arg.isEmpty { renameCurrent(); return .handled }
                 await rename(c.s, arg)
             case "export":
                 guard let c = needConv() else { return .handled }

@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// 项目文件夹选择器（与网页版一致）：最近项目 + 逐级进入的文件夹列表；也能直接输入路径（Tab 补全）
+/// 项目文件夹选择器（与网页版一致）：不选项目（未分类）+ 最近项目 + 逐级进入的文件夹列表；也能直接输入路径（Tab 补全）。
+/// adding = 添加项目（不显示"未分类"和最近项目，回调拿到绝对路径）；否则给新对话选目录（"" = 未分类）。
 struct AgentsFolderPicker: View {
     let target: String
+    var adding = false
     let onChoose: (String) -> Void
     let onCancel: () -> Void
 
@@ -18,7 +20,8 @@ struct AgentsFolderPicker: View {
     @FocusState private var focused: Bool
 
     private enum Row: Hashable {
-        case recent(String)
+        case unfiled
+        case recent(path: String, name: String, named: Bool)
         case dir(path: String, name: String, git: Bool)
     }
 
@@ -45,10 +48,11 @@ struct AgentsFolderPicker: View {
                         if let dir, !dir.ok {
                             note(dir.error ?? "Cannot open folder")
                         }
-                        let nRecent = rows.prefix { if case .recent = $0 { return true }; return false }.count
-                        if nRecent > 0 { header("Recent") }
+                        let nTop = rows.prefix { if case .dir = $0 { return false }; return true }.count
+                        let firstRecent = rows.firstIndex { if case .recent = $0 { return true }; return false }
                         ForEach(0..<rows.count, id: \.self) { i in
-                            if nRecent > 0 && i == nRecent { header("Folders") }
+                            if i == firstRecent { header("Projects") }
+                            if nTop > 0 && i == nTop { header("Folders") }
                             row(rows[i], highlighted: hi == i)
                                 .id(i)
                                 .onTapGesture(count: 2) { if case .dir(let p, _, _) = rows[i] { choose(p) } }
@@ -78,7 +82,7 @@ struct AgentsFolderPicker: View {
         .frame(width: 440, height: 460)
         .task {
             focused = true
-            let start = store.draft.cwd.isEmpty ? "~" : store.draft.cwd
+            let start = adding || store.draft.cwd.isEmpty ? "~" : store.draft.cwd
             let d = await store.dirs(target, start)
             await open(d.ok ? start : "~", keepQuery: false, first: true)
         }
@@ -86,14 +90,15 @@ struct AgentsFolderPicker: View {
 
     private var useTitle: String {
         guard let dir else { return String(localized: "Choose") }
-        return "Use “\(name(tilde(dir.path)))”"
+        return adding ? "Add “\(name(tilde(dir.path)))”" : "Use “\(name(tilde(dir.path)))”"
     }
-
-    private var recentList: [String] { store.recentFolders(target, limit: 5) }
 
     private var rows: [Row] {
         var out: [Row] = []
-        if showRecent && filter.isEmpty && query.isEmpty { out += recentList.map(Row.recent) }
+        if showRecent && filter.isEmpty && query.isEmpty && !adding {
+            out.append(.unfiled)
+            out += (store.side[store.sideKey(target)]?.recentProjects ?? []).map { .recent(path: $0.path, name: $0.name, named: $0.named) }
+        }
         guard let dir, dir.ok else { return out }
         let f = filter.lowercased()
         var ds = dir.dirs.filter { f.isEmpty ? !$0.name.hasPrefix(".") : $0.name.lowercased().contains(f) }
@@ -150,10 +155,16 @@ struct AgentsFolderPicker: View {
     private func row(_ r: Row, highlighted: Bool) -> some View {
         HStack(spacing: 8) {
             switch r {
-            case .recent(let p):
-                Image(systemName: "clock").foregroundStyle(.secondary).frame(width: 18)
-                Text(name(p)).lineLimit(1)
-                Text(p).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+            case .unfiled:
+                Image(systemName: "tray").foregroundStyle(.secondary).frame(width: 18)
+                Text("No Project (Unfiled)").lineLimit(1)
+                Text("~/.spark/chats").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+                if store.draft.cwd.isEmpty { Image(systemName: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(.tint) }
+            case .recent(let p, let n, let named):
+                Image(systemName: "folder").foregroundStyle(.secondary).frame(width: 18)
+                Text(n).lineLimit(1)
+                if named { Text(tilde(p)).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
                 Spacer(minLength: 0)
             case .dir(_, let n, let git):
                 Image(systemName: "folder.fill").foregroundStyle(.tint).frame(width: 18)
@@ -187,11 +198,12 @@ struct AgentsFolderPicker: View {
         return s == "~" ? "~" : AgentsFmt.base(s)
     }
 
-    private func choose(_ p: String) { onChoose(tilde(p).isEmpty ? "~" : tilde(p)) }
+    private func choose(_ p: String) { onChoose(adding ? p : (tilde(p).isEmpty ? "~" : tilde(p))) }
 
     private func activate(_ r: Row) {
         switch r {
-        case .recent(let p): choose(p)
+        case .unfiled: onChoose("")
+        case .recent(let p, _, _): choose(p)
         case .dir(let p, _, _): Task { await open(p) }
         }
     }

@@ -19,7 +19,8 @@ dashboard.
 
 - **Liquid Glass only in the functional layer** (`materials.md`, `liquid-glass.md`). System sidebar, toolbar,
   sheets, menus and the menu bar extra get the material automatically. Custom glass is limited to the Agents
-  composer (a floating control bar) and toasts. Cards, tables, lists and messages never use glass.
+  floating conversation sidebar, composer, folder / machine pills and toasts. Cards, tables, lists and messages never
+  use glass; content groups are rounded cards (continuous corners) on a very faint ambient tint, like the web.
 - **View switching in the toolbar** (`segmented-controls.md › macOS`). Ollama / vLLM / TensorFold and
   Containers / Images / Volumes are system segmented pickers in the toolbar, not custom rounded tabs.
 - **Tables** (`lists-and-tables.md › macOS`). Multi-column data uses `Table` with sortable, resizable columns,
@@ -38,9 +39,12 @@ dashboard.
 
 ## Agents
 
-- **Agent switching in the toolbar** like Models: Claude Code | Codex | opencode | Antigravity (⌥⌘1–⌥⌘4). The middle
-  column lists that agent's conversations on the selected machine (live sessions, then history), grouped by project
-  folder for Codex and Antigravity and by date for Claude Code and opencode, as in their own apps.
+- **Agent switching in the toolbar** like Models: Claude Code | Codex | opencode | Antigravity (⌥⌘1–⌥⌘4). The
+  conversation sidebar is a floating glass panel with the same structure as the web: New Chat, machine chips, search
+  (titles and project names), Projects (collapsible, five most recent + "Show N More", ⋯ / context menu: New Chat Here,
+  Rename…, Copy Path, Remove from Sidebar), Unfiled, and an Archive row that opens the archive (select, Delete
+  Selected / Delete All with confirmation, Restore). The server (`/agents/api/sidebar`, `/agents/api/archive`) does all
+  grouping and archiving; the app only renders it. New chats default to No Project (Unfiled).
 - **No inspector.** The plan is a collapsible panel just above the composer; file changes are a one-line bar
   ("3 files changed +12 −4 · Review") that opens a Review sheet; session details are an ⓘ toolbar popover.
 - **Composer** follows the originals: "+" menu (Attach Files…, Add Image…, Choose Folder…), model · effort menu,

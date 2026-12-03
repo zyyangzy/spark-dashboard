@@ -54,8 +54,6 @@ extension Agents {
             case .antigravity: "What would you like to build?"
             }
         }
-        /// Codex / Antigravity 的应用按项目文件夹分组；Claude Code / opencode 按日期
-        var groupsByFolder: Bool { self == .codex || self == .antigravity }
         /// 登录方式（账户行里显示）
         var signInMethod: String {
             switch self {
@@ -228,17 +226,89 @@ extension Agents {
         var isBusy: Bool { status == "running" || status == "waiting" }
     }
 
-    struct HistoryItem: Identifiable, Hashable, Sendable {
-        var id: String
-        var cwd: String?
+    /// 侧栏 / 归档里的一个对话（服务器把 Spark 里打开的会话和各引擎的历史合并好了，这里只显示）。
+    /// hid = 引擎自己的对话 id（还没有历史的新会话为 nil）；sid = 在 Spark 里打开着的会话 id。
+    struct Chat: Identifiable, Hashable, Sendable {
+        var hid: String?
+        var sid: String?
+        var engine: Engine
+        var account: String?
         var title: String
+        var cwd: String?
         var mtime: Double
+        var active: Bool
+        var status: String?
+        var unfiled: Bool
+        var archived: Bool
         init(_ j: AgentsJSON) {
-            id = j["id"].string ?? ""
-            cwd = j["cwd"].str
+            hid = j["id"].str
+            sid = j["sid"].str
+            engine = Engine(j["engine"].str)
+            account = j["account"].str
             title = j["title"].str ?? ""
+            cwd = j["cwd"].str
             mtime = j["mtime"].double ?? 0
+            active = j["active"].bool ?? false
+            status = j["status"].str
+            unfiled = j["unfiled"].bool ?? false
+            archived = j["archived"].bool ?? false
         }
+        /// 列表里的稳定标识：引擎 + 原生 id（还没有原生 id 的用 Spark 会话 id）
+        var id: String { hid.map { engine.rawValue + ":" + $0 } ?? "sid:" + (sid ?? "") }
+        static func key(_ s: Summary) -> String { s.nativeID.map { s.engine.rawValue + ":" + $0 } ?? "sid:" + s.id }
+        var displayTitle: String { title.isEmpty ? String(localized: "New Chat") : title }
+        /// POST 请求里指向这个对话的字段
+        func ref(_ target: String) -> [String: Any] {
+            var b: [String: Any] = ["target": target, "engine": engine.rawValue, "id": hid ?? ""]
+            if let account { b["account"] = account }
+            return b
+        }
+    }
+
+    /// 侧栏的项目（一个文件夹；name = 自定名或短路径）
+    struct Project: Identifiable, Hashable, Sendable {
+        var path: String
+        var name: String
+        var named: Bool
+        var added: Bool
+        var chats: [Chat]
+        var id: String { path }
+        init(_ j: AgentsJSON) {
+            path = j["path"].str ?? ""
+            name = j["name"].str ?? path
+            named = j["named"].bool ?? false
+            added = j["added"].bool ?? false
+            chats = j["chats"].array.map(Chat.init)
+        }
+    }
+
+    /// GET /agents/api/sidebar
+    struct Sidebar: Sendable {
+        var home: String
+        var projects: [Project]
+        var unfiled: [Chat]
+        var archived: Int
+        init(_ j: AgentsJSON) {
+            home = j["home"].str ?? ""
+            projects = j["projects"].array.map(Project.init)
+            unfiled = j["unfiled"].array.map(Chat.init)
+            archived = j["archived"].int ?? 0
+        }
+        var allChats: [Chat] { projects.flatMap(\.chats) + unfiled }
+        /// 欢迎页和文件夹选择器里的"最近项目"（和网页一样：有对话或手动添加的，最多 6 个）
+        var recentProjects: [Project] { Array(projects.filter { !$0.chats.isEmpty || $0.added }.prefix(6)) }
+    }
+
+    /// GET /agents/api/archive（这台机器上所有助手和账户的归档对话）
+    struct Archive: Sendable {
+        var items: [Chat]
+        var errors: [String]
+        var error: String?
+        init(_ j: AgentsJSON) {
+            items = j["items"].array.map(Chat.init)
+            errors = j["errors"].array.map { "Couldn't read \(Engine(rawValue: $0["engine"].str ?? "")?.title ?? ($0["engine"].str ?? "")): \($0["error"].str ?? "")" }
+        }
+        init(error: String) { items = []; errors = []; self.error = error }
     }
 
     struct ModelInfo: Identifiable, Hashable, Sendable {

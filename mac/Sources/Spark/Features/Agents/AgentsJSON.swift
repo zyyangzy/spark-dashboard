@@ -140,6 +140,24 @@ enum AgentsFmt {
         return date.formatted(.dateTime.month(.abbreviated).day())
     }
 
+    /// 侧栏行尾的短时间（和网页一样）：now / 3m / 2h / 4d / Nov 24
+    static func agoShort(_ t: Double?) -> String {
+        guard let t, t > 0 else { return "" }
+        let d = Date().timeIntervalSince1970 - t
+        if d < 60 { return String(localized: "now") }
+        if d < 3600 { return "\(Int(d / 60))m" }
+        if d < 86400 { return "\(Int(d / 3600))h" }
+        if d < 7 * 86400 { return "\(Int(d / 86400))d" }
+        return Date(timeIntervalSince1970: t).formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    /// 家目录换成 ~
+    static func tilde(_ p: String?, home: String) -> String {
+        guard let p else { return "" }
+        if !home.isEmpty, p == home || p.hasPrefix(home + "/") { return "~" + p.dropFirst(home.count) }
+        return p
+    }
+
     /// 路径的最后一段
     static func base(_ p: String?) -> String {
         guard let p, !p.isEmpty else { return "~" }

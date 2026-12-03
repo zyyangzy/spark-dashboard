@@ -182,8 +182,8 @@ extension AgentsStore {
             // 第一次拿到账户、或当前账户变了：历史 / 模型按账户重新加载
             let after = Set(info.accounts.filter(\.active).map(\.id))
             if before != after, t == target {
-                if before != nil { history["\(t)|\(engine.rawValue)"] = nil; models["\(t)|\(engine.rawValue)"] = nil }
-                Task { await loadHistory() }
+                if before != nil { models["\(t)|\(engine.rawValue)"] = nil }
+                Task { await loadSidebar(refresh: true) }
                 Task { await loadModels(t, engine, force: true) }
             }
         } catch {
@@ -472,10 +472,8 @@ struct AgentsAccountsSheet: View {
                             Text("No accounts yet.").foregroundStyle(.secondary)
                         }
                         ForEach(list) { a in row(a) }
-                    } header: {
-                        Label(e.title, systemImage: e.symbol)
-                    } footer: {
-                        if store.accounts[target]?.installed[e.rawValue] != false {
+                        // 按钮放在同一张卡片里（每个 agent 一样），不放在分组的页脚
+                        if store.accounts[target] != nil && store.accounts[target]?.installed[e.rawValue] != false {
                             HStack(spacing: 8) {
                                 Spacer()
                                 Button("Add Existing Folder…") { folderPath = ""; folderLabel = ""; addingFolder = e }
@@ -483,6 +481,8 @@ struct AgentsAccountsSheet: View {
                             }
                             .controlSize(.small)
                         }
+                    } header: {
+                        Label(e.title, systemImage: e.symbol)
                     }
                 }
             }
