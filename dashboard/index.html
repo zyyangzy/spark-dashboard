@@ -653,6 +653,7 @@
   html.wk header.top::before { -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-mask-image: none; mask-image: none;
                                background: linear-gradient(var(--edge-fade-wk) 70%, transparent); }
   :root, [data-theme="light"] { --edge-fade-wk: rgba(245,245,247,.97); } [data-theme="dark"] { --edge-fade-wk: rgba(0,0,0,.92); }
+  html.wk, html.wk body { overflow-anchor: none; }
   html.wk header.top .lg { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   .icon-btn { background: var(--glass); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge); }
   .icon-btn:hover { background: var(--glass-thick); }
@@ -1722,6 +1723,31 @@ addEventListener("touchend", () => { touching = Math.max(0, touching - 1); lastS
 addEventListener("touchcancel", () => { touching = 0; }, { passive: true });
 const busy = () => touching > 0 || performance.now() - lastScroll < 700;
 const idle = fn => (...a) => { if (!busy()) return fn(...a); };
+// Safari 不支持 CSS 滚动锚定：上方卡片因数据刷新变高/变矮时，下面的内容会整体跳一下。手动补上——
+// 记住视口里第一张完整卡片的位置，页面高度变化后把滚动位置补回去（ResizeObserver 在绘制前回调，看不到跳动）
+// 注意：新版 Safari 声称支持 overflow-anchor，实测仍会跳，所以 WebKit 一律用这里的手动锚定（并在 CSS 里关掉原生的，免得重复补偿）
+if (!CSS.supports("overflow-anchor", "auto") || document.documentElement.classList.contains("wk") || /(^|,)anchor(,|$)/.test(new URLSearchParams(location.search).get("dbg") || "")) {
+  let anchor = null, anchorTop = 0; const A = window.__anc = { fixes: 0, ro: 0 };
+  const pick = () => {
+    const hb = document.querySelector("header.top")?.getBoundingClientRect().bottom || 0;
+    anchor = null;
+    for (const c of document.querySelectorAll("main .page.on .card")) {
+      const r = c.getBoundingClientRect();
+      if (r.height && r.top >= hb - 1) { anchor = c; anchorTop = r.top; return; }
+    }
+  };
+  addEventListener("scroll", pick, { passive: true });
+  const ro = new ResizeObserver(() => { A.ro++; A.a = anchor ? (anchor.querySelector("h2,h3")?.textContent || "?").trim().slice(0, 10) : "-";
+    if (anchor && anchor.isConnected && anchor.offsetParent) {
+      const d = anchor.getBoundingClientRect().top - anchorTop;
+      if (Math.abs(d) >= 1) { scrollBy(0, d); A.fixes++; A.last = Math.round(d); }
+    }
+    pick();
+  });
+  addEventListener("DOMContentLoaded", () => { const m = document.querySelector("main"); if (m) ro.observe(m); pick(); });
+}
+if ((new URLSearchParams(location.search).get("dbg") || "").includes("jiggle"))   // 测试：每 3 秒让第一张卡片变高/变矮 60px
+  setInterval(() => { const c = document.querySelector("main .page.on .card"); if (c) c.style.marginBottom = c.style.marginBottom ? "" : "60px"; }, 3000);
 // ?dbg=hud：左下角显示诊断数据（主线程帧间隔、滚动事件、刷新次数），排查 Safari 卡顿用
 if (document.documentElement.classList.contains("dbg-hud")) {
   const hud = document.createElement("pre"), st = { ticks: 0, skip: 0, scroll: 0, touch: 0, gap: 0, gaps: [], lastF: performance.now(), sy: 0 };
@@ -1733,7 +1759,16 @@ if (document.documentElement.classList.contains("dbg-hud")) {
   const f = now => { const d = now - st.lastF; st.lastF = now; if (d > st.gap) st.gap = d; requestAnimationFrame(f); };
   requestAnimationFrame(f);
   setInterval(() => { st.gaps.unshift(Math.round(st.gap)); st.gaps.length = Math.min(st.gaps.length, 8); st.gap = 0;
-    hud.textContent = `tick ${st.ticks} skip ${st.skip}  scrollEv ${st.scroll} touch ${st.touch}/${touching}\ny ${Math.round(scrollY)} busy ${busy() ? 1 : 0}\nmaxFrameGap/s ${st.gaps.join(" ")}`; }, 250);
+    const vv = window.visualViewport, sc = vv ? +vv.scale.toFixed(3) : 1, sw = document.documentElement.scrollWidth;
+    st.scMin = Math.min(st.scMin ?? sc, sc); st.scMax = Math.max(st.scMax ?? sc, sc); st.swMax = Math.max(st.swMax || 0, sw);
+    if (sw > innerWidth + 1) { const W = document.documentElement.clientWidth; for (const e of document.querySelectorAll("body *")) { const r = e.getBoundingClientRect(); if (r.width && r.right > W + 1) { st.wide = (e.id ? "#" + e.id : e.tagName.toLowerCase()) + "." + [...e.classList].slice(0, 2).join(".") + " " + Math.round(r.right - W); break; } } }
+    hud.textContent = `tick ${st.ticks} skip ${st.skip}  scrollEv ${st.scroll} touch ${st.touch}/${touching}\ny ${Math.round(scrollY)} busy ${busy() ? 1 : 0}\nmaxFrameGap/s ${st.gaps.join(" ")}\nscale ${sc} [${st.scMin}-${st.scMax}] iw ${innerWidth} sw ${sw} max ${st.swMax}\nwide ${st.wide || "-"} anc ${JSON.stringify(window.__anc || "off")} oa ${CSS.supports("overflow-anchor", "auto")}\n${(st.log || []).slice(-6).join("\n")}`; }, 250);
+  addEventListener("load", () => { st.log = []; const hs = new Map();
+    const name = e => (e.id ? "#" + e.id : "") + (e.querySelector("h2,h3,.card-h,.title")?.textContent.trim().slice(0, 14) || e.className.slice(0, 14));
+    const ro2 = new ResizeObserver(es => es.forEach(x => { const e = x.target, h = Math.round(e.offsetHeight), o = hs.get(e);
+      if (o !== undefined && Math.abs(o - h) > 2) { st.log.push(`${Math.round(performance.now() / 1000)}s ${name(e)} ${o}->${h}`); if (st.log.length > 30) st.log.shift(); } hs.set(e, h); }));
+    document.querySelectorAll("#page-overview .card, #page-overview canvas").forEach(e => ro2.observe(e)); });
+  if (document.documentElement.classList.contains("dbg-auto")) { let dir = 1; setInterval(() => { if (performance.now() % 4000 > 2000) return; if (scrollY + innerHeight >= document.documentElement.scrollHeight - 2) dir = -1; else if (scrollY <= 0) dir = 1; scrollBy(0, dir * 12); }, 16); }
 }
 function put(id, html) { if (last[id] !== html) { last[id] = html; $(id).innerHTML = html; } }
 
