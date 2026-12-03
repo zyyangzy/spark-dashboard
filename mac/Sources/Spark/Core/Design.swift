@@ -41,7 +41,7 @@ struct Card<Content: View, Accessory: View>: View {
             content
         }
         .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)   // 在等高网格里撑满整行高度
         .cardBackground()
     }
 }

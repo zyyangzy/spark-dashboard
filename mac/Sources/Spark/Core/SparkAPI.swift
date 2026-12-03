@@ -15,6 +15,15 @@ struct Stats: Decodable {
     var hostname: String?
     var uptime: Double?
     var updates: Int?
+    var desktop: Desktop?
+    var screen: Screen?
+    var boost: Boost?
+    var modelsLoaded: [LoadedModel]?
+
+    struct Desktop: Decodable { var active: Bool?; var control: Bool? }
+    struct Screen: Decodable { var off: Bool?; var service: Bool? }
+    struct Boost: Decodable { var service: Bool?; var on: Bool?; var pl1W: Double?; var socC: Double?; var action: String? }
+    struct LoadedModel: Decodable, Identifiable { var name: String; var size: Double?; var id: String { name } }
 
     struct GPU: Decodable {
         var name: String?
@@ -67,6 +76,7 @@ struct Stats: Decodable {
         var ok: Bool?
         var tab: String?
         var open: String?
+        var installed: Bool?
         var id: String { name }
     }
     struct Container: Decodable, Identifiable {
@@ -75,6 +85,7 @@ struct Stats: Decodable {
         var image: String?
         var state: String?
         var status: String?
+        var ports: [Int]?
     }
     struct VLLM: Decodable {
         var name: String?
@@ -118,6 +129,24 @@ struct SparkAPI {
         d.keyDecodingStrategy = .convertFromSnakeCase
         return d
     }()
+
+    /// 网页服务的地址（和网页版一致）：Open WebUI 走 Tailscale 的 8443 端口，Jupyter / VS Code 走 /open/ 跳转
+    static func serviceURL(_ key: String) -> URL? {
+        switch key {
+        case "webui":
+            var c = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+            c?.port = 8443
+            c?.path = "/"
+            return c?.url
+        case "jupyter": return url("/open/jupyter")
+        case "code": return url("/open/code")
+        default: return nil
+        }
+    }
+
+    /// Spark 本机上某个端口的服务（模型 API 等）。这些端口只在 Spark 本机监听，从别的电脑访问需要经 SSH 转发，
+    /// 所以界面上只显示端口并提供"复制地址"，不直接打开。
+    static func localEndpoint(_ port: Int) -> String { "http://localhost:\(port)" }
 
     static func url(_ path: String) -> URL {
         URL(string: path, relativeTo: baseURL)!.absoluteURL

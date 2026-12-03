@@ -1,60 +1,109 @@
 import SwiftUI
 import Charts
 
-/// 概览：内容层用普通卡片（不用玻璃）；玻璃只在系统的侧边栏和工具栏上。
+/// 概览：布局和网页版一致——
+///   GPU · CPU · 内存 · 存储
+///   网络 · 服务 + GPU 进程 · 快捷操作
+///   远程 GPU
+///   运行中的模型 · 运行中的容器
+/// 内容层用普通卡片（不用玻璃）；玻璃只在系统的侧边栏和工具栏上。
 struct OverviewView: View {
     @Environment(StatsStore.self) private var store
     @Environment(AppState.self) private var app
-    private func open(_ p: Page) { app.page = p }
-
-    private let columns = [GridItem(.adaptive(minimum: 280, maximum: 520), spacing: 16, alignment: .top)]
+    @State private var servers = OverviewServers()
+    @State private var showShare = false
 
     var body: some View {
-        ScrollView {
-            if let s = store.stats {
-                VStack(spacing: 16) {
-                    MemoryCard(stats: s)
-                    LazyVGrid(columns: columns, spacing: 16) {
-                        GPUCard(stats: s)
-                        CPUCard(stats: s)
-                        NetworkCard(stats: s)
-                        StorageCard(stats: s)
-                        ServicesCard(stats: s, open: { app.page = $0 })
-                        ProcessesCard(stats: s)
-                        ContainersCard(stats: s, open: { app.page = $0 })
+        GeometryReader { geo in
+            ScrollView {
+                if let s = store.stats {
+                    let w = geo.size.width - Spark.pagePadding * 2
+                    let wide = w > 1050, medium = w > 700
+                    VStack(spacing: Spark.gridSpacing) {
+                        EqualRows(columns: wide ? 4 : 2) {
+                            GPUCard(stats: s)
+                            CPUCard(stats: s)
+                            MemoryCard(stats: s)
+                            StorageCard(stats: s)
+                        }
+                        EqualRows(columns: wide ? 3 : medium ? 2 : 1) {
+                            NetworkCard(stats: s)
+                            VStack(spacing: Spark.gridSpacing) {
+                                ServicesCard(stats: s)
+                                ProcessesCard(stats: s)
+                            }
+                            QuickActionsCard(stats: s, showShare: $showShare)
+                        }
+                        RemoteGPUsCard(servers: servers, open: { app.page = .servers })
+                        EqualRows(columns: medium ? 2 : 1) {
+                            RunningModelsCard(stats: s, remote: servers.deployments, open: { app.page = .models })
+                            ContainersCard(stats: s, open: { app.page = .docker })
+                        }
                     }
+                    .padding(Spark.pagePadding)
+                } else {
+                    ContentUnavailableView {
+                        Label(store.error == nil ? "Connecting to Spark…" : "Can't Reach Spark", systemImage: "bolt.horizontal.circle")
+                    } description: {
+                        Text(store.error ?? SparkAPI.baseURL.absoluteString)
+                    } actions: {
+                        SettingsLink { Text("Open Settings…") }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 400)
                 }
-                .padding(20)
-            } else {
-                ContentUnavailableView {
-                    Label(store.error == nil ? "Connecting to Spark…" : "Can't reach Spark", systemImage: "bolt.horizontal.circle")
-                } description: {
-                    Text(store.error ?? SparkAPI.baseURL.absoluteString)
-                } actions: {
-                    SettingsLink { Text("Open Settings…") }
-                }
-                .frame(maxWidth: .infinity, minHeight: 400)
             }
+            .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "overviewBottom") ? .bottom : .top)   // 调试截图用
         }
         .navigationTitle("Overview")
         .navigationSubtitle(subtitle)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    Task { await store.refresh() }
+                    Task { await store.refresh(); await servers.load() }
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
                 .help("Refresh now")
             }
         }
+        .sheet(isPresented: $showShare) { ShareSheet() }
+        .task { await servers.poll() }
+        .onChange(of: app.refreshRequest) { Task { await servers.load() } }
+        .focusedSceneValue(\.pageCommands, PageCommands(menu: "Spark", items: [
+            PageCommand("Share This Spark…") { showShare = true },
+        ]))
     }
 
     private var subtitle: String {
         guard let s = store.stats else { return "" }
-        var parts = ["Up " + Fmt.uptime(s.uptime)]
-        if let u = s.updates, u > 0 { parts.append("\(u) updates available") }
+        var parts = [String(localized: "Up \(Fmt.uptime(s.uptime))")]
+        if let u = s.updates, u > 0 { parts.append(String(localized: "\(u) updates available")) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// 等高的网格行：每行 columns 个，同一行的卡片一样高（网页版的卡片也是对齐的）
+struct EqualRows<Content: View>: View {
+    let columns: Int
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Group(subviews: content) { subs in
+            let rows = stride(from: 0, to: subs.count, by: max(columns, 1)).map { Array(subs[$0..<min($0 + columns, subs.count)]) }
+            Grid(alignment: .topLeading, horizontalSpacing: Spark.gridSpacing, verticalSpacing: Spark.gridSpacing) {
+                ForEach(rows.indices, id: \.self) { r in
+                    GridRow {
+                        ForEach(rows[r].indices, id: \.self) { i in
+                            rows[r][i]
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        }
+                        if rows[r].count < columns {
+                            ForEach(0..<(columns - rows[r].count), id: \.self) { _ in Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -84,72 +133,15 @@ struct Sparkline: View {
     }
 }
 
-// MARK: - 统一内存（签名元素）
-
-struct MemoryCard: View {
-    @Environment(StatsStore.self) private var store
-    let stats: Stats
-
-    private func color(_ s: StatsStore.Segment, _ i: Int) -> Color {
-        switch s.kind {
-        case .model: return [Color.accentColor, .teal, .indigo, .cyan, .mint][i % 5]
-        case .other: return .gray
-        case .cache: return .gray.opacity(0.45)
-        case .free: return .gray.opacity(0.15)
-        }
-    }
-
-    var body: some View {
-        let segs = store.memorySegments
-        let total = stats.mem?.total ?? 1
-        Card(title: "Unified memory", symbol: "memorychip") {
-            Badge(text: String(localized: "CPU + GPU shared"))
-        } content: {
-            HStack(alignment: .firstTextBaseline) {
-                BigNumber(value: Fmt.gb(stats.mem?.used), unit: "/ \(Fmt.gb(stats.mem?.total)) GB")
-                Spacer()
-                Text("Swap \(Fmt.gb(stats.mem?.swapUsed)) / \(Fmt.gb(stats.mem?.swapTotal)) GB")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            }
-            GeometryReader { g in
-                HStack(spacing: 2) {
-                    ForEach(Array(segs.enumerated()), id: \.element.id) { i, s in
-                        Rectangle()
-                            .fill(color(s, i))
-                            .frame(width: max(0, g.size.width * s.bytes / total - 2))
-                            .help("\(s.name) · \(Fmt.gb(s.bytes)) GB")
-                    }
-                }
-            }
-            .frame(height: 14)
-            .clipShape(.capsule)
-            .animation(.smooth, value: segs.map(\.bytes))
-            .accessibilityElement()
-            .accessibilityLabel("Memory \(Fmt.gb(stats.mem?.used)) of \(Fmt.gb(stats.mem?.total)) gigabytes used")
-
-            FlowLegend(items: segs.enumerated().map { i, s in (s.kind == .other ? String(localized: "Other apps") : s.kind == .cache ? String(localized: "Cache") : s.kind == .free ? String(localized: "Free") : s.name, Fmt.gb(s.bytes) + " GB", color(s, i)) })
+private func tempBadge(_ t: Double?) -> some View {
+    Group {
+        if let t {
+            Badge(text: "\(Int(t))°C", tint: t >= 85 ? .red : t >= 70 ? .orange : nil)
         }
     }
 }
 
-struct FlowLegend: View {
-    let items: [(String, String, Color)]
-    var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 18, alignment: .leading)], alignment: .leading, spacing: 6) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, it in
-                HStack(spacing: 7) {
-                    RoundedRectangle(cornerRadius: 2.5).fill(it.2).frame(width: 9, height: 9)
-                    Text(it.0).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 6)
-                    Text(it.1).monospacedDigit().foregroundStyle(.secondary)
-                }
-                .font(.callout)
-            }
-        }
-    }
-}
-
-// MARK: - 其它卡片
+// MARK: - 第一行
 
 struct GPUCard: View {
     @Environment(StatsStore.self) private var store
@@ -157,7 +149,7 @@ struct GPUCard: View {
     var body: some View {
         let g = stats.gpu
         Card(title: "GPU", symbol: "cpu") {
-            if let t = g?.temp { Badge(text: "\(Int(t))°C") }
+            tempBadge(g?.temp)
         } content: {
             BigNumber(value: "\(Int(g?.util ?? 0))", unit: "%")
             Sparkline(values: store.gpuHistory, maxY: 100)
@@ -177,7 +169,7 @@ struct CPUCard: View {
     var body: some View {
         let c = stats.cpu
         Card(title: "CPU", symbol: "cpu.fill") {
-            if let t = c?.temp { Badge(text: "\(Int(t))°C") }
+            tempBadge(c?.temp)
         } content: {
             BigNumber(value: "\(Int(c?.util ?? 0))", unit: "%")
             Sparkline(values: store.cpuHistory, maxY: 100, color: .orange)
@@ -193,49 +185,83 @@ struct CPUCard: View {
 struct CoreGrid: View {
     let cores: [Double]
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 10), spacing: 4) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 10), spacing: 3) {
             ForEach(Array(cores.enumerated()), id: \.offset) { _, v in
                 ZStack(alignment: .bottom) {
-                    RoundedRectangle(cornerRadius: 3).fill(.quaternary.opacity(0.5))
-                    RoundedRectangle(cornerRadius: 3).fill(Color.orange.gradient)
-                        .frame(height: max(0, 18 * min(v, 100) / 100))
+                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(.quaternary.opacity(0.5))
+                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color.orange.gradient)
+                        .frame(height: max(0, 16 * min(v, 100) / 100))
                 }
-                .frame(height: 18)
+                .frame(height: 16)
+                .help(String(format: "%.0f%%", v))
             }
         }
         .accessibilityHidden(true)
     }
 }
 
-struct NetworkCard: View {
+/// 统一内存（签名元素）：各模型 → 其它程序 → 缓存 → 空闲
+struct MemoryCard: View {
     @Environment(StatsStore.self) private var store
     let stats: Stats
+
+    static func color(_ s: StatsStore.Segment, _ i: Int) -> Color {
+        switch s.kind {
+        case .model: return [Color.accentColor, .teal, .indigo, .cyan, .mint][i % 5]
+        case .other: return .gray
+        case .cache: return .gray.opacity(0.45)
+        case .free: return .gray.opacity(0.15)
+        }
+    }
+
+    private func name(_ s: StatsStore.Segment) -> String {
+        switch s.kind {
+        case .model: s.name
+        case .other: String(localized: "Other apps")
+        case .cache: String(localized: "Cache")
+        case .free: String(localized: "Free")
+        }
+    }
+
     var body: some View {
-        let n = stats.net
-        Card(title: "Network", symbol: "wifi") {
-            if n?.internet?.ok == true { Label("Online", systemImage: "circle.fill").labelStyle(StatusDotStyle(color: .green)) }
-            else { Label("Offline", systemImage: "circle.fill").labelStyle(StatusDotStyle(color: .red)) }
+        let segs = store.memorySegments
+        let total = stats.mem?.total ?? 1
+        Card(title: "Memory", symbol: "memorychip") {
+            Badge(text: String(localized: "CPU + GPU shared"))
         } content: {
-            HStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Label("Down", systemImage: "arrow.down").font(.caption).foregroundStyle(.secondary)
-                    Text(Fmt.rate(n?.rx)).font(.title2.weight(.semibold)).fontDesign(.rounded).monospacedDigit()
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Label("Up", systemImage: "arrow.up").font(.caption).foregroundStyle(.secondary)
-                    Text(Fmt.rate(n?.tx)).font(.title2.weight(.semibold)).fontDesign(.rounded).monospacedDigit()
+            BigNumber(value: Fmt.gb(stats.mem?.used), unit: "/ \(Fmt.gb(stats.mem?.total)) GB")
+            GeometryReader { g in
+                HStack(spacing: 1.5) {
+                    ForEach(Array(segs.enumerated()), id: \.element.id) { i, s in
+                        Rectangle()
+                            .fill(Self.color(s, i))
+                            .frame(width: max(0, g.size.width * s.bytes / total - 1.5))
+                            .help("\(name(s)) · \(Fmt.gb(s.bytes)) GB")
+                    }
                 }
             }
-            ZStack {
-                Sparkline(values: store.rxHistory, maxY: max((store.rxHistory + store.txHistory).max() ?? 1, 50_000) * 1.15)
-                Sparkline(values: store.txHistory, maxY: max((store.rxHistory + store.txHistory).max() ?? 1, 50_000) * 1.15, color: .purple)
+            .frame(height: 12)
+            .clipShape(.capsule)
+            .animation(.smooth, value: segs.map(\.bytes))
+            .accessibilityElement()
+            .accessibilityLabel("Memory \(Fmt.gb(stats.mem?.used)) of \(Fmt.gb(stats.mem?.total)) gigabytes used")
+
+            VStack(spacing: 5) {
+                ForEach(Array(segs.enumerated()), id: \.element.id) { i, s in
+                    HStack(spacing: 7) {
+                        RoundedRectangle(cornerRadius: 2.5).fill(Self.color(s, i)).frame(width: 9, height: 9)
+                        Text(name(s)).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 6)
+                        Text(Fmt.gb(s.bytes) + " GB").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                HStack {
+                    Text("Swap").foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(Fmt.gb(stats.mem?.swapUsed)) / \(Fmt.gb(stats.mem?.swapTotal)) GB").monospacedDigit().foregroundStyle(.secondary)
+                }
             }
-            KV(rows: [
-                ("Wi-Fi", n?.wifi?.ssid ?? n?.dev ?? "–"),
-                ("Signal", n?.wifi?.signal.map { "\($0)%" } ?? "–"),
-                ("Latency", n?.internet?.latency.map { "\($0) ms" } ?? "–"),
-                ("Tailscale", stats.tailscale.map { "\($0.state ?? "–") · \($0.online ?? 0)/\($0.peers ?? 0)" } ?? "–"),
-            ])
+            .font(.callout)
         }
     }
 }
@@ -246,7 +272,7 @@ struct StorageCard: View {
         let d = stats.disk
         let frac = (d?.used ?? 0) / max(d?.total ?? 1, 1)
         Card(title: "Storage", symbol: "internaldrive") {
-            Badge(text: "\(Int(frac * 100))%")
+            Badge(text: "\(Int(frac * 100))%", tint: frac > 0.9 ? .red : nil)
         } content: {
             BigNumber(value: String(format: "%.0f", (d?.used ?? 0) / 1_073_741_824), unit: "GB / " + Fmt.bytes(d?.total))
             ProgressView(value: frac).tint(frac > 0.9 ? .red : .accentColor)
@@ -259,47 +285,96 @@ struct StorageCard: View {
     }
 }
 
-struct ServicesCard: View {
-    let stats: Stats
-    var open: (Page) -> Void
-    @Environment(\.openURL) private var openURL
+// MARK: - 第二行
 
-    private func symbol(_ name: String) -> String {
-        switch name.lowercased() {
-        case let n where n.contains("ollama"): return "cube.transparent"
-        case let n where n.contains("docker"): return "shippingbox"
-        case let n where n.contains("webui"): return "bubble.left"
-        case let n where n.contains("jupyter"): return "book.pages"
-        case let n where n.contains("code"): return "chevron.left.forwardslash.chevron.right"
-        case let n where n.contains("opencode"): return "terminal"
-        default: return "app.dashed"
+struct NetworkCard: View {
+    @Environment(StatsStore.self) private var store
+    let stats: Stats
+    var body: some View {
+        let n = stats.net
+        let top = max((store.rxHistory + store.txHistory).max() ?? 1, 50_000) * 1.15
+        Card(title: "Network", symbol: "wifi") {
+            if n?.internet?.ok == true { StatusLabel(text: String(localized: "Online"), state: .ok).font(.caption) }
+            else { StatusLabel(text: String(localized: "Offline"), state: .bad) }
+        } content: {
+            HStack(spacing: 28) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Down", systemImage: "arrow.down").font(.caption).foregroundStyle(.secondary)
+                    Text(Fmt.rate(n?.rx)).font(.title2.weight(.semibold)).fontDesign(.rounded).monospacedDigit()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Up", systemImage: "arrow.up").font(.caption).foregroundStyle(.secondary)
+                    Text(Fmt.rate(n?.tx)).font(.title2.weight(.semibold)).fontDesign(.rounded).monospacedDigit()
+                }
+            }
+            ZStack {
+                Sparkline(values: store.rxHistory, maxY: top)
+                Sparkline(values: store.txHistory, maxY: top, color: .purple)
+            }
+            KV(rows: [
+                ("Wi-Fi", n?.wifi?.ssid ?? n?.dev ?? "–"),
+                ("Signal", n?.wifi?.signal.map { "\($0)%" } ?? "–"),
+                ("Latency", n?.internet?.latency.map { "\($0) ms" } ?? "–"),
+            ])
+            if let ts = stats.tailscale {
+                HStack(spacing: 10) {
+                    AppTile(symbol: "point.3.connected.trianglepath.dotted", color: .indigo, size: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Tailscale").font(.callout.weight(.medium))
+                        Text("\(ts.online ?? 0)/\(ts.peers ?? 0) devices online").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    StatusLabel(text: ts.state == "Running" ? String(localized: "Connected") : (ts.state ?? "–"), state: ts.state == "Running" ? .ok : .off)
+                        .font(.caption)
+                }
+                .padding(10)
+                .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 12, style: .continuous))
+            }
         }
     }
+}
+
+/// 服务：和网页版一样只放有网页界面的应用，样式是应用图标
+struct ServicesCard: View {
+    let stats: Stats
+    @Environment(\.openURL) private var openURL
+
+    private static let apps: [(key: String, label: String, symbol: String, color: Color, tip: LocalizedStringKey)] = [
+        ("webui", "WebUI", "bubble.left.and.bubble.right.fill", Color(red: 0.04, green: 0.52, blue: 1), "Chat with local models"),
+        ("jupyter", "Jupyter", "book.closed.fill", Color(red: 1, green: 0.58, blue: 0), "PyTorch + CUDA notebooks"),
+        ("code", "VS Code", "chevron.left.forwardslash.chevron.right", Color(red: 0.35, green: 0.34, blue: 0.84), "VS Code in the browser"),
+    ]
 
     var body: some View {
         Card(title: "Services", symbol: "square.stack.3d.up") {
-            VStack(spacing: 2) {
-                ForEach(stats.services ?? []) { s in
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(Self.apps, id: \.key) { app in
+                    let svc = stats.services?.first { $0.open == app.key }
+                    let ok = svc?.ok == true
                     Button {
-                        if let t = s.tab, let p = Page(rawValue: t) { open(p) }
-                        else if let o = s.open { openURL(SparkAPI.url("/\(o)/")) }
+                        if let u = SparkAPI.serviceURL(app.key) { openURL(u) }
                     } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: symbol(s.name))
-                                .frame(width: 26, height: 26)
-                                .foregroundStyle(.white)
-                                .background(Color.accentColor.gradient, in: .rect(cornerRadius: 7))
-                            Text(s.name)
-                            Spacer()
-                            Text(s.ok == true ? "Running" : "Stopped")
-                                .font(.callout)
-                                .foregroundStyle(s.ok == true ? Color.green : Color.secondary)
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        VStack(spacing: 6) {
+                            AppTile(symbol: app.symbol, color: app.color, size: 48)
+                                .saturation(ok ? 1 : 0)
+                                .opacity(ok ? 1 : 0.55)
+                                .overlay(alignment: .bottomTrailing) {
+                                    Circle().fill(ok ? Color.green : Color.red)
+                                        .frame(width: 13, height: 13)
+                                        .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2.5))
+                                        .offset(x: 4, y: 4)
+                                }
+                            Text(app.label).font(.callout.weight(.medium))
+                            Text(ok ? "Running" : svc?.installed == false ? "Not Installed" : "Not Running")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
                         .contentShape(.rect)
-                        .padding(.vertical, 4)
                     }
                     .buttonStyle(.plain)
+                    .disabled(svc == nil || (!ok && svc?.installed == false))
+                    .help(app.tip)
                 }
             }
         }
@@ -308,45 +383,440 @@ struct ServicesCard: View {
 
 struct ProcessesCard: View {
     let stats: Stats
+    @State private var confirm: Stats.GPUApp?
+
     var body: some View {
         let apps = (stats.gpu?.apps ?? []).sorted { ($0.memMib ?? 0) > ($1.memMib ?? 0) }
         let containers = stats.containers ?? []
-        Card(title: "GPU processes", symbol: "list.bullet") {
+        Card(title: "GPU Processes", symbol: "list.bullet") {
             if apps.isEmpty {
-                Text("No processes on the GPU").foregroundStyle(.secondary).font(.callout)
+                EmptyNote(text: "No processes on the GPU")
             }
-            ForEach(apps) { a in
-                let cname = a.container.flatMap { cid in containers.first { $0.id.hasPrefix(cid) || cid.hasPrefix($0.id) }?.name }
-                HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(cname ?? a.name ?? "–").lineLimit(1)
-                        Text("\(a.name ?? "") · PID \(a.pid ?? "–")").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            VStack(spacing: 0) {
+                ForEach(Array(apps.enumerated()), id: \.element.id) { i, a in
+                    let cname = a.container.flatMap { cid in containers.first { $0.id.hasPrefix(cid) || cid.hasPrefix($0.id) }?.name }
+                    if i > 0 { Divider() }
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(cname ?? a.name ?? "–").lineLimit(1)
+                            Text("\(a.name ?? "") · PID \(a.pid ?? "–") · \(String(format: "%.1f GB", (a.memMib ?? 0) / 1024))")
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        }
+                        Spacer(minLength: 8)
+                        Button(cname != nil ? "Stop Container" : "End") { confirm = a }
+                            .controlSize(.small)
+                            .disabled(stats.desktop?.control == false && cname == nil)
                     }
-                    Spacer()
-                    Text(String(format: "%.1f GB", (a.memMib ?? 0) / 1024)).monospacedDigit().foregroundStyle(.secondary)
+                    .font(.callout)
+                    .padding(.vertical, 7)
                 }
-                .font(.callout)
             }
+        }
+        .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { a in
+            Button(a.container != nil ? "Stop Container" : "End Process", role: .destructive) {
+                perform(a.container != nil ? String(localized: "Container stopped") : String(localized: "Process ended")) {
+                    try await SparkAPI.post("/api/gpu/kill", ["pid": a.pid ?? ""])
+                    try? await Task.sleep(for: .seconds(1.5))
+                    await StatsStore.shared.refresh()
+                }
+            }
+        } message: { a in
+            Text(a.container != nil ? "This frees its GPU memory." : "It gets SIGTERM, then SIGKILL after 5 seconds.")
+        }
+    }
+
+    private var confirmTitle: String {
+        guard let a = confirm else { return "" }
+        let cname = a.container.flatMap { cid in (stats.containers ?? []).first { $0.id.hasPrefix(cid) }?.name }
+        return cname.map { String(localized: "Stop the container \($0)?") } ?? String(localized: "End \(a.name ?? "") (PID \(a.pid ?? ""))?")
+    }
+}
+
+/// 快捷操作：和网页版一样——桌面 / 屏幕 / GPU 满功率 三个开关，分享，重启 / 关机
+struct QuickActionsCard: View {
+    let stats: Stats
+    @Binding var showShare: Bool
+    @State private var ask: Ask?
+
+    enum Ask: Identifiable { case desktopOff, desktopOn, reboot, poweroff; var id: Self { self } }
+
+    var body: some View {
+        let d = stats.desktop, sc = stats.screen, bo = stats.boost
+        let ctl = d?.control == true
+        Card(title: "Quick Actions", symbol: "bolt") {
+            VStack(spacing: 0) {
+                row(symbol: "display", color: .blue, title: "Desktop",
+                    sub: d?.active == true ? "On — lid opens to the GNOME desktop" : "Off — lid opens to a command-line login",
+                    isOn: Binding(get: { d?.active == true }, set: { ask = $0 ? .desktopOn : .desktopOff }), enabled: ctl)
+                Divider().padding(.leading, 46)
+                row(symbol: "sun.max.fill", color: .orange, title: "Screen",
+                    sub: sc?.off == true ? "Off — stays dark even with the lid open" : "On — closing the lid still turns it off",
+                    isOn: Binding(get: { sc?.off != true }, set: { on in
+                        perform(on ? String(localized: "Screen turned on") : String(localized: "Screen turned off")) {
+                            try await SparkAPI.post("/api/screen", ["off": !on]); await refreshSoon()
+                        }
+                    }), enabled: sc?.service != false)
+                Divider().padding(.leading, 46)
+                row(symbol: "bolt.fill", color: .pink, title: "GPU Full Power", sub: boostDesc(bo),
+                    isOn: Binding(get: { bo?.on == true && bo?.service == true }, set: { on in
+                        perform(on ? String(localized: "GPU full power on") : String(localized: "GPU full power off")) {
+                            try await SparkAPI.post("/api/boost", ["on": on]); await refreshSoon()
+                        }
+                    }), enabled: bo?.service == true)
+                .help("HP firmware lowers the SoC power limit from 80 W to 45 W after about 2 minutes of load. This keeps it at about 80 W (pauses at 95 °C).")
+                Divider().padding(.leading, 46)
+                Button { showShare = true } label: {
+                    HStack(spacing: 12) {
+                        AppTile(symbol: "globe", color: .green, size: 30)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Share").font(.callout.weight(.medium))
+                            Text("Share this Spark through a temporary public link").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .padding(.vertical, 9)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 12, style: .continuous))
+
+            HStack(spacing: 10) {
+                Button { ask = .reboot } label: { Label("Restart", systemImage: "arrow.clockwise").frame(maxWidth: .infinity) }
+                Button(role: .destructive) { ask = .poweroff } label: { Label("Shut Down", systemImage: "power").frame(maxWidth: .infinity) }
+            }
+            .controlSize(.large)
+            .disabled(!ctl)
+            if !ctl {
+                Text("To enable these controls, run install-power-control.sh once on the Spark.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .confirmationDialog(askTitle, isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), presenting: ask) { a in
+            switch a {
+            case .desktopOff:
+                Button("Turn Off Desktop", role: .destructive) { system("desktop-off", String(localized: "Desktop turned off")) }
+            case .desktopOn:
+                Button("Turn On Desktop") { system("desktop-on", String(localized: "Desktop turned on")) }
+            case .reboot:
+                Button("Restart", role: .destructive) { system("reboot", String(localized: "Restarting…")) }
+            case .poweroff:
+                Button("Shut Down", role: .destructive) { system("poweroff", String(localized: "Shutting down…")) }
+            }
+        } message: { a in
+            switch a {
+            case .desktopOff: Text("The GNOME session closes (unsaved work is lost) and the screen switches to a command-line login. This frees the GPU memory the desktop uses.")
+            case .desktopOn: Text("The GNOME desktop starts again.")
+            case .reboot: Text("The Spark restarts now. Running models and chats stop.")
+            case .poweroff: Text("You will need physical access to turn it back on.")
+            }
+        }
+    }
+
+    private var askTitle: String {
+        switch ask {
+        case .desktopOff: String(localized: "Turn off the desktop?")
+        case .desktopOn: String(localized: "Turn the desktop back on?")
+        case .reboot: String(localized: "Restart the Spark now?")
+        case .poweroff: String(localized: "Shut down the Spark now?")
+        case nil: ""
+        }
+    }
+
+    private func system(_ action: String, _ done: String) {
+        perform(done) { try await SparkAPI.post("/api/system", ["action": action]); await refreshSoon(2.5) }
+    }
+
+    private func refreshSoon(_ s: Double = 1.2) async {
+        try? await Task.sleep(for: .seconds(s))
+        await StatsStore.shared.refresh()
+    }
+
+    private func boostDesc(_ b: Stats.Boost?) -> LocalizedStringKey {
+        guard let b, b.service == true else { return "The spark-pl1d service is not running" }
+        let pl = Int(b.pl1W ?? 0), soc = Int(b.socC ?? 0)
+        if b.on != true { return "Off — firmware lowers the limit to 45 W under load (now \(pl) W)" }
+        if b.action == "hot" { return "Paused — SoC \(soc) °C, firmware is cooling it" }
+        return "On — power limit \(pl) W · SoC \(soc) °C"
+    }
+
+    private func row(symbol: String, color: Color, title: LocalizedStringKey, sub: LocalizedStringKey, isOn: Binding<Bool>, enabled: Bool) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: 12) {
+                AppTile(symbol: symbol, color: color, size: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.callout.weight(.medium))
+                    Text(sub).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
+        .disabled(!enabled)
+        .padding(.vertical, 9)
+    }
+}
+
+// MARK: - 远程 GPU
+
+struct OverviewRemoteServer: Decodable, Identifiable {
+    var name: String
+    var user: String?
+    var online: Bool?
+    var error: String?
+    var gpus: [GPU]?
+    var available: Int?
+    var mine: Int?
+    var total: Int?
+    var id: String { name }
+
+    struct GPU: Decodable, Identifiable {
+        var index: Int
+        var name: String?
+        var memTotal: Double?
+        var memUsed: Double?
+        var util: Double?
+        var temp: Double?
+        var status: String?
+        var users: [String]?
+        var id: Int { index }
+    }
+}
+
+struct OverviewDeployment: Decodable, Identifiable {
+    var model: String?
+    var engine: String?
+    var server: String?
+    var lport: Int?
+    var ready: Bool?
+    var id: String { "\(server ?? "")-\(model ?? "")-\(lport ?? 0)" }
+}
+
+@MainActor @Observable
+final class OverviewServers {
+    var list: [OverviewRemoteServer]?
+    var deployments: [OverviewDeployment] = []
+
+    func load() async {
+        if let l: [OverviewRemoteServer] = try? await SparkAPI.get("/api/servers") { list = l }
+        if let d: [OverviewDeployment] = try? await SparkAPI.get("/api/remote") { deployments = d }
+    }
+
+    func poll() async {
+        while !Task.isCancelled {
+            await load()
+            try? await Task.sleep(for: .seconds(15))
+        }
+    }
+}
+
+struct RemoteGPUsCard: View {
+    let servers: OverviewServers
+    var open: () -> Void
+    static let mine = Color.purple
+
+    var body: some View {
+        Card(title: "Remote GPUs", symbol: "server.rack") {
+            HStack(spacing: 12) {
+                legend(.green, "Available")
+                legend(Self.mine, "Mine")
+                legend(.red, "In Use")
+                Button("Manage", action: open).buttonStyle(.link)
+            }
+            .font(.caption)
+        } content: {
+            if let list = servers.list {
+                if list.isEmpty {
+                    HStack {
+                        Text("No servers yet.").foregroundStyle(.secondary)
+                        Button("Add Server…", action: open)
+                    }
+                    .font(.callout)
+                }
+                ForEach(list) { sv in
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Text(sv.name).font(.callout.weight(.semibold))
+                            if sv.online == true {
+                                StatusLabel(text: String(localized: "Online"), state: .ok).font(.caption)
+                            } else if sv.online == false {
+                                StatusLabel(text: String(localized: "Offline"), state: .bad).font(.caption)
+                            } else {
+                                ProgressView().controlSize(.mini)
+                            }
+                            if let t = sv.total, t > 0 {
+                                Badge(text: String(localized: "\(sv.available ?? 0)/\(t) available"), tint: .green)
+                                if let m = sv.mine, m > 0 { Badge(text: String(localized: "\(m) mine"), tint: Self.mine) }
+                            }
+                            Spacer()
+                        }
+                        if let gpus = sv.gpus, !gpus.isEmpty {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 10)], spacing: 10) {
+                                ForEach(gpus) { g in GPUTile(gpu: g, me: sv.user) }
+                            }
+                        } else {
+                            Text(sv.error ?? String(localized: "No GPUs found")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func legend(_ c: Color, _ t: LocalizedStringKey) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 2).fill(c).frame(width: 8, height: 8)
+            Text(t).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct GPUTile: View {
+    let gpu: OverviewRemoteServer.GPU
+    let me: String?
+
+    private var color: Color {
+        switch gpu.status {
+        case "available": .green
+        case "mine", "shared": RemoteGPUsCard.mine
+        case "busy": .red
+        default: .secondary
+        }
+    }
+    private var label: LocalizedStringKey {
+        switch gpu.status {
+        case "available": "Available"
+        case "mine": "Mine"
+        case "shared": "Mine + Others"
+        case "busy": "In Use"
+        default: "Unknown"
+        }
+    }
+
+    var body: some View {
+        let frac = (gpu.memUsed ?? 0) / max(gpu.memTotal ?? 1, 1)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("GPU \(gpu.index)").font(.callout.weight(.semibold))
+                Spacer()
+                Text(label).font(.caption2.weight(.semibold)).foregroundStyle(color)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(color.opacity(0.14), in: .capsule)
+            }
+            Text(gpu.name ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            ProgressView(value: frac).tint(color)
+            HStack {
+                Text(String(format: "%.1f / %.0f GB", (gpu.memUsed ?? 0) / 1024, (gpu.memTotal ?? 0) / 1024))
+                Spacer()
+                Text("\(Int(gpu.util ?? 0))% · \(gpu.temp.map { "\(Int($0))" } ?? "–")°C")
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            let users = gpu.users ?? []
+            Text(users.isEmpty ? " " : users.joined(separator: ", "))
+                .font(.caption2).foregroundStyle(users.contains(me ?? "\u{0}") ? RemoteGPUsCard.mine : .secondary)
+                .lineLimit(1)
+        }
+        .padding(10)
+        .background(color.opacity(0.06), in: .rect(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(color.opacity(0.25), lineWidth: 0.5))
+    }
+}
+
+// MARK: - 最后一行
+
+struct RunningModelsCard: View {
+    let stats: Stats
+    let remote: [OverviewDeployment]
+    var open: () -> Void
+
+    var body: some View {
+        let ollama = stats.modelsLoaded ?? []
+        let local = stats.vllm ?? []
+        let rem = remote.filter { $0.ready == true }
+        Card(title: "Running Models", symbol: "cube.transparent") {
+            Button("Manage", action: open).buttonStyle(.link).font(.caption)
+        } content: {
+            if ollama.isEmpty && local.isEmpty && rem.isEmpty {
+                EmptyNote(text: "No models running")
+            }
+            VStack(spacing: 0) {
+                ForEach(ollama) { m in
+                    modelRow(m.name, engine: "Ollama", trailing: m.size.map { Fmt.gb($0) + " GB" } ?? "", ports: [])
+                }
+                ForEach(Array(local.enumerated()), id: \.offset) { _, m in
+                    modelRow(m.model ?? m.name ?? "–", engine: m.engine == "tensorfold" ? "TensorFold" : "vLLM", trailing: "", ports: m.ports ?? [])
+                }
+                ForEach(rem) { r in
+                    modelRow(r.model ?? "–", engine: r.engine == "vllm" ? "vLLM" : "Ollama", server: r.server, trailing: "", ports: r.lport.map { [$0] } ?? [])
+                }
+            }
+        }
+    }
+
+    private func modelRow(_ name: String, engine: String, server: String? = nil, trailing: String, ports: [Int]) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(.green).frame(width: 7, height: 7)
+            Text(name).lineLimit(1).truncationMode(.middle)
+            Badge(text: engine, tint: .accentColor)
+            if let server { Badge(text: "@ \(server)", tint: RemoteGPUsCard.mine) }
+            Spacer(minLength: 8)
+            if !trailing.isEmpty { Text(trailing).foregroundStyle(.secondary).monospacedDigit() }
+            PortBadges(ports: ports)
+        }
+        .font(.callout)
+        .padding(.vertical, 6)
+    }
+}
+
+/// 端口：这些服务只在 Spark 本机监听，所以显示端口并能复制本机地址（和网页版的端口按钮对应）
+struct PortBadges: View {
+    let ports: [Int]
+    var body: some View {
+        ForEach(ports, id: \.self) { p in
+            Menu {
+                Button("Copy \(SparkAPI.localEndpoint(p))") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(SparkAPI.localEndpoint(p), forType: .string)
+                    Toasts.shared.show(String(localized: "Copied"))
+                }
+            } label: {
+                Text(verbatim: ":\(p)").font(.caption.monospacedDigit())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .fixedSize()
+            .help("Port \(p) on the Spark")
         }
     }
 }
 
 struct ContainersCard: View {
     let stats: Stats
-    var open: (Page) -> Void
+    var open: () -> Void
     var body: some View {
-        let list = (stats.containers ?? []).sorted { ($0.state == "running" ? 0 : 1) < ($1.state == "running" ? 0 : 1) }
-        Card(title: "Containers", symbol: "shippingbox") {
-            Button("Manage") { open(.docker) }.buttonStyle(.link)
+        let running = (stats.containers ?? []).filter { $0.state == "running" }
+        Card(title: "Running Containers", symbol: "shippingbox") {
+            Button("Manage", action: open).buttonStyle(.link).font(.caption)
         } content: {
-            ForEach(list.prefix(6)) { c in
-                HStack(spacing: 8) {
-                    Circle().fill(c.state == "running" ? Color.green : Color.secondary.opacity(0.5)).frame(width: 7, height: 7)
-                    Text(c.name ?? c.id).lineLimit(1)
-                    Spacer()
-                    Text(c.status ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if running.isEmpty { EmptyNote(text: "No running containers") }
+            VStack(spacing: 0) {
+                ForEach(running) { c in
+                    HStack(spacing: 8) {
+                        Circle().fill(.green).frame(width: 7, height: 7)
+                        Text(c.name ?? c.id).lineLimit(1)
+                        Text(c.image ?? "").font(.caption.monospaced()).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        PortBadges(ports: c.ports ?? [])
+                    }
+                    .font(.callout)
+                    .padding(.vertical, 6)
                 }
-                .font(.callout)
             }
         }
     }
