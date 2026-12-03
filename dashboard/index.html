@@ -1,32 +1,41 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Spark Dashboard</title>
 <script>
   // 尽早应用主题，避免闪烁
-  try { document.documentElement.dataset.theme = localStorage.getItem("spark-theme") || "dark"; } catch {}
-  const qp = new URLSearchParams(location.search);
-  if (qp.get("theme")) document.documentElement.dataset.theme = qp.get("theme");
+  // 外观跟随系统（HIG › Dark Mode：不提供 App 内单独的外观开关）；?theme=light|dark 仅用于调试/截图
+  const qp = new URLSearchParams(location.search), mq = matchMedia("(prefers-color-scheme: dark)");
+  const sysTheme = () => qp.get("theme") || (mq.matches ? "dark" : "light");
+  document.documentElement.dataset.theme = sysTheme();
+  try { localStorage.removeItem("spark-theme"); } catch {}
 </script>
 <style>
+  /* 设计令牌：所有文字色在对应底色上 ≥ 4.5:1（WCAG AA / HIG › Color） */
   :root, [data-theme="light"] {
-    --bg: #f3f4f1; --header: rgba(243,244,241,.86); --card: #ffffff; --sunken: #f7f8f5;
-    --text: #161a13; --muted: #6a7166; --faint: #9aa196; --line: #e4e7e0; --line-strong: #d3d8cd;
-    --accent: #76b900; --accent-ink: #3e6d00; --accent-soft: rgba(118,185,0,.12);
-    --bad: #d92d20; --bad-soft: rgba(217,45,32,.08); --warn: #c77700; --warn-soft: rgba(199,119,0,.1);
-    --mine: #2563eb; --mine-soft: rgba(37,99,235,.1);
-    --shadow: 0 1px 2px rgba(22,26,19,.04), 0 4px 14px rgba(22,26,19,.05);
-    --chip: #eef0eb;
+    --bg: #f2f3ef; --header: rgba(242,243,239,.82); --card: #ffffff; --sunken: #f6f7f4; --side: #e9ebe5;
+    --text: #141711; --muted: #5d6459; --faint: #676e63; --line: #e1e4dc; --line-strong: #cdd2c6;
+    --accent: #76b900; --on-accent: #0b0d09; --accent-ink: #3e6d00; --accent-soft: rgba(118,185,0,.13);
+    --bad: #c42b1c; --bad-soft: rgba(196,43,28,.08); --warn: #9a5b00; --warn-soft: rgba(199,119,0,.11);
+    --mine: #1d5fd6; --mine-soft: rgba(29,95,214,.09);
+    --shadow: 0 1px 2px rgba(20,23,17,.04), 0 2px 8px rgba(20,23,17,.04);
+    --chip: #ecefe8; --focus: #3e6d00;
+    --seg-gpu: #76b900; --seg-other: #5d6459; --seg-cache: #b9c0b2;
   }
   [data-theme="dark"] {
-    --bg: #0e100d; --header: rgba(14,16,13,.86); --card: #171a15; --sunken: #121411;
-    --text: #e8ebe4; --muted: #8e9689; --faint: #636a5f; --line: #262b23; --line-strong: #343a30;
-    --accent: #76b900; --accent-ink: #9ee233; --accent-soft: rgba(118,185,0,.16);
-    --bad: #f0524a; --bad-soft: rgba(240,82,74,.12); --warn: #f2a93b; --warn-soft: rgba(242,169,59,.12);
-    --mine: #60a5fa; --mine-soft: rgba(96,165,250,.14);
-    --shadow: none; --chip: #20241e;
+    --bg: #111310; --header: rgba(17,19,16,.8); --card: #1a1c19; --sunken: #151714; --side: #151714;
+    --text: #ecefe8; --muted: #a0a79b; --faint: #8a9285; --line: #282c26; --line-strong: #393e36;
+    --accent: #76b900; --on-accent: #0b0d09; --accent-ink: #9ee233; --accent-soft: rgba(118,185,0,.16);
+    --bad: #ff6961; --bad-soft: rgba(255,105,97,.12); --warn: #f2a93b; --warn-soft: rgba(242,169,59,.12);
+    --mine: #6ea8ff; --mine-soft: rgba(110,168,255,.14);
+    --shadow: none; --chip: #23261f; --focus: #9ee233;
+    --seg-gpu: #76b900; --seg-other: #a0a79b; --seg-cache: #4a5045;
+  }
+  @media (prefers-contrast: more) {
+    :root, [data-theme="light"] { --muted: #3f453c; --faint: #4b5148; --line: #b9bfb2; --line-strong: #8f968a; }
+    [data-theme="dark"] { --muted: #c4cabf; --faint: #b0b7ab; --line: #4a5045; --line-strong: #6a7166; }
   }
   * { box-sizing: border-box; }
   html { color-scheme: light; } [data-theme="dark"] { color-scheme: dark; }
@@ -80,7 +89,7 @@
   .big { font-size: 32px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
   .big small { font-size: 14px; color: var(--muted); font-weight: 400; letter-spacing: 0; margin-left: 2px; }
   canvas.spark { width: 100%; height: 52px; display: block; margin: 10px 0 6px; }
-  canvas.spark.fill { flex: 1; min-height: 52px; height: auto; margin-bottom: 12px; }
+  canvas.spark.fill { flex: 1; min-height: 52px; max-height: 180px; height: auto; margin-bottom: 12px; }
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 8px 0 0; font-size: 13px; }
   .row.c4 .kv { margin-top: auto; }
   .kv dt { color: var(--muted); white-space: nowrap; } .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums;
@@ -284,6 +293,130 @@
                white-space: pre-wrap; word-break: break-all; background: var(--sunken); }
   #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 10px 16px; border-radius: 10px;
            background: var(--text); color: var(--bg); display: none; z-index: 30; max-width: 90vw; font-size: 13px; box-shadow: var(--shadow); }
+
+  /* ================= Apple HIG 层（覆盖上面的旧规则） ================= */
+  /* 字体：系统字体栈；字号体系 11 / 12 / 13(正文) / 15 / 17 / 22 / 28 */
+  body { font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", "Ubuntu", "Noto Sans CJK SC", "PingFang SC", sans-serif; }
+  .mono, textarea, dialog pre { font-family: ui-monospace, "SF Mono", "Cascadia Mono", "Ubuntu Mono", Menlo, monospace; }
+  .big { font-size: 28px; font-weight: 650; letter-spacing: -.015em; }
+  .big small { font-size: 13px; }
+  .card-h h2 { font-size: 13px; font-weight: 600; color: var(--text); }
+  .card-h h2 svg { color: var(--muted); }
+  .pill, .small, th, .legend, .gpu-name, .gpu-stats, .gpu-users, .note, label { font-size: 12px; }
+  .chip, .note code { font-size: 11px; }
+  .result .name { font-size: 15px; }
+
+  /* 焦点与可达性 */
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+  @media (prefers-reduced-transparency: reduce) { header.top { background: var(--bg); backdrop-filter: none; } }
+
+  /* 按钮：主按钮用深色字压绿底（8.1:1），表格行里的破坏性按钮平时安静、悬停才变红 */
+  .b { height: 28px; border-radius: 7px; font-size: 13px; }
+  .b.sm { height: 24px; border-radius: 6px; }
+  .b.primary { color: var(--on-accent); }
+  .b.primary:hover { filter: brightness(1.05); }
+  td .b.danger, .gpu .b.danger, ul.rows .b.danger { color: var(--muted); border-color: var(--line); }
+  td .b.danger:hover, .gpu .b.danger:hover, ul.rows .b.danger:hover { color: var(--bad); border-color: var(--bad); }
+  .action svg { color: var(--accent-ink); }
+  .card { border-radius: 12px; padding: 16px; }
+  .row { gap: 12px; margin-bottom: 12px; }
+  .stack > .card { margin-bottom: 12px; }
+
+  /* ---------- 导航：宽屏侧边栏 / 中屏图标栏 / 手机底部标签栏 ---------- */
+  :root { --side-w: 216px; }
+  .appnav { position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side-w); background: var(--side);
+          border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px; gap: 14px; }
+  .appnav .brand { padding: 4px 8px 6px; font-size: 15px; gap: 9px; }
+  .brand .logo { width: 20px; height: 20px; border-radius: 6px; }
+  .brand .logo::after { background: var(--on-accent); width: 7px; height: 7px; }
+  nav.tabs { flex-direction: column; gap: 2px; padding: 0; background: none; border-radius: 0; }
+  nav.tabs button { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px; border-radius: 8px;
+                    font-size: 13px; font-weight: 500; color: var(--text); text-align: left; }
+  nav.tabs button svg { width: 17px; height: 17px; color: var(--accent-ink); }
+  nav.tabs button:hover { background: var(--chip); }
+  nav.tabs button.on { background: var(--accent-soft); color: var(--text); font-weight: 600; box-shadow: none; }
+  nav.tabs .more-btn { display: none; }
+  .side-foot { margin-top: auto; padding: 0 10px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header.top, main { margin-left: var(--side-w); }
+  header.top { border-bottom: 1px solid var(--line); }
+  .top-in { max-width: 1440px; padding: 10px 24px; min-height: 52px; flex-wrap: nowrap; gap: 16px; }
+  .page-title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
+  main { max-width: calc(1440px + var(--side-w)); padding: 20px 24px 48px; }
+  .icon-btn { height: 28px; border-radius: 7px; font-weight: 500; }
+  .more-pop { display: none; }
+  .top-in .tools { margin-left: auto; }
+  .share-banner { margin-left: var(--side-w); }
+  .term-grid, .term-empty { height: calc(100vh - 150px); }
+
+  @media (max-width: 1099px) {
+    :root { --side-w: 76px; }
+    .appnav { padding: 12px 6px; align-items: stretch; }
+    .appnav .brand span:last-child, .side-foot { display: none; }
+    .appnav .brand { justify-content: center; padding: 4px 0 8px; }
+    nav.tabs button { flex-direction: column; height: auto; gap: 3px; padding: 8px 2px; font-size: 11px; text-align: center; justify-content: center; }
+    nav.tabs button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    nav.tabs button svg { width: 20px; height: 20px; }
+  }
+  @media (max-width: 680px) {
+    :root { --side-w: 0px; }
+    body { font-size: 15px; }
+    .appnav { inset: auto 0 0 0; width: auto; height: auto; flex-direction: row; padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+            border-right: 0; border-top: 1px solid var(--line); background: var(--header); backdrop-filter: saturate(1.6) blur(18px); }
+    .appnav .brand, .side-foot { display: none; }
+    nav.tabs { flex-direction: row; flex: 1; justify-content: space-around; }
+    nav.tabs .more-item { display: none; }
+    nav.tabs .more-btn { display: flex; }
+    nav.tabs button { flex: 1; min-width: 0; min-height: 49px; padding: 5px 0 3px; font-size: 10px; font-weight: 500; color: var(--muted); }
+    nav.tabs button svg { width: 24px; height: 24px; color: inherit; }
+    nav.tabs button:hover { background: none; }
+    nav.tabs button.on { background: none; color: var(--accent-ink); }
+    .more-pop.on { display: flex; flex-direction: column; position: fixed; right: 8px; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 25;
+                   min-width: 200px; padding: 6px; border-radius: 14px; background: var(--card); border: 1px solid var(--line);
+                   box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+    .more-pop button { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border: 0; border-radius: 9px;
+                       background: none; color: var(--text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+    .more-pop button svg { width: 20px; height: 20px; color: var(--accent-ink); }
+    .more-pop button:hover { background: var(--chip); }
+    .top-in { padding: 10px 16px; min-height: 48px; }
+    .page-title { font-size: 28px; }
+    main { padding: 12px 16px calc(84px + env(safe-area-inset-bottom)); }
+    .b { height: 36px; font-size: 14px; } .b.sm { height: 32px; font-size: 13px; }
+    .term-grid, .term-empty { height: calc(100dvh - 220px); }
+    #toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
+    .card-h h2 { font-size: 15px; }
+    .kv, .empty, ul.rows li { font-size: 14px; }
+    /* 手机上表格改成纵向列表行，避免横向挤压 */
+    .scroll table, .scroll tbody, .scroll tr, .scroll td { display: block; width: 100%; }
+    .scroll thead { display: none; }
+    .scroll tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .scroll tr:last-child { border-bottom: 0; }
+    .scroll td { border: 0; padding: 2px 0; text-align: left !important; overflow-wrap: anywhere; }
+    .scroll td:empty { display: none; }
+    .scroll .acts { justify-content: flex-start; margin-top: 6px; }
+  }
+
+  /* 二级分段控件：只做视图切换；“运行容器”这种动作放到右侧按钮 */
+  .subnav { margin-bottom: 12px; }
+  .subnav button { font-weight: 500; font-size: 13px; padding: 5px 14px; border-radius: 7px; }
+  .subnav button.on { font-weight: 600; }
+  .seg-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .seg-row .subnav { margin-bottom: 0; }
+
+  /* 统一内存分布条（签名元素）：谁占了这 120 GB */
+  .membar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--chip); margin: 12px 0 8px; gap: 2px; }
+  .membar i { display: block; height: 100%; min-width: 2px; transition: width .4s; }
+  .s-gpu { background: var(--seg-gpu); } .s-gpu.alt { background: color-mix(in srgb, var(--seg-gpu) 60%, var(--card)); }
+  .s-other { background: var(--seg-other); } .s-cache { background: var(--seg-cache); }
+  ul.rows li > span.proc { display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
+  .proc b, .proc small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .proc small { font-size: 12px; }
+  .memleg { display: grid; grid-template-columns: auto 1fr auto; gap: 3px 8px; font-size: 12px; align-items: center; margin-top: auto; }
+  .memleg i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .memleg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .memleg b { font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -314,24 +447,30 @@
   <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-term" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12 17h7"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></symbol>
 </svg>
 <div class="share-banner" id="share-banner"></div>
-<header class="top"><div class="top-in">
-  <div class="brand"><span class="logo"></span>Spark <small id="hostname"></small></div>
-  <nav class="tabs" id="tabs">
-    <button data-tab="overview" data-i18n="overview"></button>
-    <button data-tab="models" data-i18n="models"></button>
-    <button data-tab="docker">Docker</button>
-    <button data-tab="network" data-i18n="networkTab"></button>
-    <button data-tab="servers" data-i18n="serversTab"></button>
-    <button data-tab="agents" data-i18n="agentsTab"></button>
-    <button data-tab="terminal" data-i18n="termTab"></button>
+<aside class="appnav" id="side">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><span>Spark</span></div>
+  <nav class="tabs" id="tabs" aria-label="Sections">
+    <button data-tab="overview"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg><span data-i18n="overview"></span></button>
+    <button data-tab="models"><svg class="i" aria-hidden="true"><use href="#i-brain"/></svg><span data-i18n="models"></span></button>
+    <button data-tab="docker"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg><span>Docker</span></button>
+    <button data-tab="agents"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span data-i18n="agentsTab"></span></button>
+    <button data-tab="terminal"><svg class="i" aria-hidden="true"><use href="#i-term"/></svg><span data-i18n="termTab"></span></button>
+    <button data-tab="network" class="more-item"><svg class="i" aria-hidden="true"><use href="#i-wifi"/></svg><span data-i18n="networkTab"></span></button>
+    <button data-tab="servers" class="more-item"><svg class="i" aria-hidden="true"><use href="#i-gpu"/></svg><span data-i18n="serversTab"></span></button>
+    <button class="more-btn" id="more-btn" aria-haspopup="true" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg><span data-i18n="more"></span></button>
   </nav>
+  <div class="side-foot"><span id="hostname" class="faint"></span></div>
+</aside>
+<div class="more-pop" id="more-pop" role="menu"></div>
+<header class="top"><div class="top-in">
+  <h1 class="page-title" id="page-title"></h1>
   <div class="grow meta" id="meta"></div>
   <div class="tools">
-    <button class="icon-btn" id="lang-btn" title="Language"><svg class="i"><use href="#i-globe"/></svg><span id="lang-label"></span></button>
-    <button class="icon-btn" id="theme-btn" title="Theme"><svg class="i"><use id="theme-icon" href="#i-sun"/></svg></button>
+    <button class="icon-btn" id="lang-btn" aria-label="Language"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg><span id="lang-label"></span></button>
   </div>
 </div></header>
 
@@ -355,8 +494,8 @@
     <div class="card">
       <div class="card-h"><h2><svg class="i"><use href="#i-mem"/></svg><span data-i18n="memory"></span></h2><span class="grow"></span><span class="pill" data-i18n="unified"></span></div>
       <div class="big" id="mem-used">–</div>
-      <canvas class="spark" id="mem-chart"></canvas>
-      <dl class="kv" id="mem-kv"></dl>
+      <div class="membar" id="mem-bar" role="img"></div>
+      <div class="memleg" id="mem-leg"></div>
     </div>
     <div class="card">
       <div class="card-h"><h2><svg class="i"><use href="#i-disk"/></svg><span data-i18n="storage"></span></h2><span class="grow"></span><span class="pill" id="disk-pct"></span></div>
@@ -606,11 +745,14 @@
 
 <!-- ================= Docker ================= -->
 <section class="page" id="page-docker">
-  <div class="subnav" id="docker-tabs">
-    <button data-sec="containers" data-i18n="containers"></button>
-    <button data-sec="images" data-i18n="images"></button>
-    <button data-sec="volumes" data-i18n="volumes"></button>
-    <button data-sec="run" data-i18n="runNew"></button>
+  <div class="seg-row">
+    <div class="subnav" id="docker-tabs" role="tablist">
+      <button data-sec="containers" data-i18n="containers"></button>
+      <button data-sec="images" data-i18n="images"></button>
+      <button data-sec="volumes" data-i18n="volumes"></button>
+    </div>
+    <span class="grow"></span>
+    <button class="b primary" onclick="showSec('run')"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="runNew"></span></button>
   </div>
 
   <div class="sec card" id="sec-containers">
@@ -782,7 +924,7 @@
 // =============== i18n ===============
 const I18N = {
   en: {
-    overview: "Overview", models: "Models", memory: "Memory", unified: "CPU + GPU shared", storage: "Storage", network: "Network",
+    overview: "Overview", more: "More", memOther: "Other apps", models: "Models", memory: "Memory", unified: "CPU + GPU shared", storage: "Storage", network: "Network",
     services: "Services", quick: "Quick actions", gpuProcs: "GPU processes", activeModels: "Active models", runningCtrs: "Running containers",
     manage: "Manage", open: "Open", downloads: "Downloads", installedOllama: "Installed models", refresh: "Refresh",
     model: "Model", params: "Params", quant: "Quant", size: "Size", status: "Status", searchOllama: "Search ollama.com",
@@ -927,7 +1069,7 @@ const I18N = {
     job_interrupted: "Interrupted — resuming automatically", tokenCleared: "Token cleared", reconnecting: "Disconnected — retrying…",
   },
   zh: {
-    overview: "概览", models: "模型", memory: "内存", unified: "CPU + GPU 共享", storage: "存储", network: "网络",
+    overview: "概览", more: "更多", memOther: "其他程序", models: "模型", memory: "内存", unified: "CPU + GPU 共享", storage: "存储", network: "网络",
     services: "服务", quick: "快捷操作", gpuProcs: "GPU 进程", activeModels: "运行中的模型", runningCtrs: "运行中的容器",
     manage: "管理", open: "打开", downloads: "下载任务", installedOllama: "已下载的模型", refresh: "刷新",
     model: "模型", params: "参数量", quant: "量化", size: "大小", status: "状态", searchOllama: "搜索 ollama.com",
@@ -1288,16 +1430,19 @@ function debounce(fn, ms) { let h; return (...a) => { clearTimeout(h); h = setTi
 // =============== 主题 / 语言 ===============
 function setTheme(th) {
   document.documentElement.dataset.theme = th;
-  $("theme-icon").setAttribute("href", th === "dark" ? "#i-sun" : "#i-moon");
-  try { localStorage.setItem("spark-theme", th); } catch {}
   redrawCharts();
 }
-$("theme-btn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+mq.addEventListener("change", () => setTheme(sysTheme()));
 $("lang-btn").onclick = () => { lang = lang === "en" ? "zh" : "en"; try { localStorage.setItem("spark-lang", lang); } catch {} applyI18n(); };
 
 // =============== 标签页 ===============
 function showTab(tab) {
-  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  document.querySelectorAll("#tabs button[data-tab]").forEach(b => {
+    const on = b.dataset.tab === tab; b.classList.toggle("on", on);
+    if (on) { b.setAttribute("aria-current", "page"); $("page-title").textContent = b.textContent.trim(); } else b.removeAttribute("aria-current");
+  });
+  $("more-btn").classList.toggle("on", tab === "network" || tab === "servers");
+  closeMore();
   document.querySelectorAll(".page").forEach(p => p.classList.toggle("on", p.id === "page-" + tab));
   if (tab === "models") showModelSec(showModelSec.cur || "ollama");
   if (tab === "docker") showSec(showSec.cur || "containers");
@@ -1324,7 +1469,18 @@ function showSec(sec) {
   document.querySelectorAll("#page-docker .sec").forEach(s => s.classList.toggle("on", s.id === "sec-" + sec));
   ({ containers: loadContainers, images: loadImages, volumes: loadVolumes })[sec]?.();
 }
-$("tabs").onclick = e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); };
+$("tabs").onclick = e => { const b = e.target.closest("button[data-tab]"); if (b) showTab(b.dataset.tab); };
+// 手机底部标签栏只放 5 个常用项，网络/服务器收进"更多"弹出菜单
+function closeMore() { $("more-pop").classList.remove("on"); $("more-btn").setAttribute("aria-expanded", "false"); }
+$("more-btn").onclick = e => {
+  e.stopPropagation();
+  const pop = $("more-pop"), open = !pop.classList.contains("on");
+  pop.innerHTML = [...document.querySelectorAll("#tabs .more-item")].map(b => `<button role="menuitem" data-tab="${b.dataset.tab}">${b.innerHTML}</button>`).join("");
+  pop.classList.toggle("on", open); $("more-btn").setAttribute("aria-expanded", String(open));
+};
+$("more-pop").onclick = e => { const b = e.target.closest("button[data-tab]"); if (b) showTab(b.dataset.tab); };
+document.addEventListener("click", e => { if (!e.target.closest("#more-pop")) closeMore(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeMore(); });
 $("model-tabs").onclick = e => { const b = e.target.closest("button"); if (b) showModelSec(b.dataset.sec); };
 $("docker-tabs").onclick = e => { const b = e.target.closest("button"); if (b) showSec(b.dataset.sec); };
 
@@ -1348,6 +1504,25 @@ function chart(id, data, max) {
   g.lineTo(w, h); g.lineTo(x0, h); g.closePath(); g.fillStyle = grad; g.fill();
   g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
   g.strokeStyle = accent; g.lineWidth = 1.6 * dpr; g.lineJoin = "round"; g.stroke();
+}
+// 统一内存分布：GPU 进程（按容器名）/ 其他已用 / 缓存 / 空闲
+function renderMemBar(m, apps, ctrs) {
+  const G = 2 ** 30, tot = m.total, used = m.used, cache = m.cached || 0;
+  const procs = apps.filter(a => a.mem_mib > 0).map(a => {
+    const c = a.container && ctrs.find(x => x.id === a.container);
+    return { name: c ? c.name : a.name, b: a.mem_mib * 2 ** 20 };
+  }).sort((a, b) => b.b - a.b);
+  let gpu = Math.min(procs.reduce((x, p) => x + p.b, 0), used);
+  const segs = procs.map((p, i) => ({ cls: "s-gpu" + (i % 2 ? " alt" : ""), name: p.name, b: p.b }));
+  segs.push({ cls: "s-other", name: t("memOther"), b: Math.max(used - gpu, 0) });
+  segs.push({ cls: "s-cache", name: t("cache"), b: cache });
+  const free = Math.max(tot - used - cache, 0);
+  $("mem-bar").innerHTML = segs.map(x => `<i class="${x.cls}" style="width:${(100 * x.b / tot).toFixed(2)}%" title="${esc(x.name)} ${(x.b / G).toFixed(1)} GB"></i>`).join("");
+  $("mem-bar").setAttribute("aria-label", segs.map(x => `${x.name} ${(x.b / G).toFixed(1)} GB`).join(", ") + `, ${t("free")} ${(free / G).toFixed(1)} GB`);
+  const row = (cls, name, b) => `<i class="${cls}"></i><span>${esc(name)}</span><b>${(b / G).toFixed(1)} GB</b>`;
+  $("mem-leg").innerHTML = segs.map(x => row(x.cls, x.name, x.b)).join("") +
+    `<i style="background:var(--chip);outline:1px solid var(--line-strong)"></i><span>${t("free")}</span><b>${(free / G).toFixed(1)} GB</b>` +
+    (m.swap_total ? `<i style="visibility:hidden"></i><span>${t("swap")}</span><b>${(m.swap_used / G).toFixed(1)} / ${(m.swap_total / G).toFixed(0)} GB</b>` : "");
 }
 function redrawCharts() {
   chart("gpu-chart", hist.gpu, 100); chart("cpu-chart", hist.cpu, 100); chart("mem-chart", hist.mem, 100);
@@ -1390,8 +1565,7 @@ function rerender() {
   put("cpu-kv", kv([[t("load"), s.cpu.load.map(x => x.toFixed(2)).join(" / ")], [t("coresLabel"), `${s.cpu.count}`]]));
   // 内存
   $("mem-used").innerHTML = (m.used / 2 ** 30).toFixed(1) + `<small>/ ${gib(m.total)}</small>`;
-  put("mem-kv", kv([[t("available"), gib(m.total - m.used)], [t("cache"), gib(m.cached)],
-    [t("swap"), m.swap_total ? `${gib(m.swap_used)} / ${gib(m.swap_total)}` : t("off")]]));
+  renderMemBar(m, g?.apps || [], s.containers || []);
   // 存储
   const dp = 100 * s.disk.used / s.disk.total;
   $("disk-used").innerHTML = (s.disk.used / 2 ** 30).toFixed(0) + `<small>GB / ${(s.disk.total / 2 ** 40).toFixed(1)} TB</small>`;
@@ -1419,8 +1593,9 @@ function rerender() {
     const btn = a.container ? `<button class="b sm danger" onclick="killGpu('${a.pid}', '${esc(ctr ? ctr.name : a.container)}', true)">${t("stopCtr")}</button>`
       : a.user === "ollama" ? `<button class="b sm danger" onclick="stopOllamaRunner('${a.pid}')">${t("stopOllama")}</button>`
       : a.own && (a.type || "").includes("C") ? `<button class="b sm danger" onclick="killGpu('${a.pid}', '${esc(a.name)}')">${t("endProc")}</button>` : "";
-    return `<li><span title="${esc(a.name)} · PID ${a.pid}${ctr ? " · " + esc(ctr.name) : ""}"><span class="chip">${a.type === "G" ? "Graphics" : "Compute"}</span><span style="overflow:hidden;text-overflow:ellipsis">${esc(a.name)} <span class="faint small">${a.pid}${ctr ? " · " + esc(ctr.name) : a.user && !a.own ? " · " + esc(a.user) : ""}</span></span></span>` +
-      `<span style="display:flex;align-items:center;gap:8px;flex:none"><span class="muted small" style="white-space:nowrap">${a.mem_mib != null ? (a.mem_mib >= 1024 ? (a.mem_mib / 1024).toFixed(1) + " GB" : a.mem_mib + " MB") : ""}</span>${btn}</span></li>`;
+    const mem = a.mem_mib != null ? (a.mem_mib >= 1024 ? (a.mem_mib / 1024).toFixed(1) + " GB" : a.mem_mib + " MB") : "";
+    return `<li><span class="proc" title="${esc(a.name)} · PID ${a.pid}${ctr ? " · " + esc(ctr.name) : ""}"><b>${esc(ctr ? ctr.name : a.name)}</b>` +
+      `<small class="muted">${a.type === "G" ? "Graphics · " : ""}${ctr ? esc(a.name) + " · " : ""}PID ${a.pid}${!ctr && a.user && !a.own ? " · " + esc(a.user) : ""} · ${mem}</small></span>${btn}</li>`;
   }), t("noGpuProcs")));
   if (!s.services) return;
 
@@ -1517,7 +1692,7 @@ async function pollJobs() {
     const btns = !j.persistent ? "" :
       (active(j.status) && j.status !== "interrupted" ? `<button class="b sm ghost" onclick="act('/api/jobs/pause',{id:'${j.id}'},null,pollJobs)">${t("pause")}</button>` : "") +
       (["paused", "error", "interrupted"].includes(j.status) ? `<button class="b sm ghost" onclick="act('/api/jobs/resume',{id:'${j.id}'},null,pollJobs)">${t("resume")}</button>` : "") +
-      (!active(j.status) ? `<button class="b sm ghost" title="${t("removeJob")}" onclick="act('/api/jobs/remove',{id:'${j.id}'},null,pollJobs)">✕</button>` : "");
+      (!active(j.status) ? `<button class="b sm ghost" title="${t("removeJob")}" aria-label="${t("removeJob")}" onclick="act('/api/jobs/remove',{id:'${j.id}'},null,pollJobs)">✕</button>` : "");
     const msg = j.error ? `<div class="msg ${j.status === "error" ? "err" : "info"}" style="grid-column:1/-1;margin-top:4px">${esc(j.error.startsWith("GATED") ? t("gatedErr") + "\n" + j.error : j.error)}</div>` : "";
     return `<div class="job"><span><b>${esc(j.name)}</b> <span class="chip">${kind}</span>${j.files ? ` <span class="faint small">${j.files} ${t("filesLbl")}</span>` : ""}</span>` +
       `<span class="muted">${st}${btns}</span>${j.status !== "done" && j.total ? `<div class="bar"><i style="width:${p}%"></i></div>` : ""}${msg}</div>`;
@@ -2184,7 +2359,7 @@ function termRender() {
   const bg = (agData || []).flatMap(a => (a.sessions || []).filter(s => s.name.startsWith("ag-shell-")).map(s => ({ target: a.target, sess: s.name.slice(3) })))
     .filter(x => !openKeys.has(termKey(x)));
   put("term-bg", bg.length ? `<span>${t("termBg")}</span>` + bg.map(x => `<button class="b sm" onclick="termOpen('${esc(x.target)}','${esc(x.sess)}')">${esc(termName(x))}</button>` +
-    `<button class="b sm ghost" title="${t("termEnd")}" onclick="termEnd('${esc(termKey(x))}')">✕</button>`).join("") : "");
+    `<button class="b sm ghost" title="${t("termEnd")}" aria-label="${t("termEnd")}" onclick="termEnd('${esc(termKey(x))}')">✕</button>`).join("") : "");
 }
 document.querySelectorAll("#term-layout button").forEach(b => b.onclick = () => { term.layout = +b.dataset.l; termSave(); termRender(); });
 
@@ -2379,7 +2554,7 @@ async function doRemoteDeploy() {
 setInterval(() => { if ($("page-models").classList.contains("on") || $("page-overview").classList.contains("on")) loadRemote(); }, 5000);
 
 // =============== 启动 ===============
-setTheme(document.documentElement.dataset.theme || "dark");
+setTheme(sysTheme());
 applyI18n();
 try { showModelSec.cur = localStorage.getItem("spark-model-sec") || "ollama"; } catch {}
 let startTab = "overview";

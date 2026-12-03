@@ -6,11 +6,18 @@
 <meta name="robots" content="noindex">
 <title>Spark Chat</title>
 <style>
-  :root { --bg: #0e100d; --card: #171a15; --sunken: #121411; --text: #e8ebe4; --muted: #8e9689; --faint: #636a5f; --line: #262b23;
-          --line2: #343a30; --accent: #76b900; --bad: #f0524a; }
+  /* 跟随系统外观；文字色对比度 ≥ 4.5:1 */
+  :root { color-scheme: light dark; --bg: #f2f3ef; --card: #ffffff; --sunken: #f6f7f4; --text: #141711; --muted: #5d6459; --faint: #676e63;
+          --line: #e1e4dc; --line2: #cdd2c6; --accent: #76b900; --on-accent: #0b0d09; --bad: #c42b1c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111310; --card: #1a1c19; --sunken: #151714; --text: #ecefe8; --muted: #a0a79b; --faint: #8a9285;
+            --line: #282c26; --line2: #393e36; --bad: #ff6961; }
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body { background: var(--bg); color: var(--text); font: 15px/1.6 Inter, Ubuntu, system-ui, sans-serif; display: flex; flex-direction: column; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Ubuntu, "Noto Sans CJK SC", sans-serif; display: flex; flex-direction: column; }
   header { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
   .logo { width: 24px; height: 24px; border-radius: 7px; background: var(--accent); }
   header b { font-size: 15px; } header .grow { flex: 1; }
@@ -24,7 +31,7 @@
   .a { margin: 0 0 18px; white-space: pre-wrap; word-wrap: break-word; }
   .a.err { color: var(--bad); }
   .a pre { background: var(--sunken); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; overflow-x: auto; white-space: pre; font-size: 13px; }
-  .think { color: var(--faint); font-size: 13.5px; border-left: 2px solid var(--line); padding-left: 12px; margin-bottom: 8px; white-space: pre-wrap; }
+  .think { color: var(--faint); font-size: 13px; border-left: 2px solid var(--line); padding-left: 12px; margin-bottom: 8px; white-space: pre-wrap; }
   .empty { text-align: center; color: var(--muted); margin-top: 18vh; }
   .empty h1 { color: var(--text); font-size: 26px; margin: 0 0 6px; }
   footer { padding: 0 20px 18px; }
@@ -32,7 +39,7 @@
          border-radius: 16px; padding: 8px 8px 8px 14px; }
   .box:focus-within { border-color: var(--accent); }
   textarea { flex: 1; border: 0; outline: none; background: none; resize: none; max-height: 35vh; min-height: 24px; padding: 6px 0; }
-  .send { width: 36px; height: 36px; border: 0; border-radius: 11px; background: var(--accent); color: #fff; cursor: pointer; font-size: 17px; }
+  .send { width: 36px; height: 36px; border: 0; border-radius: 11px; background: var(--accent); color: var(--on-accent); cursor: pointer; font-size: 17px; }
   .send:disabled { background: var(--line2); }
   .note { text-align: center; color: var(--faint); font-size: 12px; margin-top: 8px; }
 </style>
@@ -41,7 +48,7 @@
 <header><span class="logo"></span><b>Spark Chat</b><span class="grow"></span>
   <select id="model"></select><button class="ghost" id="clear">New chat</button><a class="ghost" href="/" style="display:grid;place-items:center;text-decoration:none">Dashboard</a></header>
 <main id="scroll"><div class="conv" id="conv"><div class="empty" id="empty"><h1>Chat with Spark</h1><div>Pick a model above and ask anything.</div></div></div></main>
-<footer><div class="box"><textarea id="input" rows="1" placeholder="Message…"></textarea><button class="send" id="send">↑</button></div>
+<footer><div class="box"><textarea id="input" rows="1" placeholder="Message…"></textarea><button class="send" id="send" aria-label="Send">↑</button></div>
   <div class="note">Messages go to models running on this Spark. Shared link — don't send anything private.</div></footer>
 <script>
 const $ = id => document.getElementById(id);

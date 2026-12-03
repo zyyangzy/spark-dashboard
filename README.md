@@ -23,7 +23,7 @@ A self-hosted control panel that turns an **NVIDIA RTX Spark (N1X) laptop** — 
 - **Docker** — containers (start / stop / logs / open published ports), images (pull with progress), volumes, and a "run container" form with a GPU switch.
 - **Network** — Tailscale on/off and login, MagicDNS, Tailscale SSH, exit nodes, a device list with direct-vs-relay status and ping, a connectivity check, local interfaces, and HTTPS sharing of the dashboard, Open WebUI and opencode on your tailnet (`tailscale serve`).
 - **Developer tools** — JupyterLab with CUDA PyTorch, VS Code for the Web (the official `code serve-web`), and opencode with your running models (local and remote) configured as its backend automatically.
-- English / 中文 UI, dark and light themes.
+- English / 中文 UI; light and dark appearance follow the system. UI follows Apple HIG ([design review](docs/design-review.md)).
 
 | | |
 |---|---|
