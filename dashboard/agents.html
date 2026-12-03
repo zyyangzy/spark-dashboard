@@ -166,8 +166,6 @@
   .top .grow { flex: 1; }
   .seg.engseg { margin: 0; flex: none; } .seg.engseg button { flex: none; padding: 0 12px; display: flex; align-items: center; gap: 6px; height: 28px; font-size: 12.5px; }
   .seg.engseg button .eng { width: 16px; height: 16px; } .seg.engseg button:disabled { opacity: .4; cursor: default; }
-  @media (max-width: 1500px) { .seg.engseg button:not(.on) span.lb { display: none; } }
-  @media (max-width: 900px) { .seg.engseg button span.lb { display: none; } }
   .status { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
   .meter { width: 64px; height: 5px; border-radius: 9px; background: var(--line); overflow: hidden; }
   .meter i { display: block; height: 100%; background: var(--accent); border-radius: 9px; }
@@ -749,6 +747,59 @@
     .lg { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   }
   @media (prefers-reduced-motion: reduce) { .lg-i, .lg-i:active { transition: none; transform: none; } }
+
+  /* ================= 打磨：一行一件事、不溢出、按可用宽度降级（不改结构） ================= */
+  /* 右侧面板收起时整块隐藏：不伸出窗口、不进 Tab 顺序 */
+  .app:not(.panel-on) .panel-in { visibility: hidden; transition: visibility 0s .18s; }
+  .plan-tag { white-space: nowrap; flex: none; }
+  /* 侧栏：机器只显示状态点 + 名称；对话一行：图标 · 标题 · 行尾（状态点 / 时间），其余信息在悬停提示 */
+  .machines .chip { gap: 7px; }
+  .item .t { min-width: 0; }
+  .item .t > span:not(.eng) { flex: 1; min-width: 0; white-space: nowrap; }
+  .item .t > .dot { margin: 0 2px; }
+  .item .mach { flex: none; display: inline-grid; color: var(--muted); } .item .mach svg { width: 13px; height: 13px; }
+  .item .when { flex: none; font-size: 11.5px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .item.hist:hover .when, .item.hist:focus-within .when { visibility: hidden; }
+  /* 顶栏：按顶栏自身宽度逐级收起（文件夹 → 文字标签 → 助手名），标题始终优先 */
+  .top { container-type: inline-size; }
+  .top .title { max-width: none; flex: 0 1 auto; min-width: 0; }
+  #top-info > .eng { flex: none; }
+  .top .tag { flex: none; max-width: 260px; }
+  .stx { display: flex; align-items: center; gap: 6px; }
+  .seg.engseg button { white-space: nowrap; }
+  @container (max-width: 1199px) { .seg.engseg button:not(.on) span.lb { display: none; } }
+  @container (max-width: 1099px) { .top .ctxm .lb { display: none; } }
+  @container (max-width: 899px) { .top .tag { display: none; } }
+  @container (max-width: 859px) { .top .stx .lb { display: none; } }
+  @container (max-width: 759px) { .top .ctxm { display: none !important; } }
+  @container (max-width: 639px) { .seg.engseg button span.lb { display: none; } .seg.engseg button { padding: 0 9px; } }
+  @container (max-width: 559px) { .top.has-conv .engseg, .top.has-conv > .grow { display: none; } .top.has-conv #top-info { flex: 1; } }
+  /* 输入栏：窄时模型 / 推理只留图标（名称在悬停提示），模式保留文字 */
+  .composer { container-type: inline-size; }
+  @container (max-width: 579px) {
+    .cbar .pill.opt-lb { width: 32px; padding: 0; justify-content: center; }
+    .cbar .pill.opt-lb > span, .cbar .pill.opt-lb > .chev { display: none; }
+  }
+  @container (max-width: 359px) { .cbar .pill > .chev { display: none; } }
+  @media (max-width: 900px) { .cbar-l { overflow: visible; } .cbar-l .pill span { max-width: none; } #top-info { flex: 1; } }
+  /* 用量 / 账户弹窗：标题行不折行；窄时进度条单独一行，按钮只留图标 */
+  .modal { container-type: inline-size; }
+  .uacct .hd { align-items: center; min-width: 0; }
+  .uacct .hd b { white-space: nowrap; }
+  .uacct .hd .em { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .urow .l b, .urow .pct { white-space: nowrap; }
+  .arow .acct { flex: 1; min-width: 0; width: auto; }
+  .arow .acct .nm b { display: flex; align-items: center; gap: 0; }
+  .b.more { width: 32px; padding: 0; justify-content: center; }
+  @container (max-width: 520px) {
+    .uacct .hd .em { display: none; }
+    .urow { grid-template-columns: 1fr auto; grid-template-areas: "l pct" "bar bar"; gap: 6px 12px; }
+    .urow .l { grid-area: l; min-width: 0; } .urow .bar { grid-area: bar; } .urow .pct { grid-area: pct; min-width: 0; align-self: start; }
+    .urow .l small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  }
+  /* 文件夹选择器：最近项目右侧只显示上级目录（~ 形式） */
+  .fp-p { direction: ltr; text-align: right; }
+  .kv dd { min-width: 0; }
 </style>
 </head>
 <body>
@@ -964,6 +1015,19 @@ const ago = s => {
   return new Date(s * 1000).toLocaleDateString(lang === "zh" ? "zh-CN" : undefined, { month: "short", day: "numeric" });
 };
 const base = p => (p || "").replace(/\/+$/, "").split("/").pop() || p || "~";
+// 家目录写成 ~（/home/x、/Users/x、/root）：界面上不显示长路径，完整路径放在 title 里
+const HOME_RE = /(^|[\s'"=(:])(\/home\/[^\/\s'"]+|\/Users\/[^\/\s'"]+|\/root)(?=\/|$|[\s'")])/g;
+const tilde = p => String(p ?? "").replace(HOME_RE, "$1~");
+// 侧栏行尾的短时间：3m / 2h / 12月1日
+const agoShort = s => {
+  if (!s) return "";
+  const d = Date.now() / 1000 - s, zh = lang === "zh";
+  if (d < 60) return zh ? "刚刚" : "now";
+  if (d < 3600) return Math.floor(d / 60) + (zh ? " 分钟" : "m");
+  if (d < 86400) return Math.floor(d / 3600) + (zh ? " 小时" : "h");
+  if (d < 7 * 86400) return Math.floor(d / 86400) + (zh ? " 天" : "d");
+  return new Date(s * 1000).toLocaleDateString(zh ? "zh-CN" : undefined, { month: "short", day: "numeric" });
+};
 const fmtN = n => n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
 const fmtDur = ms => ms == null ? "" : ms < 1000 ? ms + "ms" : ms < 60000 ? (ms / 1000).toFixed(1) + "s" : Math.floor(ms / 60000) + "m " + Math.round(ms % 60000 / 1000) + "s";
 
@@ -1612,7 +1676,7 @@ function toolHtml(tl, open) {
   const extra = (tl.bg && tl.status === "run" ? `<span class="bgtag">${t("background")}</span>` : "") +
     (tl.status === "run" && tl.t0 ? `<span class="el" data-t0="${tl.t0}">${fmtDur(Date.now() - tl.t0)}</span>` : tl.ms ? fmtDur(tl.ms) : "");
   return `<details class="fold tool" data-tool="${esc(tl.id)}" ${open ? "open" : ""}><summary>${ic("i-chev", "i chev")}${ic(icon)}<span class="verb">${esc(verb)}</span>` +
-    `<span class="arg mono">${esc(String(arg).split("\n")[0].slice(0, 220))}</span><span class="st">${extra}${st}</span></summary>` +
+    `<span class="arg mono" title="${esc(String(arg).split("\n")[0].slice(0, 400))}">${esc(tilde(String(arg).split("\n")[0].slice(0, 220)))}</span><span class="st">${extra}${st}</span></summary>` +
     (open ? `<div class="tool-body">${toolBody(tl)}</div>` : "") + `</details>`;
 }
 const openTools = new Set();
@@ -1782,15 +1846,16 @@ function render() {
 function renderSide() {
   // 机器
   $("machines").innerHTML = (S.targets.length ? S.targets : [{ target: "local", online: true }]).map(x =>
-    `<button class="chip ${x.target === S.target ? "on" : ""}" data-target="${esc(x.target)}"><i class="dot ${x.online ? "ok" : x.online === false ? "bad" : ""}"></i>${ic(x.target === "local" ? "i-laptop" : "i-server")}${esc(tname(x.target))}</button>`).join("");
+    `<button class="chip ${x.target === S.target ? "on" : ""}" data-target="${esc(x.target)}" title="${esc(tname(x.target) + (x.online === false ? " · " + t("offline") : ""))}"><i class="dot ${x.online ? "ok" : x.online === false ? "bad" : ""}"></i>${esc(tname(x.target))}</button>`).join("");
   const q = $("q").value.trim().toLowerCase(), match = x => !q || (x.title || "").toLowerCase().includes(q) || (x.cwd || "").toLowerCase().includes(q);
   let h = "";
   const act = S.sessions.filter(match);
   if (act.length) {
     h += `<h4>${t("active")}</h4>` + act.map(s => {
       const dc = s.status === "running" ? "run" : s.status === "waiting" ? "wait" : s.status === "error" ? "bad" : s.status === "disconnected" ? "" : "ok";
-      return `<button class="item ${s.id === S.cur ? "on" : ""}" data-open="${s.id}"><div class="t">${engIc(s.engine)}<span>${esc(s.title || t("newChat"))}</span><i class="dot ${dc}" style="margin-left:auto"></i></div>` +
-        `<div class="s">${esc(tname(s.target))} · ${esc(base(s.cwd))} · ${esc(t(s.status))}</div></button>`;
+      const tip = [s.title || t("newChat"), [ENG[s.engine], tname(s.target), tilde(s.cwd), t(s.status)].filter(Boolean).join(" · ")].join("\n");
+      return `<button class="item ${s.id === S.cur ? "on" : ""}" data-open="${s.id}" title="${esc(tip)}"><div class="t">${engIc(s.engine)}<span>${esc(s.title || t("newChat"))}</span>` +
+        `${s.target !== "local" ? `<small class="mach">${ic("i-server")}</small>` : ""}<i class="dot ${dc}" aria-label="${esc(t(s.status))}"></i></div></button>`;
     }).join("");
   }
   h += `<h4>${t("history")} · ${esc(ENG[S.engine])}</h4>`;
@@ -1806,7 +1871,7 @@ function renderSide() {
     items.slice(0, 120).forEach(x => {
       const bk = bucket(x.mtime || 0);
       if (bk !== lastB) { h += `<h4 style="margin-top:10px">${t(bk)}</h4>`; lastB = bk; }
-      h += `<div class="item hist" data-resume="${esc(x.id)}" title="${esc(t("resumeHint"))}"><div class="t"><span>${esc(x.title)}</span></div><div class="s">${esc(x.cwd || "")} · ${esc(ago(x.mtime))}</div>` +
+      h += `<div class="item hist" data-resume="${esc(x.id)}" title="${esc([x.title, [tilde(x.cwd), ago(x.mtime)].filter(Boolean).join(" · "), t("resumeHint")].join("\n"))}"><div class="t"><span>${esc(x.title)}</span><small class="when">${esc(agoShort(x.mtime))}</small></div>` +
         `<button class="del" data-del="${esc(x.id)}" title="${esc(t("delete"))}">${ic("i-x")}</button></div>`;
     });
   }
@@ -1820,16 +1885,18 @@ function renderEngSeg() {
 function renderTop() {
   renderEngSeg();
   const c = S.conv[S.cur];
+  document.querySelector(".top").classList.toggle("has-conv", !!c);
   if (!c) { $("top-info").innerHTML = `<span class="title">${t("newChat")}</span>`; $("top-status").innerHTML = ""; return; }
   const s = c.s;
-  $("top-info").innerHTML = `${engIc(s.engine)}<span class="title">${esc(s.title || t("newChat"))}</span>` +
-    `<span class="tag">${ic(s.target === "local" ? "i-laptop" : "i-server")}<span>${esc(tname(s.target))}</span></span>` +
-    `<span class="tag mono">${ic("i-folder")}<span>${esc(c.info?.cwd || s.cwd)}</span></span>`;
+  // 顶栏只放"在哪"的最短形式：文件夹名（远程机器再加机器名）；完整路径在悬停提示里，窄了就整个藏起来
+  const cwd = c.info?.cwd || s.cwd || "";
+  $("top-info").innerHTML = `${engIc(s.engine)}<span class="title" title="${esc(s.title || "")}">${esc(s.title || t("newChat"))}</span>` +
+    `<span class="tag" title="${esc(tname(s.target) + " · " + tilde(cwd))}">${ic(s.target === "local" ? "i-folder" : "i-server")}<span>${esc(fpName(tilde(cwd)))}</span></span>`;
   const dc = s.status === "running" ? "run" : s.status === "waiting" ? "wait" : s.status === "error" ? "bad" : s.status === "disconnected" ? "" : "ok";
   let meter = "";
   const ctx = ctxUse(c);
-  if (ctx) meter = `<span title="${t("context")}: ${fmtN(ctx.used)} / ${fmtN(ctx.max)}" class="ctxm" style="display:flex;align-items:center;gap:6px">${t("context")} <span class="meter"><i style="width:${Math.min(100, ctx.used / ctx.max * 100)}%"></i></span></span>`;
-  $("top-status").innerHTML = `${meter}<span style="display:flex;align-items:center;gap:6px"><i class="dot ${dc}"></i>${t(s.status)}</span>` +
+  if (ctx) meter = `<span title="${t("context")}: ${fmtN(ctx.used)} / ${fmtN(ctx.max)}" class="ctxm" style="display:flex;align-items:center;gap:6px"><span class="lb">${t("context")}</span><span class="meter"><i style="width:${Math.min(100, ctx.used / ctx.max * 100)}%"></i></span></span>`;
+  $("top-status").innerHTML = `${meter}<span class="stx" title="${esc(t(s.status))}"><i class="dot ${dc}"></i><span class="lb">${t(s.status)}</span></span>` +
     `<button class="ibtn" data-close title="${t("closeChat")}" aria-label="${t("closeChat")}">${ic("i-x")}</button>`;
 }
 function ctxUse(c) {
@@ -1840,7 +1907,7 @@ function ctxUse(c) {
   const u = c.usage?.ctx || c.lastUsage;
   if (c.s.engine === "claude" && u) {
     const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
-    return { used, max: /1m/i.test(c.model || "") ? 1e6 : 200000 };
+    return { used, max: /1m/i.test(c.model || "") || used > 200000 ? 1e6 : 200000 };  // 超过 200k 说明是 1M 上下文的模型
   }
   return null;
 }
@@ -1881,9 +1948,12 @@ function renderComposerBar() {
   const ctx = c ? "" : pill("machine", ic(S.target === "local" ? "i-laptop" : "i-server") + `<span>${esc(tname(S.target))}</span>`) +
     `<button class="pill" data-pill="folder" title="${esc(S.draft.cwd)}">${ic("i-folder")}<span>${esc(fpName(S.draft.cwd))}</span>${ic("i-down", "i chev")}</button>`;
   const running = c && (c.s.status === "running" || c.s.status === "waiting");
-  const h = `<div class="cbar-l">` + pill("mode", ic(md_[2]) + `<span>${t(md_[1])}</span>`, md_[3] ? "warn" : "") +
-    pill("model", ic("i-cpu") + `<span>${esc(mName)}</span>`) +
-    (efforts.length ? pill("effort", ic("i-bot") + `<span>${effort ? t("eff_" + effort) : t("effort")}</span>`) : "") + `</div>` +
+  // 药丸上只放短名（去掉括号里的补充说明）；完整名称在悬停提示里。窄屏时模型 / 推理只留图标（见 CSS 容器查询）
+  const mShort = mName.replace(/\s*[(（][^)）]*[)）]\s*$/, "") || mName;
+  const effLb = effort ? t("eff_" + effort) : t("effort");
+  const h = `<div class="cbar-l">` + pill("mode", ic(md_[2]) + `<span>${t(md_[1])}</span>`, md_[3] ? "warn" : "", `${t("mode")}: ${t(md_[1])}`) +
+    pill("model", ic("i-cpu") + `<span>${esc(mShort)}</span>`, "opt-lb", `${t("model")}: ${mName}`) +
+    (efforts.length ? pill("effort", ic("i-bot") + `<span>${effLb}</span>`, "opt-lb", `${t("effort")}: ${effort ? effLb : t("effDefault")}`) : "") + `</div>` +
     `<div class="cbar-r"><button class="pill icon" data-attach title="${esc(t("attach"))}" aria-label="${esc(t("attach"))}">${ic("i-clip")}</button>` +
     `<button class="send ${running ? "stop" : ""}" id="send-btn" title="${running ? t("stopped") : esc(t("enter"))}" aria-label="${running ? "Stop" : "Send"}">${ic(running ? "i-stop" : "i-send")}</button></div>`;
   const keepFocus = el => {
@@ -1906,7 +1976,7 @@ function findModel(list, id) {
   if (!id) return list.find(m => !m.id) || list.find(m => m.default);
   return list.find(m => m.id === id) || list.find(m => m.resolved === id) || list.find(m => id.startsWith(m.resolved || "\u0000"));
 }
-function pill(kind, inner, cls = "") { return `<button class="pill ${cls}" data-pill="${kind}">${inner}${ic("i-down", "i chev")}</button>`; }
+function pill(kind, inner, cls = "", tip = "") { return `<button class="pill ${cls}" data-pill="${kind}"${tip ? ` title="${esc(tip)}" aria-label="${esc(tip)}"` : ""}>${inner}${ic("i-down", "i chev")}</button>`; }
 function renderRecent() {
   const el = $("recent"); if (!el) return;
   const set = new Map();
@@ -1936,10 +2006,11 @@ function renderPanel() {
   } else if (c) {
     const s = c.s, kv = [];
     const mo = findModel(S.models[`${s.target}|${s.engine}`] || [], s.model || c.model || "");
-    kv.push([t("agent"), ENG[s.engine]], [t("machine"), tname(s.target)], [t("model"), (mo?.name || c.model || s.model || t("defaultModel")) + (c.model && mo?.name && c.model !== mo.name ? ` (${c.model})` : "")]);
+    const mnm = (mo?.name || "").replace(/\s*[(（][^)）]*[)）]\s*$/, "");  // "Default (recommended)" → 有实际模型名时直接显示实际模型
+    kv.push([t("agent"), ENG[s.engine]], [t("machine"), tname(s.target)], [t("model"), (c.model && mo?.name && c.model !== mo.name && !mo.id ? c.model : mnm || c.model || s.model || t("defaultModel"))]);
     if (s.effort || c.effort) kv.push([t("effort"), t("eff_" + (s.effort || c.effort))]);
-    kv.push([t("cwd"), c.info?.cwd || s.cwd], [t("session"), c.info?.session || s.native_id || "–"]);
-    if (c.info?.version) kv.push(["Version", c.info.version]);
+    kv.push([t("cwd"), tilde(c.info?.cwd || s.cwd)], [t("session"), c.info?.session || s.native_id || "–"]);
+    if (c.info?.version) kv.push([L("Version", "版本"), c.info.version]);
     h += `<div class="psec"><dl class="kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd class="${/ID|cwd|目录/.test(k) ? "mono" : ""}">${esc(v)}</dd>`).join("")}</dl></div>`;
     const ctx = ctxUse(c);
     if (ctx) h += `<div class="psec"><h6>${t("context")}</h6><div class="bar2"><i style="width:${Math.min(100, ctx.used / ctx.max * 100)}%"></i></div><div style="font-size:12px;color:var(--muted)">${fmtN(ctx.used)} / ${fmtN(ctx.max)}</div></div>`;
@@ -1950,7 +2021,7 @@ function renderPanel() {
       const rows = [];
       if (s.engine === "claude") Object.entries(r.unifiedWindows || {}).forEach(([k, v]) => rows.push([k.replace(/_/g, " "), v.utilization * 100, v.resetsAt]));
       else ["primary", "secondary"].forEach(k => r[k] && rows.push([r[k].windowDurationMins >= 1440 ? Math.round(r[k].windowDurationMins / 1440) + "d" : Math.round(r[k].windowDurationMins / 60) + "h", r[k].usedPercent, r[k].resetsAt]));
-      if (rows.length) h += `<div class="psec"><h6>${t("usage")}</h6>${rows.map(([n, p, at]) => `<div style="font-size:12.5px;display:flex;justify-content:space-between"><span>${esc(n)}</span><span>${Math.round(p)}%</span></div><div class="bar2"><i style="width:${p}%;${p > 80 ? "background:var(--warn)" : ""}"></i></div><div style="font-size:11.5px;color:var(--faint);margin-bottom:8px">${t("resets", at ? new Date(at * 1000).toLocaleString() : "")}</div>`).join("")}</div>`;
+      if (rows.length) h += `<div class="psec"><h6>${t("usage")}</h6>${rows.map(([n, p, at]) => `<div style="font-size:12.5px;display:flex;justify-content:space-between"><span>${esc(n)}</span><span>${Math.round(p)}%</span></div><div class="bar2"><i style="width:${p}%;${p > 80 ? "background:var(--warn)" : ""}"></i></div><div style="font-size:11.5px;color:var(--faint);margin-bottom:8px">${at ? esc(resetText({ resetsAt: at })) : ""}</div>`).join("")}</div>`;
     }
   }
   $("pbody").innerHTML = h;
@@ -1982,6 +2053,7 @@ function placePop(pop, anchor, prefDown) {
 
 // ======================================================================= 项目文件夹选择器
 // 像 Codex / Claude 桌面版的"选择项目"：最近项目 + 可逐级进入的文件夹列表；也能直接输入路径（Tab 补全）
+const fpParent = p => { const i = (p || "").replace(/\/+$/, "").lastIndexOf("/"); return i > 0 ? p.slice(0, i) : i === 0 ? "/" : ""; };
 const fpName = p => { p = (p || "~").replace(/\/+$/, "") || "/"; return p === "~" ? "~" : base(p) || p; };
 const FP = { cache: {} };
 async function fpList(target, path) {
@@ -2014,7 +2086,7 @@ function folderPicker(anchor) {
     let h = "";
     if (recent.length) {
       h += `<div class="ph">${esc(L("Recent", "最近"))}</div>`;
-      recent.forEach(p => { rows.push({ pick: p }); h += `<button class="fp-row" data-i="${rows.length - 1}" title="${esc(p)}">${ic("i-clock")}<span class="fp-n">${esc(fpName(p))}</span><span class="fp-p mono"><bdi>${esc(p)}</bdi></span></button>`; });
+      recent.forEach(p => { rows.push({ pick: p }); h += `<button class="fp-row" data-i="${rows.length - 1}" title="${esc(p)}">${ic("i-clock")}<span class="fp-n">${esc(fpName(p))}</span><span class="fp-p">${esc(fpParent(tilde(fpTilde(p, home))))}</span></button>`; });
       h += `<div class="ph">${esc(L("Folders", "文件夹"))}</div>`;
     }
     if (!d.ok) h += `<div class="fp-empty">${esc(d.error || "")}</div>`;
@@ -2654,7 +2726,7 @@ function acctMenu(anchor) {
   const eng = curEngine(), tg = curTarget();
   if (eng !== S.engine || tg !== S.target) { S.engine = eng; S.target = tg; saveDraft(); }  // 菜单里的操作针对这个引擎 / 机器
   const list = acctsFor(), items = [{ head: `${ENG[S.engine]} · ${tname(S.target)}` }];
-  list.forEach(a => items.push({ v: "use:" + a.id, on: a.active, label: acctName(a) + (a.plan ? ` · ${PLAN(a.plan)}` : ""), desc: (a.loggedIn ? (a.email && a.email !== acctName(a) ? a.email + " · " : "") : L("Signed out · ", "未登录 · ")) + a.path }));
+  list.forEach(a => items.push({ v: "use:" + a.id, on: a.active, label: acctName(a) + (a.plan ? ` · ${PLAN(a.plan)}` : ""), desc: a.loggedIn ? (a.email && a.email !== acctName(a) ? a.email : a.method || "") : L("Signed out", "未登录") }));
   items.push({ sep: 1 }, { v: "usage", label: L("Usage…", "用量…") }, { v: "manage", label: L("Manage Accounts…", "管理账户…") }, { v: "add", label: L("Add Account…", "添加账户…") });
   const a = activeAcct();
   if (a?.loggedIn) items.push({ sep: 1 }, { v: "logout", label: L("Sign Out", "退出登录"), danger: true });
@@ -2699,7 +2771,7 @@ function usageHtml(tg) {
   if (!list.length) return `<div class="unote">${L("No signed-in accounts on this machine.", "这台机器上没有已登录的账户。")}</div>`;
   return list.map(a => {
     const u = a.usage || {}, ws = u.windows || [];
-    return `<div class="uacct"><div class="hd">${engIc(a.engine)}<b>${esc(acctName(a))}</b>${a.plan ? `<span class="plan-tag">${esc(PLAN(a.plan))}</span>` : ""}<span>${esc(a.email && a.email !== acctName(a) ? a.email : "")}${a.active ? " · " + L("In use", "使用中") : ""}</span></div>` +
+    return `<div class="uacct"><div class="hd">${engIc(a.engine)}<b>${esc(acctName(a))}</b>${a.plan ? `<span class="plan-tag">${esc(PLAN(a.plan))}</span>` : ""}${a.active ? `<span class="plan-tag">${L("In use", "使用中")}</span>` : ""}<span class="em">${esc(a.email && a.email !== acctName(a) ? a.email : "")}</span></div>` +
       ws.map(w => {
         const p = w.percent, cls = p == null ? "" : p >= 100 ? "full" : p >= 80 ? "hi" : "";
         return `<div class="urow"><div class="l"><b>${esc(w.title)}</b><small>${esc([w.detail, resetText(w)].filter(Boolean).join(" · "))}</small></div>` +
@@ -2725,11 +2797,11 @@ function accountsHtml(tg) {
   return ACCT_ENG.map(e => {
     const list = (d.accounts || []).filter(a => a.engine === e);
     return `<h4 style="margin:16px 0 4px;display:flex;align-items:center;gap:8px">${engIc(e)}${ENG[e]}${d.installed && !d.installed[e] ? `<span class="plan-tag">${L("Not installed", "未安装")}</span>` : ""}</h4>` +
-      list.map(a => `<div class="arow"><div class="acct"><span class="av ${a.loggedIn ? "" : "off"}">${esc(initial(a))}</span><span class="nm"><b>${esc(acctName(a))}${a.plan ? `<span class="plan-tag">${esc(PLAN(a.plan))}</span>` : ""}${a.active ? `<span class="plan-tag">${L("In use", "使用中")}</span>` : ""}</b>` +
-        `<small>${a.loggedIn ? esc([a.email !== acctName(a) && a.email, a.method].filter(Boolean).join(" · ")) : L("Signed out", "未登录")}</small><small class="path">${esc(a.path)}${a.default ? " · " + L("default", "默认") : ""}</small></span></div>` +
+      list.map(a => `<div class="arow"><div class="acct" title="${esc(tilde(a.path) + (a.default ? " · " + L("default", "默认") : ""))}"><span class="av ${a.loggedIn ? "" : "off"}">${esc(initial(a))}</span><span class="nm"><b>${esc(acctName(a))}${a.plan ? `<span class="plan-tag">${esc(PLAN(a.plan))}</span>` : ""}${a.active ? `<span class="plan-tag">${L("In use", "使用中")}</span>` : ""}</b>` +
+        `<small>${a.loggedIn ? esc([a.email !== acctName(a) && a.email, a.method].filter(Boolean).join(" · ")) : L("Signed out", "未登录")}</small></span></div>` +
         `<div class="btns">${a.loggedIn && !a.active ? `<button class="b" data-a-use="${a.id}">${L("Use", "使用")}</button>` : ""}` +
         `${a.loggedIn ? "" : `<button class="b primary" data-a-login="${a.id}">${L("Sign In", "登录")}</button>`}` +
-        `<button class="b" data-a-more="${a.id}">${ic("i-dots", "i")}</button></div></div>`).join("") +
+        `<button class="b more" data-a-more="${a.id}" title="${L("More", "更多")}" aria-label="${L("More", "更多")}">${ic("i-dots", "i")}</button></div></div>`).join("") +
       (list.length ? "" : `<div class="unote">${L("No accounts found.", "没有找到账户。")}</div>`) +
       `<div style="display:flex;gap:6px;margin:6px 0 4px"><button class="b" data-a-add="${e}">${ic("i-plus")}${L("Add Account", "添加账户")}</button><button class="b" data-a-folder="${e}">${L("Add Existing Folder…", "添加已有目录…")}</button></div>`;
   }).join("");
@@ -2765,7 +2837,7 @@ function accountsDialog() {
         if (v === "relogin") loginDialog(a.engine, tg, a);
         if (v === "logout") confirmDialog(L(`Sign out of ${acctName(a)}?`, `退出 ${acctName(a)}？`), L("The account folder stays; sign in again any time.", "账户目录会保留，可以随时重新登录。"), L("Sign Out", "退出登录"), () => logoutAcct(a));
         if (v === "forget") confirmDialog(a.managed ? L(`Remove ${acctName(a)}?`, `移除 ${acctName(a)}？`) : L(`Hide ${acctName(a)}?`, `隐藏 ${acctName(a)}？`),
-          a.managed ? L(`Signs out and deletes the account folder ${a.path}.`, `退出登录并删除账户目录 ${a.path}。`) : L(`Only hides it here; ${a.path} is not changed.`, `只是在这里隐藏；不会改动 ${a.path}。`),
+          a.managed ? L(`Signs out and deletes the account folder ${tilde(a.path)}.`, `退出登录并删除账户目录 ${tilde(a.path)}。`) : L(`Only hides it here; ${tilde(a.path)} is not changed.`, `只是在这里隐藏；不会改动 ${tilde(a.path)}。`),
           a.managed ? L("Remove", "移除") : L("Hide", "隐藏"),
           async () => { try { await api("/accounts/forget", { account: a.id }); } catch (err) { toast(err.message); } loadAccounts(tg, true); });
       });
@@ -2782,7 +2854,7 @@ function loginDialog(eng, tg, acct) {
   const form = () => {
     body.innerHTML = `<p>${L(`Signs in on ${tname(tg)} with the official ${ENG[eng]} sign-in. Each account gets its own folder, so existing sign-ins are not touched.`, `在 ${tname(tg)} 上使用 ${ENG[eng]} 的官方登录。每个账户使用单独的目录，不影响已有的登录。`)}</p>` +
       (acct ? "" : `<label class="fld">${L("Name (optional)", "名称（可选）")}<input data-label placeholder="${L("For example Work", "例如 工作")}"></label>` +
-        (def && !def.loggedIn ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px"><input type="checkbox" data-def checked>${L(`Use the default folder (${def.path})`, `使用默认目录（${def.path}）`)}</label>` : "")) +
+        (def && !def.loggedIn ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px"><input type="checkbox" data-def checked>${L(`Use the default folder (${tilde(def.path)})`, `使用默认目录（${tilde(def.path)}）`)}</label>` : "")) +
       `<div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b primary" data-start>${L("Continue", "继续")}</button></div>`;
   };
   const step = () => {

@@ -452,7 +452,7 @@ struct QuickActionsCard: View {
     @Binding var showShare: Bool
     @State private var ask: Ask?
 
-    enum Ask: Identifiable { case desktopOff, desktopOn, reboot, poweroff; var id: Self { self } }
+    enum Ask: Identifiable { case reboot, poweroff; var id: Self { self } }   // 只有重启 / 关机需要确认，其他快捷操作直接执行
 
     var body: some View {
         let d = stats.desktop, sc = stats.screen, bo = stats.boost
@@ -461,7 +461,9 @@ struct QuickActionsCard: View {
             VStack(spacing: 0) {
                 row(symbol: "display", color: .blue, title: "Desktop",
                     sub: d?.active == true ? "On — lid opens to the GNOME desktop" : "Off — lid opens to a command-line login",
-                    isOn: Binding(get: { d?.active == true }, set: { ask = $0 ? .desktopOn : .desktopOff }), enabled: ctl)
+                    isOn: Binding(get: { d?.active == true }, set: { on in
+                        system(on ? "desktop-on" : "desktop-off", on ? String(localized: "Desktop turned on") : String(localized: "Desktop turned off"))
+                    }), enabled: ctl)
                 Divider().padding(.leading, 46)
                 row(symbol: "sun.max.fill", color: .orange, title: "Screen",
                     sub: sc?.off == true ? "Off — stays dark even with the lid open" : "On — closing the lid still turns it off",
@@ -510,10 +512,6 @@ struct QuickActionsCard: View {
         }
         .confirmationDialog(askTitle, isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), presenting: ask) { a in
             switch a {
-            case .desktopOff:
-                Button("Turn Off Desktop", role: .destructive) { system("desktop-off", String(localized: "Desktop turned off")) }
-            case .desktopOn:
-                Button("Turn On Desktop") { system("desktop-on", String(localized: "Desktop turned on")) }
             case .reboot:
                 Button("Restart", role: .destructive) { system("reboot", String(localized: "Restarting…")) }
             case .poweroff:
@@ -521,8 +519,6 @@ struct QuickActionsCard: View {
             }
         } message: { a in
             switch a {
-            case .desktopOff: Text("The GNOME session closes (unsaved work is lost) and the screen switches to a command-line login. This frees the GPU memory the desktop uses.")
-            case .desktopOn: Text("The GNOME desktop starts again.")
             case .reboot: Text("The Spark restarts now. Running models and chats stop.")
             case .poweroff: Text("You will need physical access to turn it back on.")
             }
@@ -531,8 +527,6 @@ struct QuickActionsCard: View {
 
     private var askTitle: String {
         switch ask {
-        case .desktopOff: String(localized: "Turn off the desktop?")
-        case .desktopOn: String(localized: "Turn the desktop back on?")
         case .reboot: String(localized: "Restart the Spark now?")
         case .poweroff: String(localized: "Shut down the Spark now?")
         case nil: ""

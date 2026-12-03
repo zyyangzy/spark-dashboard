@@ -362,8 +362,8 @@
   .appcard h2 { margin: 2px 0 4px; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
   .appcard p { margin: 0 0 14px; font-size: 13px; line-height: 1.5; }
   .appcard-b { min-width: 0; flex: 1; }
-  .ticon.lg { width: 56px; height: 56px; border-radius: 14px; }
-  .ticon.lg svg { width: 28px; height: 28px; }
+  .ticon.tlg { width: 56px; height: 56px; border-radius: 14px; }
+  .ticon.tlg svg { width: 28px; height: 28px; }
   @media (max-width: 1400px) and (min-width: 1181px) { .tiles .ticon { width: 42px; height: 42px; } }
 
   /* ---------- 按钮：胶囊形，填充 / 灰色 / 纯文字三级 ---------- */
@@ -724,6 +724,53 @@
     .lg { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   }
   @media (prefers-reduced-motion: reduce) { .lg-i, .lg-i:active { transition: none; transform: none; } }
+  /* ================= 打磨：一行显示、不溢出容器；窄屏换紧凑形式而不是换行 =================
+     次要信息（完整路径、ID、镜像全名……）放到悬停提示里；列按宽度逐级隐藏：xl ≤1360、lg ≤1180、md ≤900。 */
+  .kv { grid-template-columns: auto minmax(0, 1fr); }
+  .card-h h2, .srv-h > *, .gr-txt b, .gr-txt small, .action .txt b, .tile small, .legend > span { white-space: nowrap; }
+  .gr-txt b, .gr-txt small { overflow: hidden; text-overflow: ellipsis; }
+  .row.c4 > .card { container-type: inline-size; }
+  @container (max-width: 279px) { .mem-hint { display: none; } }
+  .acts { flex-wrap: nowrap; align-items: center; }
+  .cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .cell > * { flex: none; }
+  .cell > b, .cell > a:not(.ag-set), .cell > .mono:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cell .dot { margin-right: 2px; }
+  .ag-set { white-space: nowrap; }
+  @media (min-width: 681px) {
+    td { white-space: nowrap; }
+    th.fill, td.fill { width: 100%; max-width: 0; }
+    td.fill { overflow: hidden; text-overflow: ellipsis; }
+  }
+  .result { grid-template-columns: minmax(0, 1fr) auto; }
+  .result .name { display: inline-block; max-width: 100%; vertical-align: bottom; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .result .side { align-items: center; }
+  .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 1099px) { .b.ext .lbl { display: none; } .b.ext { padding: 0 8px; } }
+  @media (max-width: 680px) {
+    .result { grid-template-columns: minmax(0, 1fr); }
+    .result .side { order: 5; margin-top: 6px; }
+    .srv-h { flex-wrap: wrap; }
+    .srv-h .srv-acts { width: 100%; justify-content: flex-start; }
+    #term-layout { display: none !important; }
+  }
+  .legend { flex-wrap: nowrap; }
+  #share-hours { flex-wrap: nowrap; } #share-hours input { flex: 1 1 110px; min-width: 64px; max-width: 110px; }
+  @media (max-width: 1180px) and (min-width: 681px) { .row.c3 > :nth-child(3):last-child { grid-column: 1 / -1; } }
+  @media (max-width: 680px) { .card-h .legend { display: none; } }
+  .inline { display: flex; gap: 8px; align-items: center; } .inline input { flex: 1; min-width: 0; }
+  @media (max-width: 900px) { .row.c2 { grid-template-columns: minmax(0, 1fr); } }
+  .action.toggle .txt > span, .empty.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 680px) { .action.toggle .txt > span { white-space: normal; } }
+  .cell > .pcmd { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 1360px) { .hide-xl { display: none !important; } }
+  @media (max-width: 1180px) { .hide-lg { display: none !important; } }
+  @media (max-width: 900px) { .hide-md { display: none !important; } }
+  @media (max-width: 680px) {
+    .seg-row { flex-wrap: nowrap; }
+    .seg-row .b { padding: 0 11px; }
+    .seg-row .b .lbl, .card-h .b .lbl { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -800,7 +847,7 @@
       <dl class="kv" id="cpu-kv"></dl>
     </div>
     <div class="card">
-      <div class="card-h"><h2><svg class="i"><use href="#i-mem"/></svg><span data-i18n="memory"></span></h2><span class="grow"></span><span class="pill" data-i18n="unified"></span></div>
+      <div class="card-h"><h2><svg class="i"><use href="#i-mem"/></svg><span data-i18n="memory"></span></h2><span class="grow"></span><span class="pill mem-hint" data-i18n="unified"></span></div>
       <div class="big" id="mem-used">–</div>
       <div class="membar" id="mem-bar" role="img"></div>
       <div class="memleg" id="mem-leg"></div>
@@ -882,22 +929,22 @@
     <div id="ollama-stuck"></div>
     <div class="card needs-srv" id="ollama-remote-card">
       <div class="card-h"><h2 data-i18n="remoteDeploys"></h2><span class="grow"></span>
-        <button class="b sm primary" onclick="openRemote('ollama')" data-i18n="deployToServer"></button></div>
+        <button class="b sm primary" onclick="openRemote('ollama')" data-i18n="deployShort" data-i18n-label="deployToServer"></button></div>
       <div class="scroll"><table>
-        <thead><tr><th data-i18n="model"></th><th data-i18n="endpoint"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
+        <thead><tr><th class="fill" data-i18n="model"></th><th class="hide-lg" data-i18n="endpoint"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
         <tbody id="ollama-remote"></tbody>
       </table></div>
     </div>
     <div class="card">
       <div class="card-h"><h2 data-i18n="installedOllama"></h2><span class="grow"></span><button class="b sm ghost" onclick="loadOllama()" data-i18n="refresh"></button></div>
       <div class="scroll"><table>
-        <thead><tr><th data-i18n="model"></th><th data-i18n="params"></th><th data-i18n="quant"></th><th class="r" data-i18n="size"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
+        <thead><tr><th class="fill" data-i18n="model"></th><th class="hide-md" data-i18n="params"></th><th class="hide-lg" data-i18n="quant"></th><th class="r" data-i18n="size"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
         <tbody id="ollama-list"></tbody>
       </table></div>
     </div>
     <div class="card">
       <div class="card-h"><h2><svg class="i"><use href="#i-search"/></svg><span data-i18n="searchOllama"></span></h2><span class="grow"></span>
-        <a class="b sm ghost" href="https://ollama.com/search" target="_blank">ollama.com <svg class="i"><use href="#i-ext"/></svg></a></div>
+        <a class="b sm ghost ext" href="https://ollama.com/search" target="_blank" title="ollama.com" aria-label="ollama.com"><span class="lbl">ollama.com</span><svg class="i"><use href="#i-ext"/></svg></a></div>
       <div class="search">
         <div class="field"><svg class="i"><use href="#i-search"/></svg><input id="os-q" data-i18n-ph="searchOllamaPh"></div>
       </div>
@@ -911,10 +958,10 @@
     <div class="card" id="vllm-engine"></div>
     <div class="card">
       <div class="card-h"><h2 data-i18n="deployments"></h2><span class="grow"></span>
-        <button class="b sm primary needs-srv" onclick="openRemote('vllm')" data-i18n="deployToServer"></button>
+        <button class="b sm primary needs-srv" onclick="openRemote('vllm')" data-i18n="deployShort" data-i18n-label="deployToServer"></button>
         <button class="b sm ghost" onclick="loadVllm()" data-i18n="refresh"></button></div>
       <div class="scroll"><table>
-        <thead><tr><th data-i18n="model"></th><th data-i18n="endpoint"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
+        <thead><tr><th class="fill" data-i18n="model"></th><th class="hide-lg" data-i18n="endpoint"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
         <tbody id="vllm-deploys"></tbody>
       </table></div>
       <div class="note" data-i18n-html="vllmTip"></div>
@@ -922,14 +969,14 @@
     <div class="card">
       <div class="card-h"><h2 data-i18n="hfLocal"></h2><span class="grow"></span><button class="b sm ghost" onclick="loadVllm()" data-i18n="refresh"></button></div>
       <div class="scroll"><table>
-        <thead><tr><th data-i18n="model"></th><th class="r" data-i18n="size"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
+        <thead><tr><th class="fill" data-i18n="model"></th><th class="r" data-i18n="size"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
         <tbody id="hf-local"></tbody>
       </table></div>
     </div>
     <div class="card">
       <div class="card-h"><h2><svg class="i"><use href="#i-search"/></svg><span data-i18n="searchHf"></span></h2><span class="grow"></span>
-        <button class="b sm ghost" onclick="hfTokenDialog()"><svg class="i"><use href="#i-key"/></svg><span id="hf-token-label"></span></button>
-        <a class="b sm ghost" href="https://huggingface.co/models" target="_blank">huggingface.co <svg class="i"><use href="#i-ext"/></svg></a></div>
+        <button class="b sm ghost" id="hf-token-btn" onclick="hfTokenDialog()"><svg class="i"><use href="#i-key"/></svg><span class="lbl" id="hf-token-label"></span></button>
+        <a class="b sm ghost ext" href="https://huggingface.co/models" target="_blank" title="huggingface.co" aria-label="huggingface.co"><span class="lbl">huggingface.co</span><svg class="i"><use href="#i-ext"/></svg></a></div>
       <div class="search">
         <div class="field"><svg class="i"><use href="#i-search"/></svg><input id="hf-q" data-i18n-ph="searchHfPh"></div>
         <select id="hf-task">
@@ -949,7 +996,7 @@
     <div class="card">
       <div class="card-h"><h2 data-i18n="deployments"></h2><span class="grow"></span><button class="b sm ghost" onclick="loadTf()" data-i18n="refresh"></button></div>
       <div class="scroll"><table>
-        <thead><tr><th data-i18n="model"></th><th data-i18n="endpoint"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
+        <thead><tr><th class="fill" data-i18n="model"></th><th class="hide-lg" data-i18n="endpoint"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
         <tbody id="tf-deploys"></tbody>
       </table></div>
       <div class="note" data-i18n-html="tfTip"></div>
@@ -957,13 +1004,13 @@
     <div class="card">
       <div class="card-h"><h2 data-i18n="tfLocal"></h2><span class="grow"></span><button class="b sm ghost" onclick="loadTf()" data-i18n="refresh"></button></div>
       <div class="scroll"><table>
-        <thead><tr><th data-i18n="model"></th><th class="r" data-i18n="size"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
+        <thead><tr><th class="fill" data-i18n="model"></th><th class="r" data-i18n="size"></th><th data-i18n="status"></th><th class="r"></th></tr></thead>
         <tbody id="tf-local"></tbody>
       </table></div>
     </div>
     <div class="card">
       <div class="card-h"><h2><svg class="i"><use href="#i-search"/></svg><span data-i18n="tfSearch"></span></h2><span class="grow"></span>
-        <a class="b sm ghost" href="https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold" target="_blank">recipe <svg class="i"><use href="#i-ext"/></svg></a></div>
+        <a class="b sm ghost ext" href="https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold" target="_blank" title="recipe" aria-label="recipe"><span class="lbl">recipe</span><svg class="i"><use href="#i-ext"/></svg></a></div>
       <p class="note" style="margin:0 0 12px" data-i18n="tfSearchNote"></p>
       <div class="search">
         <div class="field"><svg class="i"><use href="#i-search"/></svg><input id="tf-q" data-i18n-ph="tfSearchPh"></div>
@@ -984,9 +1031,9 @@
   </div>
   <div class="card" style="margin-bottom:16px">
     <div class="card-h"><h2 data-i18n="tsDevices"></h2><span class="grow"></span>
-      <a class="b sm ghost" href="https://login.tailscale.com/admin/machines" target="_blank">admin console <svg class="i"><use href="#i-ext"/></svg></a></div>
+      <a class="b sm ghost ext" href="https://login.tailscale.com/admin/machines" target="_blank" title="admin console" aria-label="admin console"><span class="lbl">admin console</span><svg class="i"><use href="#i-ext"/></svg></a></div>
     <div class="scroll"><table>
-      <thead><tr><th data-i18n="tsDevice"></th><th>IP</th><th data-i18n="status"></th><th data-i18n="tsConn"></th><th class="r" data-i18n="tsTraffic"></th><th class="r"></th></tr></thead>
+      <thead><tr><th class="fill" data-i18n="tsDevice"></th><th class="hide-md">IP</th><th data-i18n="status"></th><th class="hide-lg" data-i18n="tsConn"></th><th class="r hide-xl" data-i18n="tsTraffic"></th><th class="r"></th></tr></thead>
       <tbody id="ts-peers"></tbody>
     </table></div>
   </div>
@@ -1003,7 +1050,7 @@
   <div class="card">
     <div class="card-h"><h2 data-i18n="localNet"></h2></div>
     <div class="scroll"><table>
-      <thead><tr><th data-i18n="iface"></th><th data-i18n="status"></th><th>IPv4</th><th>IPv6</th><th>MAC</th></tr></thead>
+      <thead><tr><th class="fill" data-i18n="iface"></th><th data-i18n="status"></th><th>IPv4</th><th class="hide-lg">IPv6</th><th class="hide-md">MAC</th></tr></thead>
       <tbody id="net-ifaces"></tbody>
     </table></div>
     <dl class="kv" id="net-detail" style="margin-top:12px;max-width:520px"></dl>
@@ -1049,15 +1096,15 @@
 <section class="page" id="page-agents">
   <div class="row c2">
     <div class="card appcard">
-      <span class="ticon lg" style="--c:#0071e3"><svg class="i"><use href="#i-chat"/></svg></span>
+      <span class="ticon tlg" style="--c:#0071e3"><svg class="i"><use href="#i-chat"/></svg></span>
       <div class="appcard-b"><h2>Spark Agents</h2><p class="muted" data-i18n="agStudioHint"></p>
         <div class="acts" style="justify-content:flex-start"><a class="b primary" href="/agents/" target="_blank"><span data-i18n="agStudioOpen"></span><svg class="i"><use href="#i-ext"/></svg></a></div></div>
     </div>
     <div class="card appcard">
-      <span class="ticon lg" style="--c:#3a3a3c"><svg class="i"><use href="#i-term"/></svg></span>
+      <span class="ticon tlg" style="--c:#3a3a3c"><svg class="i"><use href="#i-term"/></svg></span>
       <div class="appcard-b"><h2>opencode</h2><p class="muted" data-i18n="ocCardHint"></p>
         <div class="acts" style="justify-content:flex-start"><button class="b primary" onclick="openOpencode()"><span data-i18n="ocOpen"></span><svg class="i"><use href="#i-ext"/></svg></button>
-          <button class="b ghost" onclick="opencodeInfo()" data-i18n="ocDetails"></button></div></div>
+          <button class="b ghost" onclick="opencodeInfo()" data-i18n="ocDetailsS" data-i18n-label="ocDetails"></button></div></div>
     </div>
   </div>
   <p class="note" data-i18n="agIntro" style="margin:-4px 4px 16px"></p>
@@ -1073,13 +1120,13 @@
       <button data-sec="volumes" data-i18n="volumes"></button>
     </div>
     <span class="grow"></span>
-    <button class="b primary" onclick="showSec('run')"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="runNew"></span></button>
+    <button class="b primary" onclick="showSec('run')" data-i18n-label="runNew"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span class="lbl" data-i18n="runNew"></span></button>
   </div>
 
   <div class="sec card" id="sec-containers">
     <div class="card-h"><h2 data-i18n="containers"></h2><span class="grow"></span><button class="b sm ghost" onclick="loadContainers()" data-i18n="refresh"></button></div>
     <div class="scroll"><table>
-      <thead><tr><th data-i18n="name"></th><th data-i18n="image"></th><th data-i18n="status"></th><th data-i18n="ports"></th><th class="r"></th></tr></thead>
+      <thead><tr><th class="fill" data-i18n="name"></th><th class="hide-xl" data-i18n="image"></th><th class="hide-md" data-i18n="status"></th><th data-i18n="ports"></th><th class="r"></th></tr></thead>
       <tbody id="ctr-list"></tbody>
     </table></div>
     <div id="docker-remote-note"></div>
@@ -1095,7 +1142,7 @@
     </div>
     <div id="image-progress"></div>
     <div class="scroll" style="margin-top:12px"><table>
-      <thead><tr><th data-i18n="image"></th><th>ID</th><th class="r" data-i18n="size"></th><th data-i18n="created"></th><th class="r"></th></tr></thead>
+      <thead><tr><th class="fill" data-i18n="image"></th><th class="hide-lg">ID</th><th class="r" data-i18n="size"></th><th class="hide-md" data-i18n="created"></th><th class="r"></th></tr></thead>
       <tbody id="img-list"></tbody>
     </table></div>
   </div>
@@ -1103,7 +1150,7 @@
   <div class="sec card" id="sec-volumes">
     <div class="card-h"><h2 data-i18n="volumes"></h2><span class="grow"></span><button class="b sm ghost" onclick="loadVolumes()" data-i18n="refresh"></button></div>
     <div class="scroll"><table>
-      <thead><tr><th data-i18n="name"></th><th data-i18n="location"></th><th class="r"></th></tr></thead>
+      <thead><tr><th class="fill" data-i18n="name"></th><th class="r"></th></tr></thead>
       <tbody id="vol-list"></tbody>
     </table></div>
   </div>
@@ -1245,12 +1292,12 @@
 // =============== i18n ===============
 const I18N = {
   en: {
-    overview: "Overview", more: "More", memOther: "Other apps", models: "Models", memory: "Memory", unified: "CPU + GPU shared", storage: "Storage", network: "Network",
+    overview: "Overview", more: "More", memOther: "Other apps", deployShort: "Deploy…", ocDetailsS: "Details", tsOnS: "Reachable by Tailscale IP or name", tsSshS: "SSH in with a Tailscale identity", tsAdvExitS: "Route other devices' internet here", tsShieldsS: "Block incoming connections", tsServeS: "Dashboard and WebUI on the tailnet", qDesktopOn: "GNOME desktop", qDesktopOff: "Console only", qScreenOn: "Follows the lid", qScreenOff: "Always off", qBoostOn: "{0} W · {1} °C", qBoostOff: "Firmware default", qBoostHot: "Paused · {0} °C", qBoostNA: "Service not running", qShare: "Temporary public link", loadTip: "Load average over 1 / 5 / 15 minutes", tsOnlineS: "{0}/{1} online", models: "Models", memory: "Memory", unified: "CPU + GPU shared", storage: "Storage", network: "Network",
     services: "Services", quick: "Quick actions", gpuProcs: "GPU processes", activeModels: "Active models", runningCtrs: "Running containers",
     manage: "Manage", open: "Open", downloads: "Downloads", installedOllama: "Installed models", refresh: "Refresh",
     model: "Model", params: "Params", quant: "Quant", size: "Size", status: "Status", searchOllama: "Search ollama.com",
     searchOllamaPh: "Search models, e.g. qwen, llama, gemma, deepseek…", loadMore: "Load more",
-    deployments: "Deployments", endpoint: "Endpoint", hfLocal: "Downloaded from Hugging Face", searchHf: "Search Hugging Face",
+    deployments: "Deployments", endpoint: "Endpoint", hfLocal: "Downloaded models", searchHf: "Search Hugging Face",
     searchHfPh: "Search repos, e.g. Qwen3, Llama-3.3, gpt-oss…", taskLlm: "LLMs (text + vision)", taskText: "Text only", taskVision: "Vision-language", taskAll: "All tasks",
     containers: "Containers", images: "Images", volumes: "Volumes", runNew: "Run container", name: "Name", image: "Image", ports: "Ports",
     prune: "Prune dangling", pruned: "Dangling images removed", pullPh: "Pull an image, e.g. nvcr.io/nvidia/pytorch:25.09-py3", pull: "Pull",
@@ -1274,7 +1321,7 @@ const I18N = {
     tokenSet: "Token set", tokenNone: "Add token",
     // dynamic
     uptime: "Up", updates: "updates available", util: "Utilization", power: "Power", clock: "Clock", driver: "Driver",
-    load: "Load (1/5/15m)", coresLabel: "Cores", iface: "Interface", used: "Used", available: "Available", cache: "Cache", swap: "Swap", off: "Off",
+    load: "Load", coresLabel: "Cores", iface: "Interface", used: "Used", available: "Available", cache: "Cache", swap: "Swap", off: "Off",
     read: "Read", write: "Write", free: "Free", online: "Online", offline: "Offline", wifi: "Wi‑Fi", signal: "Signal", ipv4: "IPv4",
     gateway: "Gateway", dns: "DNS", down: "Down", up: "Up", latency: "Latency",
     notRunning: "not running", noGpuProcs: "No GPU processes", noModels: "No models loaded — load one from the Models tab",
@@ -1374,7 +1421,7 @@ const I18N = {
     tsServeDash: "Dashboard", tsServeNote: "Only devices in your tailnet can reach these addresses (HTTPS certificates from Tailscale). The dashboard has no login of its own, so don't share your tailnet with people you don't trust. The first time, Tailscale may ask you to enable HTTPS certificates in the admin console.",
     tsConfirmServe: "Make the dashboard (which can start containers and shut down the machine) reachable from every device in your tailnet?",
     tsNetcheck: "Connectivity check", tsRunCheck: "Run again", yes: "Yes", no: "No", tsDerp: "Nearest relay (DERP)", tsNatHard: "Hard NAT (direct links harder)",
-    localNet: "Local network", tsDefault: "default", tsLinkRate: "Link rate", deployTf: "Deploy (TensorFold)", tfLocal: "Downloaded Qwen3.8-Flash-Next checkpoints", tfSearch: "Search compatible checkpoints",
+    localNet: "Local network", tsDefault: "default", tsLinkRate: "Link rate", deployTf: "Deploy (TensorFold)", tfLocal: "Downloaded checkpoints", tfSearch: "Search compatible checkpoints",
     tfSearchPh: "Filter, e.g. nvidia, uncensored…", tfSearchNote: "Only checkpoints this engine can serve are listed: Qwen3.8-Flash-Next (qwen4_exp) quantized with NVIDIA ModelOpt (NVFP4).",
     tfRecommended: "Recommended · tested by the recipe", tfUntestedChip: "Untested", tfNoLocal: "No compatible checkpoint downloaded yet — search below",
     tfNoDeploys: "No TensorFold deployment", tfEngineTitle: "TensorFold engine", tfNeedEngine: "Engine not downloaded",
@@ -1390,12 +1437,12 @@ const I18N = {
     job_interrupted: "Interrupted — resuming automatically", tokenCleared: "Token cleared", reconnecting: "Disconnected — retrying…",
   },
   zh: {
-    overview: "概览", more: "更多", memOther: "其他程序", models: "模型", memory: "内存", unified: "CPU + GPU 共享", storage: "存储", network: "网络",
+    overview: "概览", more: "更多", memOther: "其他程序", deployShort: "部署…", ocDetailsS: "详情", tsOnS: "可用 Tailscale IP 或名字访问", tsSshS: "用 Tailscale 身份免密码 SSH", tsAdvExitS: "让其他设备经这里上网", tsShieldsS: "阻止设备连入", tsServeS: "在私有网络中打开面板和 WebUI", qDesktopOn: "GNOME 桌面", qDesktopOff: "仅命令行", qScreenOn: "随合盖开关", qScreenOff: "始终关闭", qBoostOn: "{0} W · {1} °C", qBoostOff: "固件默认", qBoostHot: "已暂停 · {0} °C", qBoostNA: "服务未运行", qShare: "临时公网链接", loadTip: "1 / 5 / 15 分钟平均负载", tsOnlineS: "{0}/{1} 在线", models: "模型", memory: "内存", unified: "CPU + GPU 共享", storage: "存储", network: "网络",
     services: "服务", quick: "快捷操作", gpuProcs: "GPU 进程", activeModels: "运行中的模型", runningCtrs: "运行中的容器",
     manage: "管理", open: "打开", downloads: "下载任务", installedOllama: "已下载的模型", refresh: "刷新",
     model: "模型", params: "参数量", quant: "量化", size: "大小", status: "状态", searchOllama: "搜索 ollama.com",
     searchOllamaPh: "搜索模型，如 qwen、llama、gemma、deepseek…", loadMore: "加载更多",
-    deployments: "已部署", endpoint: "接口地址", hfLocal: "已从 Hugging Face 下载", searchHf: "搜索 Hugging Face",
+    deployments: "已部署", endpoint: "接口地址", hfLocal: "已下载的模型", searchHf: "搜索 Hugging Face",
     searchHfPh: "搜索模型仓库，如 Qwen3、Llama-3.3、gpt-oss…", taskLlm: "大模型（文本 + 多模态）", taskText: "仅文本", taskVision: "图文多模态", taskAll: "全部类型",
     containers: "容器", images: "镜像", volumes: "数据卷", runNew: "运行新容器", name: "名称", image: "镜像", ports: "端口",
     prune: "清理悬空镜像", pruned: "已清理悬空镜像", pullPh: "拉取镜像，如 nvcr.io/nvidia/pytorch:25.09-py3", pull: "拉取",
@@ -1418,7 +1465,7 @@ const I18N = {
     hfTokenNote: "只有受限模型（Llama、Gemma 等）需要。在 <a href='https://huggingface.co/settings/tokens' target='_blank'>huggingface.co/settings/tokens</a> 创建，并先在模型页面同意许可协议。只保存在本机。",
     tokenSet: "已设置 Token", tokenNone: "添加 Token",
     uptime: "已运行", updates: "个系统更新可用", util: "使用率", power: "功耗", clock: "频率", driver: "驱动",
-    load: "负载 (1/5/15 分)", coresLabel: "核心数", iface: "接口", used: "已用", available: "可用", cache: "缓存", swap: "Swap", off: "未启用",
+    load: "负载", coresLabel: "核心数", iface: "接口", used: "已用", available: "可用", cache: "缓存", swap: "Swap", off: "未启用",
     read: "读取", write: "写入", free: "剩余", online: "在线", offline: "离线", wifi: "Wi‑Fi", signal: "信号", ipv4: "IPv4",
     gateway: "网关", dns: "DNS", down: "下载", up: "上传", latency: "延迟",
     notRunning: "未运行", noGpuProcs: "当前没有 GPU 进程", noModels: "没有加载中的模型，去「模型」页加载一个",
@@ -1518,7 +1565,7 @@ const I18N = {
     tsServeDash: "面板", tsServeNote: "只有你私有网络里的设备能访问这些地址（证书由 Tailscale 签发）。面板本身没有登录，所以不要把你的 tailnet 分享给不信任的人。第一次开启时 Tailscale 可能会要求你在管理后台启用 HTTPS 证书。",
     tsConfirmServe: "让私有网络里的所有设备都能访问面板吗？（面板可以启动容器、关机）",
     tsNetcheck: "连通性检测", tsRunCheck: "重新检测", yes: "是", no: "否", tsDerp: "最近的中继（DERP）", tsNatHard: "严格 NAT（较难直连）",
-    localNet: "本机网络", tsDefault: "默认", tsLinkRate: "连接速率", deployTf: "部署（TensorFold）", tfLocal: "已下载的 Qwen3.8-Flash-Next 检查点", tfSearch: "搜索可用的检查点",
+    localNet: "本机网络", tsDefault: "默认", tsLinkRate: "连接速率", deployTf: "部署（TensorFold）", tfLocal: "已下载的检查点", tfSearch: "搜索可用的检查点",
     tfSearchPh: "筛选，如 nvidia、uncensored…", tfSearchNote: "只列出这个引擎能跑的检查点：用 NVIDIA ModelOpt（NVFP4）量化的 Qwen3.8-Flash-Next（qwen4_exp）。",
     tfRecommended: "推荐 · 方案实测", tfUntestedChip: "未测试", tfNoLocal: "还没有下载可用的检查点，在下面搜索",
     tfNoDeploys: "还没有 TensorFold 部署", tfEngineTitle: "TensorFold 引擎", tfNeedEngine: "引擎未下载",
@@ -1545,6 +1592,7 @@ function applyI18n() {
   document.querySelectorAll("[data-i18n]").forEach(el => el.textContent = t(el.dataset.i18n));
   document.querySelectorAll("[data-i18n-html]").forEach(el => el.innerHTML = t(el.dataset.i18nHtml));
   document.querySelectorAll("[data-i18n-ph]").forEach(el => el.placeholder = t(el.dataset.i18nPh));
+  document.querySelectorAll("[data-i18n-label]").forEach(el => { el.title = t(el.dataset.i18nLabel); el.setAttribute("aria-label", el.title); });
   $("lang-label").textContent = lang === "en" ? "中文" : "English";
   last = {};
   rerender();
@@ -1559,6 +1607,11 @@ const rate = b => b >= 2 ** 20 ? (b / 2 ** 20).toFixed(1) + " MB/s" : (b / 1024)
 const pct = v => v == null ? "–" : Math.round(v) + "<small>%</small>";
 const compact = n => n == null ? "–" : n >= 1e9 ? (n / 1e9).toFixed(1) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(n);
 const date = s => new Date(typeof s === "number" ? s * 1000 : s).toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US", { year: "numeric", month: "short", day: "numeric" });
+// 长路径 / 仓库名只显示最后一段，完整内容放到悬停提示里
+const baseName = s => String(s ?? "").replace(/\/+$/, "").split("/").pop();
+const shortImg = s => String(s ?? "").replace(/^[\w.-]+\.[\w.-]+(:\d+)?\//, "").split("/").pop();
+const shortPath = (p, home) => { p = String(p ?? ""); if (home && p.startsWith(home)) p = "~" + p.slice(home.length); else p = p.replace(/^\/home\/[^/]+/, "~");
+  const parts = p.split("/"); return parts.length > 3 ? "…/" + parts.slice(-2).join("/") : p; };
 const icon = (name, cls = "i") => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
 
 // =============== 分享（Gradio 公网链接）===============
@@ -1841,7 +1894,7 @@ function renderMemBar(m, apps, ctrs) {
   const free = Math.max(tot - used - cache, 0);
   $("mem-bar").innerHTML = segs.filter(x => x.b > 0).map(x => `<i class="${x.cls}" style="width:${(100 * x.b / tot).toFixed(2)}%" title="${esc(x.name)} ${(x.b / G).toFixed(1)} GB"></i>`).join("");
   $("mem-bar").setAttribute("aria-label", segs.map(x => `${x.name} ${(x.b / G).toFixed(1)} GB`).join(", ") + `, ${t("free")} ${(free / G).toFixed(1)} GB`);
-  const row = (cls, name, b) => `<i class="${cls}"></i><span>${esc(name)}</span><b>${(b / G).toFixed(1)} GB</b>`;
+  const row = (cls, name, b) => `<i class="${cls}"></i><span title="${esc(name)}">${esc(name)}</span><b>${(b / G).toFixed(1)} GB</b>`;
   $("mem-leg").innerHTML = segs.map(x => row(x.cls, x.name, x.b)).join("") +
     `<i class="s-free"></i><span>${t("free")}</span><b>${(free / G).toFixed(1)} GB</b>` +
     (m.swap_total ? `<i style="visibility:hidden"></i><span>${t("swap")}</span><b>${(m.swap_used / G).toFixed(1)} / ${(m.swap_total / G).toFixed(0)} GB</b>` : "");
@@ -1884,7 +1937,7 @@ function rerender() {
   $("cpu-util").innerHTML = pct(s.cpu.util);
   setTemp("cpu-temp", s.cpu.temp);
   $("cores").innerHTML = s.cpu.cores.map(v => `<i title="${Math.round(v)}%"><b style="height:${v}%"></b></i>`).join("");
-  put("cpu-kv", kv([[t("load"), s.cpu.load.map(x => x.toFixed(2)).join(" / ")], [t("coresLabel"), `${s.cpu.count}`]]));
+  put("cpu-kv", kv([[`<span title="${t("loadTip")}">${t("load")}</span>`, s.cpu.load.map(x => x.toFixed(2)).join(" / ")], [t("coresLabel"), `${s.cpu.count}`]]));
   // 内存
   $("mem-used").innerHTML = (m.used / 2 ** 30).toFixed(1) + `<small>/ ${gib(m.total)}</small>`;
   renderMemBar(m, g?.apps || [], s.containers || []);
@@ -1902,7 +1955,7 @@ function rerender() {
     ...(w ? [[t("wifi"), esc(w.ssid)], [t("signal"), sig]] : [[t("iface"), esc(n.dev)]]),
     [t("ipv4"), link?.ipv4?.[0] ? `<span class="mono">${esc(link.ipv4[0])}</span>` : "–"],
     [t("gateway"), n.gateway ? `<span class="mono">${esc(n.gateway)}</span>` : "–"],
-    [t("dns"), (n.dns || []).length ? `<span class="mono">${esc(n.dns.join(", "))}</span>` : "–"],
+    [t("dns"), (n.dns || []).length ? `<span class="mono" title="${esc(n.dns.join(", "))}">${esc(n.dns[0])}</span>` : "–"],
     [t("latency"), inet?.latency != null ? inet.latency + " ms" : "–"],
   ]));
   redrawCharts();
@@ -1912,12 +1965,12 @@ function rerender() {
   // GPU 进程
   put("gpu-apps", rowsOr((g?.apps ?? []).map(a => {
     const ctr = a.container && (s.containers || []).find(c => c.id === a.container);
-    const btn = a.container ? `<button class="b sm danger" onclick="killGpu('${a.pid}', '${esc(ctr ? ctr.name : a.container)}', true)">${t("stopCtr")}</button>`
+    const btn = a.container ? `<button class="b sm danger" title="${t("stopCtr")}" onclick="killGpu('${a.pid}', '${esc(ctr ? ctr.name : a.container)}', true)">${t("stop")}</button>`
       : a.user === "ollama" ? `<button class="b sm danger" onclick="stopOllamaRunner('${a.pid}')">${t("stopOllama")}</button>`
       : a.own && (a.type || "").includes("C") ? `<button class="b sm danger" onclick="killGpu('${a.pid}', '${esc(a.name)}')">${t("endProc")}</button>` : "";
     const mem = a.mem_mib != null ? (a.mem_mib >= 1024 ? (a.mem_mib / 1024).toFixed(1) + " GB" : a.mem_mib + " MB") : "";
-    return `<li><span class="proc" title="${esc(a.name)} · PID ${a.pid}${ctr ? " · " + esc(ctr.name) : ""}"><b>${esc(ctr ? ctr.name : a.name)}</b>` +
-      `<small class="muted">${a.type === "G" ? "Graphics · " : ""}${ctr ? esc(a.name) + " · " : ""}PID ${a.pid}${!ctr && a.user && !a.own ? " · " + esc(a.user) : ""} · ${mem}</small></span>${btn}</li>`;
+    return `<li><span class="proc" title="${ctr ? esc(ctr.name) + " · " : ""}${esc(a.name)} · PID ${a.pid}${a.user ? " · " + esc(a.user) : ""}${mem ? " · " + mem : ""}"><b>${esc(ctr ? ctr.name : a.name)}</b>` +
+      `<small class="muted">${[a.type === "G" && "Graphics", !ctr && a.user && !a.own && esc(a.user), mem].filter(Boolean).join(" · ")}</small></span>${btn}</li>`;
   }), t("noGpuProcs")));
   if (!s.services) return;
 
@@ -1942,15 +1995,16 @@ function rerender() {
   const boDesc = !bo.service ? t("boostNoService") : !bo.on ? t("boostOffDesc", fmt1(bo.pl1_w))
     : bo.action === "hot" ? t("boostHot", fmt1(bo.soc_c)) : t("boostOnDesc", fmt1(bo.pl1_w), fmt1(bo.soc_c));
   const _tile = (cls, tag, attrs, ic, c, label, tip) => `<${tag} class="tile ${cls}" ${attrs} title="${tip}"><span class="ticon" style="--c:${c}">${icon(ic)}</span><span>${label}</span></${tag}>`;
-  const row = (attrs, ic, c, title, sub, on) => `<button class="grow-row owner-full" ${attrs} role="switch" aria-checked="${!!on}"><span class="ticon sm" style="--c:${c}">${icon(ic)}</span>` +
+  const qSub = !bo.service ? t("qBoostNA") : !bo.on ? t("qBoostOff") : bo.action === "hot" ? t("qBoostHot", fmt1(bo.soc_c)) : t("qBoostOn", fmt1(bo.pl1_w), fmt1(bo.soc_c));
+  const row = (attrs, ic, c, title, sub, on, tip) => `<button class="grow-row owner-full" ${attrs} role="switch" aria-checked="${!!on}" title="${esc(tip)}"><span class="ticon sm" style="--c:${c}">${icon(ic)}</span>` +
     `<span class="gr-txt"><b>${title}</b><small>${sub}</small></span><span class="switch ${on ? "on" : ""}" aria-hidden="true"></span></button>`;
   put("quick", `
     <div class="glist">
-      ${row(`onclick="toggleDesktop(${!d.active})" ${ctl ? "" : "disabled"}`, "monitor", "#007aff", t("desktop"), d.active ? t("desktopOn") : t("desktopOff"), d.active)}
-      ${row(`onclick="setScreen(${!sc.off})" ${sc.service === false ? "disabled" : ""}`, "sun", "#ff9500", t("screen"), sc.off ? t("screenOffDesc") : t("screenOnDesc"), !sc.off)}
-      ${row(`onclick="setBoost(${!bo.on})" ${bo.service ? "" : "disabled"} title="${t("boostTip")}"`, "bolt", "#ff2d55", t("boost"), boDesc, bo.on && bo.service)}
-      <button class="grow-row share-only-owner" onclick="openShare()"><span class="ticon sm" style="--c:#34c759">${icon("globe")}</span>
-        <span class="gr-txt"><b>${t("share")}</b><small>${t("shareSub")}</small></span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+      ${row(`onclick="toggleDesktop(${!d.active})" ${ctl ? "" : "disabled"}`, "monitor", "#007aff", t("desktop"), d.active ? t("qDesktopOn") : t("qDesktopOff"), d.active, d.active ? t("desktopOn") : t("desktopOff"))}
+      ${row(`onclick="setScreen(${!sc.off})" ${sc.service === false ? "disabled" : ""}`, "sun", "#ff9500", t("screen"), sc.off ? t("qScreenOff") : t("qScreenOn"), !sc.off, sc.off ? t("screenOffDesc") : t("screenOnDesc"))}
+      ${row(`onclick="setBoost(${!bo.on})" ${bo.service ? "" : "disabled"}`, "bolt", "#ff2d55", t("boost"), qSub, bo.on && bo.service, boDesc + "\n\n" + t("boostTip"))}
+      <button class="grow-row share-only-owner" onclick="openShare()" title="${t("shareSub")}"><span class="ticon sm" style="--c:#34c759">${icon("globe")}</span>
+        <span class="gr-txt"><b>${t("share")}</b><small>${t("qShare")}</small></span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
     </div>
     <div class="power-row">
       <button class="b owner-full" onclick="sysAction('reboot')" ${ctl ? "" : "disabled"} title="${t("restartSub")}">${icon("restart")}${t("restart")}</button>
@@ -1961,11 +2015,11 @@ function rerender() {
   // 运行中的模型（Ollama + vLLM）
   put("ov-models", rowsOr([
     ...s.models_loaded.map(x => `<li><span><i class="dot on"></i>${esc(x.name)}<span class="chip">Ollama</span></span><span class="muted small">${gib(x.size)}</span></li>`),
-    ...s.vllm.map(x => `<li><span><i class="dot on"></i>${esc(x.model)}<span class="chip a">${x.engine === "tensorfold" ? "TensorFold" : "vLLM"}</span></span><span>${portLinks(x.ports)}</span></li>`),
-    ...remoteData.filter(r => r.ready).map(r => `<li><span><i class="dot on"></i>${esc(r.model)}<span class="chip a">${r.engine === "vllm" ? "vLLM" : "Ollama"}</span><span class="chip" style="color:var(--mine)">@ ${esc(r.server)}</span></span><span>${portLinks([r.lport])}</span></li>`),
+    ...s.vllm.map(x => `<li><span title="${esc(x.model)}"><i class="dot on"></i>${esc(baseName(x.model))}<span class="chip a">${x.engine === "tensorfold" ? "TensorFold" : "vLLM"}</span></span><span>${portLinks(x.ports)}</span></li>`),
+    ...remoteData.filter(r => r.ready).map(r => `<li><span title="${esc(r.model)}"><i class="dot on"></i>${esc(baseName(r.model))}<span class="chip a">${r.engine === "vllm" ? "vLLM" : "Ollama"}</span><span class="chip" style="color:var(--mine)">@ ${esc(r.server)}</span></span><span>${portLinks([r.lport])}</span></li>`),
   ], t("noModels")));
   const running = s.containers.filter(c => c.state === "running");
-  put("ov-containers", rowsOr(running.map(c => `<li><span><i class="dot on"></i>${esc(c.name)} <span class="faint small mono">${esc(c.image)}</span></span><span>${portLinks(c.ports)}</span></li>`), t("noCtrs")));
+  put("ov-containers", rowsOr(running.map(c => `<li><span title="${esc(c.name)} · ${esc(c.image)}"><i class="dot on"></i>${esc(c.name)}</span><span>${portLinks(c.ports)}</span></li>`), t("noCtrs")));
 }
 
 async function killGpu(pid, name, container) {
@@ -1985,7 +2039,6 @@ async function killRemote(server, pid, name) {
   await act("/api/servers/kill", { server, pid }, t("procEnded"), loadServers);
 }
 async function toggleDesktop(on) {
-  if (!confirm(on ? t("confirmDesktopOn") : t("confirmDesktopOff"))) return;
   if (await act("/api/system", { action: on ? "desktop-on" : "desktop-off" }, on ? t("desktopOnDone") : t("desktopOffDone"))) setTimeout(tick, 2500);
 }
 const fmt1 = v => v == null ? "–" : Math.round(v);
@@ -2040,8 +2093,8 @@ async function loadOllama() {
   put("ollama-stuck", runner && !ms.some(m => m.loaded) ? `<div class="msg info" style="margin-bottom:16px;display:flex;align-items:center;gap:12px">` +
     `<span class="grow">${t("ollamaLoading", runner.mem_mib ? (runner.mem_mib / 1024).toFixed(1) : "?")}</span>` +
     `<button class="b sm danger" onclick="stopOllamaRunner('${runner.pid}')">${t("stopOllama")}</button></div>` : "");
-  put("ollama-list", trOr(ms.map(m => `<tr><td><b>${esc(m.name)}</b><div class="faint small">${esc(m.family || "")}</div></td><td>${esc(m.params)}</td>` +
-    `<td class="muted mono small">${esc(m.quant)}</td><td class="r">${size(m.size)}</td>` +
+  put("ollama-list", trOr(ms.map(m => `<tr><td class="fill" title="${esc(m.name)}${m.family ? " · " + esc(m.family) : ""}"><div class="cell"><b>${esc(m.name)}</b></div></td><td class="hide-md">${esc(m.params)}</td>` +
+    `<td class="muted mono small hide-lg">${esc(m.quant)}</td><td class="r">${size(m.size)}</td>` +
     `<td>${m.loaded ? `<span class="pill ok"><i class="dot on"></i>${t("loaded")}</span>` : `<span class="muted">${t("notLoaded")}</span>`}</td>` +
     `<td><div class="acts">` +
     (m.loaded ? `<button class="b sm" onclick="modelAct('unload','${esc(m.name)}')">${t("unload")}</button>`
@@ -2082,7 +2135,7 @@ async function ollamaSearch(more) {
       <div class="side"><button class="b sm" onclick="ollamaTags('${esc(r.name)}', this)">${t("versions")} ▾</button></div>
       <div class="desc">${esc(r.desc)}</div>
       <div class="foot">${sizes ? `<span>${sizes}</span>` : ""}
-        <span>${icon("down")} ${compact(r.downloads)}</span>${r.tags ? `<span>${r.tags} ${t("tagsCount")}</span>` : ""}
+        <span>${icon("down")} ${compact(r.downloads)}</span>${r.tags ? `<span class="hide-md">${r.tags} ${t("tagsCount")}</span>` : ""}
         ${r.updated ? `<span>${icon("clock")} ${esc(r.updated)}</span>` : ""}</div></div>`;
   }).join("");
   if (more) $("os-results").insertAdjacentHTML("beforeend", html); else $("os-results").innerHTML = html || `<div class="empty">${t("noResults")}</div>`;
@@ -2110,15 +2163,15 @@ async function loadVllm() {
   const imgJob = jobState.find(j => j.kind === "image" && j.status === "running");
   put("vllm-engine", `<div class="card-h"><h2>${icon("bolt")}${t("engine")}</h2><span class="grow"></span>` +
     (vstat.present ? `<span class="pill ok"><i class="dot on"></i>${t("ready")}</span>` : `<span class="pill warn">${t("needEngine")}</span>`) + `</div>` +
-    (vstat.present ? `<div class="muted">${t("engineReady", `<span class="mono">${esc(vstat.image)}</span>`)}</div>`
+    (vstat.present ? `<div class="muted one">${t("engineReady", `<span class="mono" title="${esc(vstat.image)}">${esc(shortImg(vstat.image))}</span>`)}</div>`
      : `<div class="muted">${t("engineMissing", `<span class="mono">${esc(vstat.image)}</span>`)}</div>
         <div style="margin-top:12px"><button class="b primary" ${imgJob ? "disabled" : ""} onclick="pullEngine()">${icon("down")} ${t("getEngine")}</button></div>`));
   put("vllm-deploys", trOr(vstat.deployments.filter(c => c.engine !== "tensorfold").map(c => {
     const on = c.state === "running", port = c.ports[0];
     const st = !on ? `<span class="pill">${t("stopped")}</span>` : c.ready ? `<span class="pill ok"><i class="dot on"></i>${t("ready")}</span>` : `<span class="pill warn"><i class="dot warn"></i>${t("loadingState")}</span>`;
     const tf = c.engine === "tensorfold";
-    return `<tr><td><b>${esc(c.model)}</b> <span class="chip ${tf ? "a" : ""}">${tf ? "TensorFold" : "vLLM"}</span><div class="faint small mono">${esc(c.name)}</div></td>` +
-      `<td class="mono small">${port ? `http://127.0.0.1:${port}/v1` : "–"}</td><td>${st}</td><td><div class="acts">` +
+    return `<tr><td class="fill" title="${esc(c.model)} · ${esc(c.name)}"><div class="cell"><b>${esc(baseName(c.model))}</b></div></td>` +
+      `<td class="mono small hide-lg">${port ? `http://127.0.0.1:${port}/v1` : "–"}</td><td>${st}</td><td><div class="acts">` +
       (on && port && !tf ? `<a class="b sm" href="${viaProxy(port)}docs" target="_blank">${t("apiDocs")} ${icon("ext")}</a>` : "") +
       `<button class="b sm" onclick="showLogs('${c.id}','${esc(c.name)}')">${t("logs")}</button>` +
       (on ? `<button class="b sm" onclick="ctrAct('${c.id}','stop',null,loadVllm)">${t("stop")}</button>` : `<button class="b sm" onclick="ctrAct('${c.id}','start',null,loadVllm)">${t("start")}</button>`) +
@@ -2130,7 +2183,7 @@ async function loadVllm() {
   put("hf-local", trOr(local.filter(m => m.engine !== "tensorfold").map(m => {
     const st = m.downloading ? `<span class="pill warn">${t("downloading")}</span>` : m.complete ? `<span class="pill ok">${t("complete")}</span>`
              : m.job === "paused" ? `<span class="pill">${t("job_paused")}</span>` : `<span class="pill bad">${t("incomplete")}</span>`;
-    return `<tr><td><a class="mono" href="https://huggingface.co/${esc(m.id)}" target="_blank"><b>${esc(m.id)}</b></a></td><td class="r">${size(m.size)}</td><td>${st}</td><td><div class="acts">` +
+    return `<tr><td class="fill" title="${esc(m.id)}"><div class="cell"><a class="mono" href="https://huggingface.co/${esc(m.id)}" target="_blank"><b>${esc(m.id)}</b></a></div></td><td class="r">${size(m.size)}</td><td>${st}</td><td><div class="acts">` +
       (m.complete && m.engine === "tensorfold" ? `<button class="b sm primary" onclick="openTfDeploy('${esc(m.id)}')">${t("deployTf")}</button>` : "") +
       (m.complete && m.engine !== "tensorfold" ? `<button class="b sm primary" onclick="openDeploy('${esc(m.id)}')">${t("deploy")}</button>` : "") +
       (m.engine !== "tensorfold" ? `<button class="b sm needs-srv" onclick="openRemote('vllm','${esc(m.id)}')">${t("onServer")}</button>` : "") +
@@ -2138,7 +2191,7 @@ async function loadVllm() {
       (!m.downloading ? `<button class="b sm danger" onclick="act('/api/hf/delete',{repo:'${esc(m.id)}'},t('deletedDone','${esc(m.id)}'),loadVllm,t('confirmDelHf','${esc(m.id)}'))">${t("del")}</button>` : "") +
       `</div></td></tr>`;
   }), t("noHf"), 4));
-  try { const tok = await api("/api/hf/token"); $("hf-token-label").textContent = tok.set ? t("tokenSet") : t("tokenNone"); } catch {}
+  try { const tok = await api("/api/hf/token"); $("hf-token-label").textContent = tok.set ? t("tokenSet") : t("tokenNone"); $("hf-token-btn").title = $("hf-token-label").textContent; } catch {}
 }
 async function pullEngine() {
   try { await api("/api/vllm/pull-image", { image: vstat.image }); toast(t("started2", vstat.image)); } catch (e) { toast(t("error") + e.message); }
@@ -2158,12 +2211,12 @@ async function hfSearch() {
     const params = r.params ? (r.params >= 1e9 ? (r.params / 1e9).toFixed(r.params >= 1e10 ? 0 : 1) + "B" : (r.params / 1e6).toFixed(0) + "M") : null;
     const have = hfLocal.has(r.id);
     return `<div class="result">
-      <div><a class="name mono" href="https://huggingface.co/${esc(r.id)}" target="_blank">${esc(r.id)}</a>
+      <div><a class="name mono" href="https://huggingface.co/${esc(r.id)}" target="_blank" title="${esc(r.id)}">${esc(r.id)}</a>
         ${params ? `<span class="chip a">${params}</span>` : ""}${r.dtypes.slice(0, 3).map(x => `<span class="chip">${esc(x)}</span>`).join("")}
         ${r.gated ? `<span class="chip" style="color:var(--warn)">${icon("key")} ${t("gated")}</span>` : ""}</div>
       <div class="side"><button class="b sm needs-srv" onclick="openRemote('vllm','${esc(r.id)}')">${t("onServer")}</button>${have ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm primary" onclick="hfDownload('${esc(r.id)}', this)">${icon("down")} ${t("download")}</button>`}</div>
       <div class="foot"><span>${icon("down")} ${compact(r.downloads)}</span><span>${icon("heart")} ${compact(r.likes)}</span>
-        ${r.task ? `<span>${esc(r.task)}</span>` : ""}${r.library ? `<span>${esc(r.library)}</span>` : ""}
+        ${r.task ? `<span class="hide-md">${esc(r.task)}</span>` : ""}${r.library ? `<span class="hide-md">${esc(r.library)}</span>` : ""}
         ${r.updated ? `<span>${icon("clock")} ${date(r.updated)}</span>` : ""}</div></div>`;
   }).join("") || `<div class="empty">${t("noResults")}</div>`;
 }
@@ -2226,8 +2279,9 @@ async function loadContainers() {
   try { cs = await api("/api/docker/containers"); } catch (e) { put("ctr-list", trOr([], t("dockerErr") + esc(e.message), 5)); return; }
   put("ctr-list", trOr(cs.map(c => {
     const on = c.state === "running";
-    return `<tr><td><b>${esc(c.name)}</b><div class="faint small mono">${c.id}</div></td><td class="mono small">${esc(c.image)}</td>` +
-      `<td><span style="display:inline-flex;align-items:center;gap:8px"><i class="dot ${on ? "on" : c.state === "exited" ? "bad" : ""}"></i>${esc(c.status)}</span></td>` +
+    return `<tr><td class="fill" title="${esc(c.name)} · ${c.id} · ${esc(c.status)}"><div class="cell"><i class="dot ${on ? "on" : c.state === "exited" ? "bad" : ""}"></i><b>${esc(c.name)}</b></div></td>` +
+      `<td class="mono small hide-xl" title="${esc(c.image)}">${esc(shortImg(c.image))}</td>` +
+      `<td class="muted hide-md">${esc(c.status)}</td>` +
       `<td>${on ? portLinks(c.ports) : c.ports.join(", ")}</td><td><div class="acts">` +
       (on ? `<button class="b sm" onclick="ctrAct('${c.id}','stop')">${t("stop")}</button><button class="b sm" onclick="ctrAct('${c.id}','restart')">${t("restart")}</button>`
           : `<button class="b sm" onclick="ctrAct('${c.id}','start')">${t("start")}</button>`) +
@@ -2254,8 +2308,8 @@ async function loadImages() {
   try { is = await api("/api/docker/images"); } catch (e) { put("img-list", trOr([], t("dockerErr") + esc(e.message), 5)); return; }
   put("img-list", trOr(is.map(i => {
     const tag = i.tags[0] || "<none>";
-    return `<tr><td class="mono small"><b>${esc(i.tags.join(", ") || "<none>")}</b>${i.used ? ` <span class="chip a">${t("inUse")}</span>` : ""}</td>` +
-      `<td class="mono faint small">${i.id}</td><td class="r">${size(i.size)}</td><td class="muted">${date(i.created)}</td><td><div class="acts">` +
+    return `<tr><td class="fill mono small" title="${esc(i.tags.join("\n") || "<none>")}"><div class="cell"><b>${esc(tag)}</b>${i.tags.length > 1 ? `<span class="chip">+${i.tags.length - 1}</span>` : ""}${i.used ? `<span class="chip a">${t("inUse")}</span>` : ""}</div></td>` +
+      `<td class="mono faint small hide-lg">${i.id}</td><td class="r">${size(i.size)}</td><td class="muted hide-md">${date(i.created)}</td><td><div class="acts">` +
       (i.tags[0] ? `<button class="b sm" onclick="useImage('${esc(tag)}')">${t("run")}</button>` : "") +
       `<button class="b sm danger" onclick="act('/api/docker/image-remove',{id:'${i.id}'},t('imageDeleted'),loadImages,t('confirmDelImage','${esc(tag)}'))">${t("del")}</button></div></td></tr>`;
   }), t("noImages"), 5));
@@ -2278,10 +2332,10 @@ async function pullImage() {
 }
 async function loadVolumes() {
   let vs;
-  try { vs = await api("/api/docker/volumes"); } catch (e) { put("vol-list", trOr([], t("dockerErr") + esc(e.message), 3)); return; }
-  put("vol-list", trOr(vs.map(v => `<tr><td class="mono"><b>${esc(v.name)}</b></td><td class="mono faint small">${esc(v.mount)}</td>` +
+  try { vs = await api("/api/docker/volumes"); } catch (e) { put("vol-list", trOr([], t("dockerErr") + esc(e.message), 2)); return; }
+  put("vol-list", trOr(vs.map(v => `<tr><td class="fill mono" title="${esc(v.name)}\n${esc(v.mount)}"><div class="cell"><b>${esc(v.name)}</b></div></td>` +
     `<td><div class="acts"><button class="b sm danger" onclick="act('/api/docker/volume-remove',{name:'${esc(v.name)}'},t('volDeleted'),loadVolumes,t('confirmDelVol','${esc(v.name)}'))">${t("del")}</button></div></td></tr>`),
-    t("noVolumes"), 3));
+    t("noVolumes"), 2));
 }
 async function runContainer() {
   const spec = { image: $("run-image").value, name: $("run-name").value, ports: $("run-ports").value, env: $("run-env").value,
@@ -2302,7 +2356,7 @@ let tfStat = null;
 const kvGib = ctx => Math.ceil(17888 * ctx / 2 ** 30);
 function tfRender() {
   const st = tfStat; if (!st) return;
-  put("tf-engine", st.present ? `<div class="msg ok">${t("tfEngineReady", `<span class="mono">${esc(st.image)}</span>`)}</div>`
+  put("tf-engine", st.present ? `<div class="msg ok">${t("tfEngineReady", `<span class="mono" title="${esc(st.image)}">${esc(shortImg(st.image).replace(/-[0-9a-f]{7,}$/, ""))}</span>`)}</div>`
     : st.pulling ? `<div class="msg info">${t("tfEnginePulling")}</div>`
     : `<div class="msg info">${t("tfEngineMissing")}<div style="margin-top:10px"><button class="b primary" onclick="tfPrepare()">${icon("down")} ${t("getEngine")}</button></div></div>`);
   put("tf-note", $("tf-model").textContent === st.recommended ? "" : `<div class="msg info">${t("tfUntested", `<span class="mono">${esc(st.recommended)}</span>`)}</div>`);
@@ -2350,7 +2404,7 @@ async function loadTf() {
   hfLocal = new Set(local.map(m => m.id));
   put("tf-engine-card", `<div class="card-h"><h2>${icon("bolt")}${t("tfEngineTitle")}</h2><span class="grow"></span>` +
     (st.present ? `<span class="pill ok"><i class="dot on"></i>${t("ready")}</span>` : `<span class="pill warn">${st.pulling ? t("downloading") : t("tfNeedEngine")}</span>`) + `</div>` +
-    (st.present ? `<div class="muted">${t("tfEngineReady", `<span class="mono">${esc(st.image)}</span>`)}</div>`
+    (st.present ? `<div class="muted one">${t("tfEngineReady", `<span class="mono" title="${esc(st.image)}">${esc(shortImg(st.image).replace(/-[0-9a-f]{7,}$/, ""))}</span>`)}</div>`
      : st.pulling ? `<div class="muted">${t("tfEnginePulling")}</div>`
      : `<div class="muted">${t("tfEngineMissing")}</div><div style="margin-top:12px"><button class="b primary" onclick="tfPrepare()">${icon("down")} ${t("getEngine")}</button></div>`) +
     (srvData.some(x => x.info && (x.info.arch !== "aarch64" || !x.info.docker))
@@ -2358,8 +2412,8 @@ async function loadTf() {
   put("tf-deploys", trOr(vs.deployments.filter(c => c.engine === "tensorfold").map(c => {
     const on = c.state === "running", port = c.ports[0];
     const stp = !on ? `<span class="pill">${t("stopped")}</span>` : c.ready ? `<span class="pill ok"><i class="dot on"></i>${t("ready")}</span>` : `<span class="pill warn"><i class="dot warn"></i>${t("loadingState")}</span>`;
-    return `<tr><td><b>${esc(c.model)}</b><div class="faint small mono">${esc(c.name)}</div></td>` +
-      `<td class="mono small">${port ? `http://127.0.0.1:${port}/v1` : "–"}</td><td>${stp}</td><td><div class="acts">` +
+    return `<tr><td class="fill" title="${esc(c.model)} · ${esc(c.name)}"><div class="cell"><b>${esc(baseName(c.model))}</b></div></td>` +
+      `<td class="mono small hide-lg">${port ? `http://127.0.0.1:${port}/v1` : "–"}</td><td>${stp}</td><td><div class="acts">` +
       `<button class="b sm" onclick="showLogs('${c.id}','${esc(c.name)}')">${t("logs")}</button>` +
       (on ? `<button class="b sm" onclick="ctrAct('${c.id}','stop',null,loadTf)">${t("stop")}</button>` : `<button class="b sm" onclick="ctrAct('${c.id}','start',null,loadTf)">${t("start")}</button>`) +
       `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${esc(c.name)}',loadTf)">${t("remove")}</button></div></td></tr>`;
@@ -2369,8 +2423,8 @@ async function loadTf() {
   put("tf-local", trOr(rows.map(m => {
     const stl = m.downloading ? `<span class="pill warn">${t("downloading")}</span>` : m.complete ? `<span class="pill ok">${t("complete")}</span>`
              : m.job === "paused" ? `<span class="pill">${t("job_paused")}</span>` : `<span class="pill bad">${t("incomplete")}</span>`;
-    const rec = m.id === st.recommended ? ` <span class="chip a">${t("tfRecommended")}</span>` : "";
-    return `<tr><td><a class="mono" href="https://huggingface.co/${esc(m.id)}" target="_blank"><b>${esc(m.id)}</b></a>${rec}</td><td class="r">${size(m.size)}</td><td>${stl}</td><td><div class="acts">` +
+    const rec = m.id === st.recommended ? `<span class="chip a">${t("tfRecommended")}</span>` : "";
+    return `<tr><td class="fill" title="${esc(m.id)}"><div class="cell"><a class="mono" href="https://huggingface.co/${esc(m.id)}" target="_blank"><b>${esc(m.id)}</b></a>${rec}</div></td><td class="r">${size(m.size)}</td><td>${stl}</td><td><div class="acts">` +
       (m.complete ? `<button class="b sm primary" onclick="openTfDeploy('${esc(m.id)}')">${t("deploy")}</button>` : "") +
       (!m.complete && !m.downloading ? `<button class="b sm" onclick="hfDownload('${esc(m.id)}')">${t("resume")}</button>` : "") +
       (!m.downloading ? `<button class="b sm danger" onclick="act('/api/hf/delete',{repo:'${esc(m.id)}'},t('deletedDone','${esc(m.id)}'),loadTf,t('confirmDelHf','${esc(m.id)}'))">${t("del")}</button>` : "") +
@@ -2390,12 +2444,12 @@ async function tfSearch() {
     const params = r.params ? (r.params / 1e9).toFixed(0) + "B" : null;
     const have = hfLocal.has(r.id);
     return `<div class="result">
-      <div><a class="name mono" href="https://huggingface.co/${esc(r.id)}" target="_blank">${esc(r.id)}</a>
+      <div><a class="name mono" href="https://huggingface.co/${esc(r.id)}" target="_blank" title="${esc(r.id)}">${esc(r.id)}</a>
         ${r.recommended ? `<span class="chip a">${t("tfRecommended")}</span>` : `<span class="chip">${t("tfUntestedChip")}</span>`}
         ${params ? `<span class="chip">${params}</span>` : ""}${r.gated ? `<span class="chip" style="color:var(--warn)">${icon("key")} ${t("gated")}</span>` : ""}</div>
       <div class="side">${have ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm ${r.recommended ? "primary" : ""}" onclick="hfDownload('${esc(r.id)}', this)">${icon("down")} ${t("download")}</button>`}</div>
       <div class="foot"><span>${icon("down")} ${compact(r.downloads)}</span><span>${icon("heart")} ${compact(r.likes)}</span>
-        ${r.library ? `<span>${esc(r.library)}</span>` : ""}${r.updated ? `<span>${icon("clock")} ${date(r.updated)}</span>` : ""}</div></div>`;
+        ${r.library ? `<span class="hide-md">${esc(r.library)}</span>` : ""}${r.updated ? `<span>${icon("clock")} ${date(r.updated)}</span>` : ""}</div></div>`;
   }).join("") || `<div class="empty">${t("noResults")}</div>`;
 }
 $("tf-q").addEventListener("input", debounce(tfSearch, 300));
@@ -2409,10 +2463,10 @@ function tsSwitch(on, extra = "") {
 function renderTsQuick(b) {
   if (!b || !b.installed) { put("ts-quick", ""); return; }
   const on = b.state === "Running", [cls, label] = tsState(b.state);
-  const sub = on ? `<span class="mono">${esc(b.ip || "")}</span> · ${t("tsOnlineDevices", b.online, b.peers)}`
+  const sub = on ? `<span class="mono">${esc(b.ip || "")}</span> · ${t("tsOnlineS", b.online, b.peers)}`
             : b.state === "NeedsLogin" ? t("tsLoginHint") : label;
   put("ts-quick", `<button class="action toggle" style="width:100%" onclick="${b.state === "NeedsLogin" ? "showTab('network')" : `tsAct('${on ? "down" : "up"}')`}">` +
-    `${icon("globe")}<span class="txt"><b>Tailscale <span class="pill ${cls}" style="margin-left:4px">${label}</span></b><span>${sub}</span></span>` +
+    `${icon("globe")}<span class="txt" title="${on ? esc(b.ip || "") + " · " + t("tsOnlineDevices", b.online, b.peers) : label}"><b>Tailscale${on ? "" : ` <span class="pill ${cls}" style="margin-left:4px">${label}</span>`}</b><span>${sub}</span></span>` +
     `${b.state === "NeedsLogin" ? `<span class="b sm">${t("tsLogin")}</span>` : tsSwitch(on)}</button>`);
 }
 
@@ -2427,29 +2481,29 @@ async function loadTs() {
     (d.operator_ok === false ? `<div class="msg err" style="margin-bottom:12px">${t("tsNoOperator")}<br><code>sudo tailscale set --operator=$USER</code></div>` : "") +
     (login ? `<div class="msg info">${t(d.state === "NeedsLogin" ? "tsLoginExplain" : "tsApprovalExplain")}</div>
        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">` +
-       (d.auth_url ? `<a class="b primary" href="${esc(d.auth_url)}" target="_blank">${t("tsOpenLogin")} ${icon("ext")}</a><span class="mono small muted" style="align-self:center">${esc(d.auth_url)}</span>`
+       (d.auth_url ? `<a class="b primary" href="${esc(d.auth_url)}" target="_blank" title="${esc(d.auth_url)}">${t("tsOpenLogin")} ${icon("ext")}</a>`
                    : `<button class="b primary" onclick="tsAct('up')">${t("tsLogin")}</button>`) + `</div>`
      : `<button class="action toggle" style="width:100%;margin-bottom:12px" onclick="tsAct('${on ? "down" : "up"}')">${icon("globe")}` +
-       `<span class="txt"><b>${on ? t("tsConnected") : t("tsDisconnected")}</b><span>${on ? t("tsOnExplain") : t("tsOffExplain")}</span></span>${tsSwitch(on)}</button>` +
+       `<span class="txt" title="${on ? t("tsOnExplain") : t("tsOffExplain")}"><b>${on ? t("tsConnected") : t("tsDisconnected")}</b><span>${on ? t("tsOnS") : t("tsOffExplain")}</span></span>${tsSwitch(on)}</button>` +
        `<dl class="kv">${[[t("tsTailnet"), esc(d.tailnet || "–")], [t("tsThisDevice"), esc(me.host || "–")],
           ["MagicDNS", me.dns ? `<span class="mono">${esc(me.dns)}</span>` : "–"],
-          [t("tsIps"), (me.ips || []).map(ip => `<span class="mono">${esc(ip)}</span>`).join("<br>") || "–"],
+          [t("tsIps"), (me.ips || []).length ? `<span class="mono" title="${esc(me.ips.join("\n"))}">${esc(me.ips[0])}</span>` : "–"],
           [t("tsSshCmd"), me.ips?.[0] ? `<span class="mono small">ssh ${esc(d.user || "user")}@${esc(me.ips[0])}</span>` : "–"],
-          [t("version"), esc(d.version || "–")]].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>` +
+          [t("version"), esc((d.version || "–").split("\n")[0])]].map(([k, v]) => `<dt>${k}</dt><dd title="${esc(String(v).replace(/<[^>]+>/g, ""))}">${v}</dd>`).join("")}</dl>` +
        `<div style="margin-top:12px"><button class="b sm" onclick="tsAct('reauth', null, t('tsConfirmReauth'))">${t("tsReauth")}</button></div>`) +
     (d.health?.length ? `<div class="msg info" style="margin-top:12px">${d.health.map(esc).join("<br>")}</div>` : ""));
 
   // 设置
   const pr = d.prefs || {}, exits = (d.peers || []).filter(p => p.exit_option);
-  const row = (key, title, desc, val) => `<button class="action toggle" style="width:100%;margin-bottom:8px" ${on ? "" : "disabled"} onclick="tsSet('${key}', ${!val})">` +
-    `<span class="txt"><b>${title}</b><span>${desc}</span></span>${tsSwitch(val)}</button>`;
+  const row = (key, title, desc, val, short) => `<button class="action toggle" style="width:100%;margin-bottom:8px" ${on ? "" : "disabled"} onclick="tsSet('${key}', ${!val})" title="${esc(desc)}">` +
+    `<span class="txt"><b>${title}</b><span>${short || desc}</span></span>${tsSwitch(val)}</button>`;
   const exitNow = exits.find(p => p.exit_node);
   put("ts-settings", login ? `<div class="empty">${t("tsLoginFirst")}</div>` :
     row("accept_dns", t("tsDns"), t("tsDnsDesc"), pr.accept_dns) +
-    row("ssh", t("tsSsh"), t("tsSshDesc"), pr.ssh) +
+    row("ssh", t("tsSsh"), t("tsSshDesc"), pr.ssh, t("tsSshS")) +
     row("accept_routes", t("tsRoutes"), t("tsRoutesDesc"), pr.accept_routes) +
-    row("advertise_exit", t("tsAdvExit"), t("tsAdvExitDesc"), pr.advertise_exit) +
-    row("shields_up", t("tsShields"), t("tsShieldsDesc"), pr.shields_up) +
+    row("advertise_exit", t("tsAdvExit"), t("tsAdvExitDesc"), pr.advertise_exit, t("tsAdvExitS")) +
+    row("shields_up", t("tsShields"), t("tsShieldsDesc"), pr.shields_up, t("tsShieldsS")) +
     `<div class="form" style="grid-template-columns:1fr 1fr;margin-top:6px">
       <div><label>${t("tsExitNode")}</label><select id="ts-exit" ${on ? "" : "disabled"} onchange="tsSet('exit_node', this.value)">
         <option value="">${t("tsExitNone")}</option>${exits.map(p => `<option value="${esc(p.ips[0])}" ${p.exit_node ? "selected" : ""}>${esc(p.host)}${p.online ? "" : " (offline)"}</option>`).join("")}</select></div>
@@ -2461,10 +2515,10 @@ async function loadTs() {
   put("ts-peers", trOr((d.peers || []).map(p => {
     const conn = !p.online ? "–" : p.cur_addr ? `<span class="pill ok">${t("tsDirect")}</span>` : p.relay ? `<span class="pill warn">${t("tsRelay", esc(p.relay))}</span>` : `<span class="faint">${t("tsIdle")}</span>`;
     const seen = p.online ? `<span class="pill ok"><i class="dot on"></i>${t("online")}</span>` : `<span class="muted small">${p.last_seen && !p.last_seen.startsWith("0001") ? t("tsLastSeen", date(p.last_seen)) : t("offline")}</span>`;
-    return `<tr><td><b>${esc(p.host)}</b>${p.exit_node ? ` <span class="chip a">${t("tsExitChip")}</span>` : p.exit_option ? ` <span class="chip">exit node</span>` : ""}` +
-      `<div class="faint small">${esc(p.os || "")}${p.user ? " · " + esc(p.user) : ""}${p.dns ? ` · <span class="mono">${esc(p.dns)}</span>` : ""}</div></td>` +
-      `<td class="mono small">${(p.ips || []).slice(0, 1).map(esc).join("")}</td><td>${seen}</td><td>${conn}</td>` +
-      `<td class="r small muted">${p.rx || p.tx ? `↓${size(p.rx || 0)} ↑${size(p.tx || 0)}` : ""}</td>` +
+    return `<tr><td class="fill" title="${esc(p.host)}${p.os ? " · " + esc(p.os) : ""}${p.user ? " · " + esc(p.user) : ""}${p.dns ? "\n" + esc(p.dns) : ""}"><div class="cell"><b>${esc(p.host)}</b>` +
+      `${p.exit_node ? `<span class="chip a">${t("tsExitChip")}</span>` : p.exit_option ? `<span class="chip">exit node</span>` : ""}${p.os ? `<span class="faint small hide-lg">${esc(p.os)}</span>` : ""}</div></td>` +
+      `<td class="mono small hide-md">${(p.ips || []).slice(0, 1).map(esc).join("")}</td><td>${seen}</td><td class="hide-lg">${conn}</td>` +
+      `<td class="r small muted hide-xl">${p.rx || p.tx ? `↓${size(p.rx || 0)} ↑${size(p.tx || 0)}` : ""}</td>` +
       `<td><div class="acts"><span class="small muted" id="ping-${esc(p.id)}"></span>${p.online ? `<button class="b sm" onclick="tsPing('${esc(p.ips[0])}','${esc(p.id)}')">Ping</button>` : ""}</div></td></tr>`;
   }), login ? t("tsLoginFirst") : t("tsNoPeers"), 6));
 
@@ -2472,14 +2526,14 @@ async function loadTs() {
   const base = me.dns ? `https://${me.dns}` : null;
   put("ts-share", !on ? `<div class="empty">${t("tsLoginFirst")}</div>` :
     `<button class="action toggle" style="width:100%" onclick="tsAct('serve', ${!d.serving}, ${d.serving ? "null" : "t('tsConfirmServe')"})">` +
-    `<span class="txt"><b>${t("tsServeTitle")}</b><span>${t("tsServeDesc")}</span></span>${tsSwitch(d.serving)}</button>` +
+    `<span class="txt" title="${t("tsServeDesc")}"><b>${t("tsServeTitle")}</b><span>${t("tsServeS")}</span></span>${tsSwitch(d.serving)}</button>` +
     (d.serve_enable_url ? `<div class="msg info" style="margin-top:12px">${t("tsServeEnable")}<div style="margin-top:10px">` +
       `<a class="b primary" href="${esc(d.serve_enable_url)}" target="_blank">${t("tsServeEnableBtn")} ${icon("ext")}</a></div></div>`
      : d.serve_pending ? `<div class="msg info" style="margin-top:12px">${t("working")}</div>` : "") +
     (d.serve_error ? `<div class="msg err" style="margin-top:12px">${esc(d.serve_error)}</div>` : "") +
-    (d.serving && base ? `<dl class="kv" style="margin-top:12px"><dt>${t("tsServeDash")}</dt><dd><a class="mono" href="${base}/" target="_blank">${esc(base)}/</a></dd>` +
-      `<dt>Open WebUI</dt><dd><a class="mono" href="${base}:8443/" target="_blank">${esc(base)}:8443/</a></dd>` +
-      `<dt>opencode</dt><dd><a class="mono" href="/open/opencode" target="_blank">${esc(base)}:10000/</a></dd></dl>` : "") +
+    (d.serving && base ? `<dl class="kv" style="margin-top:12px"><dt>${t("tsServeDash")}</dt><dd><a class="mono" href="${base}/" target="_blank" title="${esc(base)}/">${esc(me.dns)}</a></dd>` +
+      `<dt>Open WebUI</dt><dd><a class="mono" href="${base}:8443/" target="_blank" title="${esc(base)}:8443/">:8443</a></dd>` +
+      `<dt>opencode</dt><dd><a class="mono" href="/open/opencode" target="_blank" title="${esc(base)}:10000/">:10000</a></dd></dl>` : "") +
     `<p class="note">${t("tsServeNote")}</p>`);
 }
 
@@ -2505,15 +2559,16 @@ async function loadNetcheck(fresh) {
   let n;
   try { n = await api("/api/tailscale/netcheck" + (fresh ? "?fresh=1" : "")); } catch (e) { put("ts-netcheck", `<dt>${t("error")}</dt><dd>${esc(e.message)}</dd>`); return; }
   const yn = v => v ? `<span class="pill ok">${t("yes")}</span>` : `<span class="pill">${t("no")}</span>`;
-  put("ts-netcheck", kv([["UDP", yn(n.udp)], ["IPv4", yn(n.ipv4) + (n.global_v4 ? ` <span class="mono small">${esc(n.global_v4)}</span>` : "")], ["IPv6", yn(n.ipv6)],
+  put("ts-netcheck", kv([["UDP", yn(n.udp)], ["IPv4", yn(n.ipv4) + (n.global_v4 ? ` <span class="mono small" title="${esc(n.global_v4)}">${esc(n.global_v4.replace(/:\d+$/, ""))}</span>` : "")], ["IPv6", yn(n.ipv6)],
     [t("tsDerp"), n.derp_ms != null ? `#${n.derp} · ${n.derp_ms} ms` : "–"], [t("tsNatHard"), n.nat_varies ? `<span class="pill warn">${t("yes")}</span>` : yn(false)],
     ["UPnP / NAT-PMP / PCP", [n.upnp, n.pmp, n.pcp].map(v => v ? "✓" : "–").join(" / ")]]));
 }
 function renderLocalNet(n, inet) {
-  put("net-ifaces", trOr((n.links || []).map(l => `<tr><td><b>${esc(l.name)}</b>${l.name === n.dev ? ` <span class="chip a">${t("tsDefault")}</span>` : ""}</td>` +
+  const addr = a => !(a || []).length ? "–" : `<span title="${esc(a.join("\n"))}">${esc(a[0])}${a.length > 1 ? ` <span class="faint">+${a.length - 1}</span>` : ""}</span>`;
+  put("net-ifaces", trOr((n.links || []).map(l => `<tr><td class="fill" title="${esc(l.name)}"><div class="cell"><b>${esc(l.name)}</b>${l.name === n.dev ? `<span class="chip a">${t("tsDefault")}</span>` : ""}</div></td>` +
     `<td>${l.up ? `<span class="pill ok"><i class="dot on"></i>UP</span>` : `<span class="pill">DOWN</span>`}</td>` +
-    `<td class="mono small">${(l.ipv4 || []).map(esc).join("<br>") || "–"}</td><td class="mono small">${(l.ipv6 || []).map(esc).join("<br>") || "–"}</td>` +
-    `<td class="mono small faint">${esc(l.mac || "")}</td></tr>`), "–", 5));
+    `<td class="mono small">${addr(l.ipv4)}</td><td class="mono small hide-lg">${addr(l.ipv6)}</td>` +
+    `<td class="mono small faint hide-md">${esc(l.mac || "")}</td></tr>`), "–", 5));
   const w = n.wifi;
   put("net-detail", kv([[t("gateway"), n.gateway ? `<span class="mono">${esc(n.gateway)}</span>` : "–"], [t("dns"), (n.dns || []).map(esc).join(", ") || "–"],
     ...(w ? [[t("wifi"), `${esc(w.ssid)} · ${esc(w.security || "")}`], [t("signal"), `${w.signal}% (${w.dbm} dBm) · ${esc(w.freq || "")}`], [t("tsLinkRate"), esc(w.rate || "–")]] : []),
@@ -2558,36 +2613,37 @@ function srvHeader(sv, extra = "") {
   const state = sv.online === null || sv.online === undefined ? `<span class="pill">${t("srvConnecting")}</span>`
     : sv.online ? `<span class="pill ok"><i class="dot on"></i>${t("online")}</span>` : `<span class="pill bad">${t("offline")}</span>`;
   const counts = sv.total ? `<span class="pill ok">${t("srvAvail", sv.available, sv.total)}</span>` + (sv.mine ? ` <span class="pill mine">${t("srvMine", sv.mine)}</span>` : "") : "";
-  return `<div class="srv-h"><b>${esc(sv.name)}</b><span class="faint small mono">${esc(sv.user)}@${esc(sv.host)}</span>${state}${counts}<span class="grow"></span>${extra}</div>`;
+  return `<div class="srv-h"><b title="${esc(sv.user)}@${esc(sv.host)}">${esc(sv.name)}</b>${sv.online && counts ? "" : state}${counts}<span class="grow"></span>${extra ? `<div class="acts srv-acts">${extra}</div>` : ""}</div>`;
 }
 function renderRemoteOverview() {
   put("ov-remote", srvData.length ? srvData.map(sv => `<div class="srv">${srvHeader(sv)}` +
       (sv.gpus?.length ? `<div class="gpus">${sv.gpus.map(g => gpuTile(g, sv.user)).join("")}</div>`
-        : `<div class="empty">${sv.error ? esc(sv.error) : t("srvNoGpu")}</div>`) + `</div>`).join("")
+        : `<div class="empty one" title="${esc(sv.error || "")}">${sv.error ? esc(sv.error.split(": ").pop()) : t("srvNoGpu")}</div>`) + `</div>`).join("")
     : `<div class="empty">${t("srvNone")} <button class="b sm" onclick="showTab('servers')">${t("srvAdd")}</button></div>`);
 }
 function renderServersPage() {
   put("srv-list", srvData.map(sv => {
     const i = sv.info || {};
-    const meta = [i.hostname && `${t("srvHostname")}: <span class="mono">${esc(i.hostname)}</span>`, i.arch && `${esc(i.arch)}`,
-      i.cpus && `${i.cpus} CPU`, i.mem_total && `${t("memory")} ${gib(i.mem_avail)} / ${gib(i.mem_total)} ${t("free").toLowerCase()}`,
-      i.disk_free != null && `<span class="mono">${esc(sv.base)}</span> ${gib(i.disk_free)} ${t("free").toLowerCase()}`,
-      i.docker !== undefined && `Docker ${i.docker ? "✓" : "✗"}`].filter(Boolean).join(" · ");
+    const metaFull = [i.hostname && `${t("srvHostname")}: ${i.hostname}`, i.arch, i.cpus && `${i.cpus} CPU`,
+      i.mem_total && `${t("memory")} ${gib(i.mem_avail)} / ${gib(i.mem_total)} ${t("free").toLowerCase()}`,
+      i.disk_free != null && `${sv.base} ${gib(i.disk_free)} ${t("free").toLowerCase()}`, i.docker !== undefined && `Docker ${i.docker ? "✓" : "✗"}`].filter(Boolean).join(" · ");
+    const meta = [i.arch && esc(i.arch), i.cpus && `${i.cpus} CPU`, i.mem_total && `<span class="hide-md">${t("memory")} </span>${gib(i.mem_avail)} / ${gib(i.mem_total)}`,
+    ].filter(Boolean).join(" · ") + (i.docker !== undefined ? `<span class="hide-md"> · Docker ${i.docker ? "✓" : "✗"}</span>` : "");
     const rows = (sv.gpus || []).map(g => {
       const [cls, label] = gpuStatus(g.status), p = g.mem_total ? 100 * g.mem_used / g.mem_total : 0;
       return `<tr><td><b>GPU ${g.index}</b><div class="faint small">${esc(g.name)}</div></td>` +
         `<td style="min-width:160px"><div class="small">${(g.mem_used / 1024).toFixed(1)} / ${(g.mem_total / 1024).toFixed(0)} GB</div><div class="bar"><i style="width:${p}%"></i></div></td>` +
-        `<td class="r">${Math.round(g.util)}%</td><td class="r">${g.temp ?? "–"}°C</td><td><span class="pill ${cls}">${label}</span></td>` +
-        `<td class="small">${g.procs.map(x => `<div style="display:flex;align-items:center;gap:6px;margin:2px 0"><span class="${x.user === sv.user ? "" : "muted"}" style="${x.user === sv.user ? "color:var(--mine);font-weight:600" : ""}">${esc(x.user)}</span> <span class="faint mono">${esc(x.cmd || "")} · ${x.pid} · ${((x.mem_mib || 0) / 1024).toFixed(1)} GB</span>` +
+        `<td class="r hide-md">${Math.round(g.util)}%</td><td class="r hide-md">${g.temp ?? "–"}°C</td><td><span class="pill ${cls}">${label}</span></td>` +
+        `<td class="small fill">${g.procs.map(x => `<div class="cell" style="margin:2px 0" title="${esc(x.user)} · ${esc(x.cmd || "")} · PID ${x.pid} · ${((x.mem_mib || 0) / 1024).toFixed(1)} GB"><span class="${x.user === sv.user ? "" : "muted"}" style="${x.user === sv.user ? "color:var(--mine);font-weight:600" : ""}">${esc(x.user)}</span><span class="faint mono pcmd">${esc(x.cmd || "")} · ${((x.mem_mib || 0) / 1024).toFixed(1)} GB</span>` +
           (x.user === sv.user ? `<button class="b sm danger" style="height:22px;padding:0 7px" onclick="killRemote('${esc(sv.name)}','${x.pid}','${esc(x.cmd || "")}')">${t("endProc")}</button>` : "") + `</div>`).join("") || (g.status === "busy" ? `<span class="faint">${t("gpuHidden")}</span>` : "")}</td></tr>`;
     }).join("");
     return `<div class="card" style="margin-bottom:16px">` + srvHeader(sv,
-        (sv.online ? `<button class="b sm primary" onclick="openRemote(null, '', '${esc(sv.name)}')">${t("deployToServer")}</button>` : "") +
+        (sv.online ? `<button class="b sm primary" title="${t("deployToServer")}" onclick="openRemote(null, '', '${esc(sv.name)}')">${t("deployShort")}</button>` : "") +
         `<button class="b sm ghost" onclick="refreshServer('${esc(sv.name)}')">${t("refresh")}</button>` +
         `<button class="b sm danger" onclick="act('/api/servers/remove',{name:'${esc(sv.name)}'},t('removed'),loadServers,t('srvConfirmRemove','${esc(sv.name)}'))">${t("remove")}</button>`) +
-      (meta ? `<div class="muted small" style="margin-bottom:10px">${meta}</div>` : "") +
+      (meta ? `<div class="muted small one" style="margin-bottom:10px" title="${esc(metaFull)}">${meta}</div>` : "") +
       (sv.error && !sv.online ? `<div class="msg err">${esc(sv.error)}</div>` : "") +
-      (rows ? `<div class="scroll"><table><thead><tr><th>GPU</th><th>${t("memory")}</th><th class="r">${t("util")}</th><th class="r">°C</th><th>${t("status")}</th><th>${t("srvProcs")}</th></tr></thead><tbody>${rows}</tbody></table></div>` : "") +
+      (rows ? `<div class="scroll"><table><thead><tr><th>GPU</th><th>${t("memory")}</th><th class="r hide-md">${t("util")}</th><th class="r hide-md">°C</th><th>${t("status")}</th><th class="fill">${t("srvProcs")}</th></tr></thead><tbody>${rows}</tbody></table></div>` : "") +
       `<p class="note">${t("srvSshHint")} <code>ssh -F ~/.config/spark/ssh_config spark-${esc(sv.name)}</code></p></div>`;
   }).join(""));
 }
@@ -2736,23 +2792,25 @@ function renderAgents() {
         `<button class="b sm" title="${t("agTerminal")}" onclick="agNew('${tg}','${k}')">${t("agTerminal")}</button>` +
         `<button class="b sm ghost" onclick="agNew('${tg}','${k}-resume')">${t("agResume")}</button>` +
         (!x.logged_in && k === "codex" ? `<button class="b sm" onclick="agOpen('${tg}','codex-login','codex-login','~')">${t("agLogin")}</button>` : "");
-      return `<tr><td><b>${label}</b>${ver ? ` <span class="faint small mono">${ver}</span>` : ""}</td><td>${login}` +
-        (!x.logged_in && x.path && k === "claude" ? `<div class="faint small">${t("agClaudeLoginHint")}</div>` : "") + `</td>` +
-        `<td class="small"><span class="mono faint" style="word-break:break-all">${esc(x.path || "")}</span>` +
-        (a.online ? ` <span class="faint">· ${manual ? t("agManual") : t("agAuto")}</span> <a href="#" onclick="agSetPath('${tg}','${k}','${esc(a.paths?.[k] || "")}');return false">${t("agSetPath")}</a>` : "") +
-        `</td><td class="r" style="white-space:nowrap">${btns}</td></tr>`;
+      return `<tr><td class="ag-tool"><div class="cell"><b>${label}</b>${ver ? `<span class="faint small mono">${ver}</span>` : ""}</div></td>` +
+        `<td${!x.logged_in && x.path && k === "claude" ? ` title="${esc(t("agClaudeLoginHint"))}"` : ""}>${login}</td>` +
+        `<td class="fill small" title="${esc(x.path || "")}${a.online ? " · " + (manual ? t("agManual") : t("agAuto")) : ""}"><div class="cell">` +
+        `<span class="mono faint hide-md">${esc(shortPath(x.path || "", a.home))}</span>` +
+        (a.online ? `<a href="#" class="ag-set" onclick="agSetPath('${tg}','${k}','${esc(a.paths?.[k] || "")}');return false">${t("agSetPath")}</a>` : "") +
+        `</div></td><td class="r"><div class="acts">${btns}</div></td></tr>`;
     }).join("");
     const sessions = (a.sessions || []).filter(s => !s.name.startsWith("ag-shell-")).map(s => {
       const name = s.name.replace(/^ag-/, ""), tool = (name.match(/^(codex-login|claude-resume|codex-resume)/) || [name.split("-")[0]])[0];
-      return `<tr><td class="mono">${esc(name)}</td><td class="mono small faint" style="word-break:break-all">${esc(s.cwd || "")}</td>` +
-        `<td class="small">${s.attached ? `<span class="pill ok">${t("agAttached")}</span>` : `<span class="pill">${t("agDetached")}</span>`}` +
-        ` <span class="faint">${new Date(s.created * 1000).toLocaleString()}</span></td>` +
-        `<td class="r" style="white-space:nowrap"><button class="b sm" onclick="agOpen('${tg}','${esc(tool)}','${esc(name)}','')">${t("agOpen")}</button>` +
-        `<button class="b sm danger" onclick="agKill('${tg}','${esc(s.name)}')">${t("agEnd")}</button></td></tr>`;
+      const when = new Date(s.created * 1000);
+      return `<tr><td class="mono ag-tool">${esc(name)}</td><td class="fill mono small faint" title="${esc(s.cwd || "")}">${esc(shortPath(s.cwd || "", a.home))}</td>` +
+        `<td class="small" title="${esc(when.toLocaleString())}">${s.attached ? `<span class="pill ok">${t("agAttached")}</span>` : `<span class="pill">${t("agDetached")}</span>`}` +
+        ` <span class="faint hide-lg">${esc(when.toLocaleString(lang === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }))}</span></td>` +
+        `<td class="r"><div class="acts"><button class="b sm" onclick="agOpen('${tg}','${esc(tool)}','${esc(name)}','')">${t("agOpen")}</button>` +
+        `<button class="b sm danger" onclick="agKill('${tg}','${esc(s.name)}')">${t("agEnd")}</button></div></td></tr>`;
     }).join("");
     const host = a.target === "local" ? (a.home ? `<span class="faint small mono">${esc(a.arch || "")}</span>` : "")
-      : sv ? `<span class="faint small mono">${esc(sv.user)}@${esc(sv.host)}</span>` : "";
-    return `<div class="card" style="margin-bottom:16px"><div class="srv-h"><b>${title}</b>${host}${state}<span class="grow"></span>` +
+      : "";
+    return `<div class="card" style="margin-bottom:16px"><div class="srv-h"><b title="${sv ? esc(sv.user) + "@" + esc(sv.host) : esc(a.arch || "")}">${title}</b>${host}${state}<span class="grow"></span>` +
         `<button class="b sm ghost" onclick="loadAgents(true)">${t("refresh")}</button></div>` +
       (a.error && !a.online ? `<div class="msg err">${esc(a.error)}</div>` : "") +
       `<div class="scroll"><table><tbody>${tools}</tbody></table></div>` +
@@ -2785,9 +2843,8 @@ function remoteState(r) {
 function remoteRows(engine) {
   return remoteData.filter(r => r.engine === engine).map(r => {
     const on = r.state !== "stopped";
-    return `<tr><td><b>${esc(r.model)}</b> <span class="chip" style="color:var(--mine)">@ ${esc(r.server)}</span>` +
-      `<div class="faint small mono">GPU ${r.gpus.join(",")} · ${esc(r.dir)}</div></td>` +
-      `<td class="mono small">http://127.0.0.1:${r.lport}/v1<div class="faint">${esc(r.server)}:${r.rport}</div></td><td>${remoteState(r)}</td><td><div class="acts">` +
+    return `<tr><td class="fill" title="${esc(r.model)} @ ${esc(r.server)} · GPU ${r.gpus.join(",")}\n${esc(r.dir)}"><div class="cell"><b>${esc(baseName(r.model))}</b><span class="chip" style="color:var(--mine)">@ ${esc(r.server)}</span></div></td>` +
+      `<td class="mono small hide-lg" title="${esc(r.server)}:${r.rport}">http://127.0.0.1:${r.lport}/v1</td><td>${remoteState(r)}</td><td><div class="acts">` +
       `<button class="b sm" onclick="remoteLogs('${esc(r.id)}')">${t("logs")}</button>` +
       (on ? `<button class="b sm" onclick="remoteAct('${esc(r.id)}','stop')">${t("stop")}</button>` : `<button class="b sm" onclick="remoteAct('${esc(r.id)}','start')">${t("start")}</button>`) +
       `<button class="b sm danger" onclick="remoteAct('${esc(r.id)}','remove',t('rdConfirmRemove'))">${t("remove")}</button></div></td></tr>`;
