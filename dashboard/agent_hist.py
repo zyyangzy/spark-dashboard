@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Claude Code 历史对话（本机与远程共用，远程放在 <base>/agents/）。
 
-  agent_hist.py list [limit]   最近的对话：[{id, cwd, title, mtime}]（一行 JSON）
+  agent_hist.py list [limit]   最近的对话：[{id, cwd, title, mtime, size}]（一行 JSON）
   agent_hist.py read <id>      该对话的消息，每行一条（user / assistant，跳过子代理与内部消息）
   agent_hist.py delete <id>    删除该对话的记录文件
 """
@@ -56,7 +56,8 @@ def main():
         for p in sorted(files, key=os.path.getmtime, reverse=True):
             cwd, title = summarize(p)
             if title:  # 没有任何用户输入的对话（如只做过初始化）不列出
-                out.append({"id": os.path.basename(p)[:-6], "cwd": cwd, "title": title, "mtime": os.path.getmtime(p)})
+                st = os.stat(p)
+                out.append({"id": os.path.basename(p)[:-6], "cwd": cwd, "title": title, "mtime": st.st_mtime, "size": st.st_size})
             if len(out) >= limit:
                 break
         print(json.dumps(out))

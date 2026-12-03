@@ -11,7 +11,7 @@
 浏览器经 SSE 收事件（断线后按序号补发），经 POST 发消息、审批、中断。
 独立于面板后端运行，面板重启不影响进行中的对话。
 """
-import base64, glob, json, os, re, shlex, subprocess, sys, threading, time, uuid, zlib
+import base64, glob, json, os, posixpath, re, shlex, subprocess, sys, threading, time, uuid, zlib
 import urllib.error, urllib.parse, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -202,6 +202,8 @@ def _rename(self, title):
         raise ValueError("empty title")
     self.title = title
     self.emit({"type": "spark_title", "title": title})
+    if self.native_id:  # 侧栏 / 归档里也用这个名字（见 chat_rename）
+        store_edit(META_FILE, self.target, chat_key(self.engine, acct_id(self.engine, self.target, self.acct), self.native_id), {"title": title})
     if self.engine == "codex" and self.native_id and not self.srv.dead:
         try:
             self.srv.request("thread/name/set", {"threadId": self.native_id, "name": title}, timeout=20)
@@ -994,7 +996,7 @@ def oc_models():
 
 
 def oc_history():
-    r = oc_req("GET", "/api/session?limit=80&order=desc&parentID=null", timeout=30)
+    r = oc_req("GET", f"/api/session?limit={HIST_LIMIT}&order=desc&parentID=null", timeout=30)
     return [{"id": s["id"], "cwd": (s.get("location") or {}).get("directory"), "title": " ".join((s.get("title") or "").split())[:160],
              "mtime": ((s.get("time") or {}).get("updated") or 0) / 1000} for s in r.get("data") or [] if s.get("title")]
 
@@ -1984,17 +1986,17 @@ def agy_history(target, acct=""):
     c = AcpConn(target, "~", acct)
     try:
         out, cursor = [], None
-        for _ in range(4):
+        for _ in range(10):
             r = c.request("session/list", {"cursor": cursor} if cursor else {}, timeout=60)
             for s in r.get("sessions") or []:
                 t = s.get("updatedAt") or s.get("lastUpdated")
                 out.append({"id": s.get("sessionId"), "cwd": s.get("cwd"), "title": " ".join((s.get("title") or "").split())[:160] or "Untitled",
                             "mtime": (ts_parse(t) if isinstance(t, str) else (t / 1000 if t and t > 1e11 else t)) or 0})
             cursor = r.get("nextCursor")
-            if not cursor or len(out) >= 80:
+            if not cursor or len(out) >= HIST_LIMIT:
                 break
         out.sort(key=lambda x: -(x["mtime"] or 0))
-        return out[:80]
+        return out[:HIST_LIMIT]
     except RuntimeError as e:
         if "auth" in str(e).lower():
             return []
@@ -2118,8 +2120,8 @@ def new_session(body):
         raise ValueError("opencode runs on this Spark only")
     if target != "local":
         server(target)
-    cwd = (body.get("cwd") or "~").strip()
-    if not re.fullmatch(r"~?/?[\w./ +@-]{0,300}", cwd):
+    cwd = (body.get("cwd") or "").strip()  # 空 = 未归档（新建时给它一个自己的目录，见 new_unfiled_dir）；"~" 仍是家目录
+    if cwd and not re.fullmatch(r"~?/?[\w./ +@-]{0,300}", cwd):
         raise ValueError("invalid folder")
     mode = body.get("mode") or DEFAULT_MODE[engine]
     if (mode not in ENGINE_MODES[engine]) if ENGINE_MODES[engine] is not None else not re.fullmatch(r"[\w-]{1,40}", mode):
@@ -2148,6 +2150,8 @@ def new_session(body):
             return old.summary()
     if resume and engine == "codex" and body.get("force"):
         codex_takeover(target, resume, acct)
+    if not cwd:
+        cwd = "~" if resume else new_unfiled_dir(target)
     s = ENGINES[engine](engine, target, cwd, model, mode, body.get("title") or "", effort)
     s.acct = acct
     with slock:
@@ -2234,32 +2238,57 @@ def restore_index():
         sessions[s.id] = s
 
 
-_hist_cache = {}
+_hist_cache = {}   # (机器, 引擎, 账户目录) -> (时间, 列表)
+_hist_locks = {}
+_hist_busy = set()
+HIST_LIMIT = 200   # 每个引擎 / 账户最多列出的对话数（归档要看得到 30 天以前的对话）
+HIST_TTL = 30
 
 
 def history(target, engine, refresh=False, acct=""):
+    """各引擎自己的历史对话 [{id, cwd, title, mtime[, size]}]。缓存 30 秒；过期后先返回旧的，后台刷新（侧栏轮询不必等 ssh）。"""
     key = (target, engine, acct)
     hit = _hist_cache.get(key)
-    if hit and not refresh and time.time() - hit[0] < 30:
+    if hit and not refresh:
+        if time.time() - hit[0] >= HIST_TTL and key not in _hist_busy:
+            _hist_busy.add(key)
+
+            def bg():
+                try:
+                    _hist_fetch(key, True)
+                except Exception:
+                    pass
+                finally:
+                    _hist_busy.discard(key)
+            threading.Thread(target=bg, daemon=True).start()
         return hit[1]
-    if engine == "opencode":
-        out = oc_history() if target == "local" else []
-    elif engine == "claude":
-        try:
-            out = json.loads(run_hist(target, "list", "80", acct=acct) or "[]")
-        except ValueError:
-            out = []
-    elif engine == "antigravity":
-        out = agy_history(target, acct)
-    else:
-        r = CodexServer.get(target, acct).request("thread/list", {"limit": 80}, timeout=60)
-        out = [{"id": t["id"], "cwd": next((e.get("cwd") for e in (t.get("environments") or []) if e.get("cwd")), t.get("cwd")),
-                "title": " ".join((t.get("name") or t.get("preview") or "").split())[:160],
-                "mtime": t.get("updatedAt") or t.get("createdAt")} for t in r.get("data") or []]
-        seen = set()  # thread/list 偶尔会重复返回同一个会话
-        out = [x for x in out if x["title"] and not (x["id"] in seen or seen.add(x["id"]))]
-    _hist_cache[key] = (time.time(), out)
-    return out
+    return _hist_fetch(key, refresh)
+
+
+def _hist_fetch(key, refresh):
+    with _hist_locks.setdefault(key, threading.Lock()):  # 同一个列表同时只取一次，后到的直接用结果
+        hit = _hist_cache.get(key)
+        if hit and time.time() - hit[0] < (2 if refresh else HIST_TTL):
+            return hit[1]
+        target, engine, acct = key
+        if engine == "opencode":
+            out = oc_history() if target == "local" else []
+        elif engine == "claude":
+            try:
+                out = json.loads(run_hist(target, "list", str(HIST_LIMIT), acct=acct) or "[]")
+            except ValueError:
+                out = []
+        elif engine == "antigravity":
+            out = agy_history(target, acct)
+        else:
+            r = CodexServer.get(target, acct).request("thread/list", {"limit": HIST_LIMIT}, timeout=60)
+            out = [{"id": t["id"], "cwd": next((e.get("cwd") for e in (t.get("environments") or []) if e.get("cwd")), t.get("cwd")),
+                    "title": " ".join((t.get("name") or t.get("preview") or "").split())[:160],
+                    "mtime": t.get("updatedAt") or t.get("createdAt")} for t in r.get("data") or []]
+            seen = set()  # thread/list 偶尔会重复返回同一个会话
+            out = [x for x in out if x["title"] and not (x["id"] in seen or seen.add(x["id"]))]
+        _hist_cache[key] = (time.time(), out)
+        return out
 
 
 def delete_history(target, engine, hid, acct=""):
@@ -2283,7 +2312,330 @@ def delete_history(target, engine, hid, acct=""):
             pass
         srv.request("thread/delete", {"threadId": hid}, timeout=60)
     _hist_cache.pop((target, engine, acct), None)
+    store_edit(META_FILE, target, chat_key(engine, acct_id(engine, target, acct), hid), {"title": None, "archived": None, "at": None})
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- 侧栏：项目 / 未归档 / 归档
+#
+# 服务器是唯一的数据来源：把 Spark 里打开的会话和各引擎自己的历史按原生 id 合并成"对话"，按文件夹分成项目，
+# 网页和 Mac 版只负责显示（GET /agents/api/sidebar、/agents/api/archive）。
+#   项目 = 文件夹（每台机器一份，所有助手共用）。STATE/projects.json：{机器: {绝对路径: {"name": 自定名, "added": 时间}}}，
+#          只存自定名和手动添加的（还没有对话的）项目。
+#   未归档 = 不选文件夹新建的对话：每个对话一个新目录 ~/.spark/chats/<时间>-<4 位十六进制>（互不干扰）；
+#          在家目录里开的旧对话也算未归档。
+#   归档 = 未归档的对话 30 天没动过（且没在 Spark 里运行）自动归档；任何对话都能手动归档 / 恢复。
+#          STATE/chats.json：{机器: {"引擎:账户id:对话id": {"title": 自定标题, "archived": bool, "at": 设置时间}}}；
+#          恢复（archived=false）后从恢复时间重新计 30 天。
+
+UNFILED_REL = ".spark/chats"
+ARCHIVE_DAYS = 30
+PROJ_FILE = os.path.join(STATE, "projects.json")
+META_FILE = os.path.join(STATE, "chats.json")
+LIVE = ("starting", "idle", "running", "waiting")   # 在 Spark 里活着的会话（侧栏的绿点）
+store_lock = threading.Lock()
+_homes = {}
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{threading.get_ident()}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+
+
+def store_edit(path, target, key, fields):
+    """改 {机器: {键: {字段}}} 里的一项；字段值为 None 表示删掉该字段，删空了整项去掉。"""
+    with store_lock:
+        d = read_json(path, {})
+        if key not in (d.get(target) or {}) and all(v is None for v in fields.values()):
+            return
+        e = d.setdefault(target, {}).setdefault(key, {})
+        for k, v in fields.items():
+            if v is None:
+                e.pop(k, None)
+            else:
+                e[k] = v
+        if not e:
+            d[target].pop(key)
+        if not d[target]:
+            d.pop(target)
+        write_json(path, d)
+
+
+def target_home(target):
+    if target == "local":
+        return HOME
+    if target not in _homes:
+        h = acct_target_home(target)
+        if not h:
+            return None
+        _homes[target] = h
+    return _homes[target]
+
+
+def norm_path(p, home):
+    p = (p or "").strip()
+    if home and (p == "~" or p.startswith("~/")):
+        p = home + p[1:]
+    return posixpath.normpath(p) if p.startswith("/") else p
+
+
+def short_path(p, home):
+    return "~" + p[len(home):] if home and (p == home or p.startswith(home + "/")) else p
+
+
+def is_unfiled(p, home):
+    if not p or p == "~" or p.startswith(f"~/{UNFILED_REL}/"):
+        return True
+    return bool(home) and (p == home or p.startswith(f"{home}/{UNFILED_REL}/"))
+
+
+def chat_key(engine, aid, hid):
+    return f"{engine}:{aid}:{hid}"
+
+
+def acct_of(engine, target, aid):
+    """请求里的账户 id -> 目录（没给就用当前账户；opencode 没有账户）。"""
+    if engine not in ENGINES:
+        raise ValueError("unknown engine")
+    if engine not in ACCT_ENGINES:
+        return ""
+    return acct_lookup(aid, engine, target) if aid else active_acct(engine, target)
+
+
+def chats_for(target, engine, acct, hist, home, meta, any_acct=False):
+    """一个引擎 / 账户的历史 + Spark 里打开的会话 -> 对话列表（按原生 id 合并，新的在前）。
+    any_acct：也并入这个引擎其他账户在 Spark 里打开的会话（侧栏用；归档按账户逐个算，不重复）。"""
+    now = time.time()
+    live = [x for x in list(sessions.values()) if x.target == target and x.engine == engine and (any_acct or x.acct == acct)]
+    by_nid = {x.native_id: x for x in live if x.native_id}
+    rows, seen = [], set()
+
+    def row(hid, s, h):
+        a = s.acct if s else acct
+        aid = acct_id(engine, target, a)
+        m = meta.get(chat_key(engine, aid, hid)) or {} if hid else {}
+        cwd = norm_path((h or {}).get("cwd") or (s.cwd if s else ""), home)
+        mtime = max(float((h or {}).get("mtime") or 0), s.updated if s else 0)
+        active = bool(s and s.status in LIVE)
+        unf = is_unfiled(cwd, home)
+        if active or not hid:
+            archived = False
+        elif m.get("archived"):
+            archived = True
+        else:
+            archived = unf and now - max(mtime, m.get("at") or 0) > ARCHIVE_DAYS * 86400
+        c = {"id": hid, "sid": s.id if s else None, "engine": engine, "account": aid,
+             "title": m.get("title") or (s.title if s else "") or (h or {}).get("title") or "", "cwd": cwd or None,
+             "mtime": mtime, "active": active, "status": s.status if s else None, "unfiled": unf, "archived": archived,
+             "_acct": a}
+        if h and h.get("size") is not None:
+            c["size"] = h["size"]
+        return c
+
+    for h in hist or []:
+        if h.get("id") and h["id"] not in seen:
+            seen.add(h["id"])
+            rows.append(row(h["id"], by_nid.get(h["id"]), h))
+    for s in live:  # 还没有历史记录（刚开始 / 超出列表长度）的会话
+        if not s.native_id or s.native_id not in seen:
+            seen.add(s.native_id)
+            rows.append(row(s.native_id, s, None))
+    rows.sort(key=lambda c: -c["mtime"])
+    return rows
+
+
+def public(c):
+    return {k: v for k, v in c.items() if not k.startswith("_")}
+
+
+def sidebar(target, engine, acct, refresh=False):
+    """侧栏：当前机器 + 当前助手的全部对话，分成项目（按文件夹）和未归档；归档的不在这里，只给个数。"""
+    if engine not in ENGINES:
+        raise ValueError("unknown engine")
+    if target != "local":
+        server(target)
+    home = target_home(target)
+    hist = [] if engine == "opencode" and target != "local" else history(target, engine, refresh, acct)
+    meta = read_json(META_FILE, {}).get(target) or {}
+    reg = read_json(PROJ_FILE, {}).get(target) or {}
+    groups, unfiled = {}, []
+    for c in chats_for(target, engine, acct, hist, home, meta, any_acct=True):
+        if c["archived"]:
+            continue
+        (unfiled if c["unfiled"] else groups.setdefault(c["cwd"], [])).append(public(c))
+    for p, e in reg.items():  # 手动添加、还没有对话的项目
+        if e.get("added"):
+            groups.setdefault(p, [])
+    projects = []
+    for p, cs in groups.items():
+        e = reg.get(p) or {}
+        projects.append({"path": p, "name": e.get("name") or short_path(p, home), "named": bool(e.get("name")),
+                         "added": bool(e.get("added")), "mtime": max([c["mtime"] for c in cs] + [e.get("added") or 0]), "chats": cs})
+    projects.sort(key=lambda x: -x["mtime"])
+    warm_archive(target)
+    return {"target": target, "engine": engine, "account": acct_id(engine, target, acct), "home": home,
+            "projects": projects, "unfiled": unfiled, "archived": archive_count(target, home, meta)}
+
+
+def archive_scope(target):
+    """这台机器上所有引擎 × 账户（归档不分助手）。"""
+    hit = _acct_cache.get(target)
+    try:
+        accts = (hit[1] if hit else accounts(target))["accounts"]
+        out = [(a["engine"], a["dir"]) for a in accts if a["engine"] in ACCT_ENGINES]
+    except Exception:
+        out = [(e, active_acct(e, target)) for e in ACCT_ENGINES]
+    return out + ([("opencode", "")] if target == "local" else [])
+
+
+def archive_list(target, refresh=False):
+    if target != "local":
+        server(target)
+    home = target_home(target)
+    meta = read_json(META_FILE, {}).get(target) or {}
+    scope = archive_scope(target)
+    res, errors = {}, []
+
+    def one(ea):
+        try:
+            res[ea] = history(target, ea[0], refresh, ea[1])
+        except Exception as e:
+            errors.append({"engine": ea[0], "account": acct_id(ea[0], target, ea[1]), "error": str(e)[-200:]})
+    ts = [threading.Thread(target=one, args=(ea,), daemon=True) for ea in scope]
+    [t.start() for t in ts]
+    [t.join(120) for t in ts]
+    items = [c for ea in scope if ea in res for c in chats_for(target, ea[0], ea[1], res[ea], home, meta) if c["archived"]]
+    items.sort(key=lambda c: -c["mtime"])
+    return items, errors
+
+
+def archive_count(target, home, meta):
+    """侧栏上的归档数：只用已缓存的历史，不等任何引擎（后台由 warm_archive 补齐）。"""
+    n = 0
+    for (t, e, a), (_, hist) in list(_hist_cache.items()):
+        if t == target:
+            n += sum(1 for c in chats_for(target, e, a, hist, home, meta) if c["archived"])
+    return n
+
+
+_warm = {}
+
+
+def warm_archive(target):
+    """后台把这台机器所有引擎 / 账户的历史取一遍（每 5 分钟最多一次），归档数才准。"""
+    if time.time() - _warm.get(target, 0) < 300:
+        return
+    _warm[target] = time.time()
+    threading.Thread(target=lambda: archive_list(target), daemon=True).start()
+
+
+def archive_set(body):
+    target, engine = body.get("target") or "local", body.get("engine")
+    hid = body.get("id") or ""
+    if not re.fullmatch(r"[\w-]{8,80}", hid):
+        raise ValueError("invalid id")
+    acct = acct_of(engine, target, body.get("account"))
+    on = bool(body.get("archived"))
+    s = next((x for x in sessions.values() if x.native_id == hid and x.target == target and x.engine == engine), None)
+    if on and s and s.status in LIVE:
+        raise ValueError("this conversation is running in Spark; close it first")
+    store_edit(META_FILE, target, chat_key(engine, acct_id(engine, target, acct), hid), {"archived": on, "at": time.time()})
+    return {"ok": True}
+
+
+def archive_delete(body):
+    """永久删除归档里的对话（只删对话记录，不碰文件夹和文件）。正在 Spark 里运行的跳过并说明原因。"""
+    target = body.get("target") or "local"
+    items, _ = archive_list(target)
+    arch = {(c["engine"], c["id"]): c for c in items}
+    if body.get("all"):
+        want = list(arch)
+    else:
+        want = [(i.get("engine"), i.get("id")) for i in body.get("items") or [] if isinstance(i, dict)]
+    deleted, skipped = [], []
+    for engine, hid in want:
+        c = arch.get((engine, hid))
+        if not c:
+            skipped.append({"id": hid, "engine": engine, "reason": "not in the archive"})
+            continue
+        s = next((x for x in sessions.values() if x.native_id == hid and x.target == target and x.engine == engine), None)
+        if s and s.status in LIVE:
+            skipped.append({"id": hid, "engine": engine, "reason": "open in Spark"})
+            continue
+        if s:  # 断开了的旧会话（服务重启后留下的）：先从 Spark 里关掉
+            s.close()
+            with slock:
+                sessions.pop(s.id, None)
+            save_index()
+        try:
+            delete_history(target, engine, hid, c["_acct"])
+        except Exception as e:
+            skipped.append({"id": hid, "engine": engine, "reason": str(e)[-200:]})
+            continue
+        deleted.append(hid)
+    return {"deleted": deleted, "skipped": skipped}
+
+
+def chat_rename(body):
+    """对话改名（空 = 恢复原标题）。存在 chats.json 里，所有客户端一致；在 Spark 里打开着的也同步改。"""
+    target, engine = body.get("target") or "local", body.get("engine")
+    hid = body.get("id") or ""
+    if not re.fullmatch(r"[\w-]{8,80}", hid):
+        raise ValueError("invalid id")
+    acct = acct_of(engine, target, body.get("account"))
+    title = " ".join((body.get("title") or "").split())[:120]
+    s = next((x for x in sessions.values() if x.native_id == hid and x.target == target and x.engine == engine), None)
+    if s and title:
+        s.rename(title)  # 也会写进 chats.json
+    else:
+        store_edit(META_FILE, target, chat_key(engine, acct_id(engine, target, acct), hid), {"title": title or None})
+    return {"ok": True}
+
+
+def project_edit(body, op):
+    """项目：rename（name 为空 = 去掉自定名）/ add（先建一个还没有对话的项目）/ remove（只去掉登记，不动文件和对话）。"""
+    target = body.get("target") or "local"
+    if target != "local":
+        server(target)
+    home = target_home(target)
+    path = norm_path(body.get("path"), home)
+    if not re.fullmatch(r"/[\w./ +@-]{0,300}", path):
+        raise ValueError("invalid folder")
+    name = " ".join((body.get("name") or "").split())[:80]
+    if op == "add":
+        if is_unfiled(path, home):
+            raise ValueError("this folder holds unfiled chats; pick a project folder")
+        d = list_dirs(target, path)
+        if not d.get("ok"):
+            raise ValueError(d.get("error") or "folder not found")
+        path = d["path"]
+        store_edit(PROJ_FILE, target, path, {"added": time.time(), **({"name": name} if name else {})})
+    elif op == "rename":
+        store_edit(PROJ_FILE, target, path, {"name": name or None})
+    else:
+        with store_lock:
+            d = read_json(PROJ_FILE, {})
+            if (d.get(target) or {}).pop(path, None) is not None:
+                if not d[target]:
+                    d.pop(target)
+                write_json(PROJ_FILE, d)
+    return {"ok": True, "path": path}
+
+
+def new_unfiled_dir(target):
+    """不选文件夹的新对话：每个对话一个新目录 ~/.spark/chats/<时间>-<4 位十六进制>。"""
+    name = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
+    rel = f"{UNFILED_REL}/{name}"
+    if target == "local":
+        os.makedirs(os.path.join(HOME, rel))
+    else:
+        r = subprocess.run(ssh_base(target) + [f"mkdir -p ~/{rel}"], capture_output=True, text=True, timeout=30)
+        if r.returncode:
+            raise RuntimeError(r.stderr.strip()[-200:] or "cannot create the chat folder")
+    return "~/" + rel
 
 
 def claude_model_list(ms):
@@ -2473,6 +2825,12 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/agents/api/history":
                 t, e = q.get("target", "local"), q.get("engine", "claude")
                 self._json(history(t, e, q.get("refresh") == "1", self._acct(q, e, t)))
+            elif p == "/agents/api/sidebar":
+                t, e = q.get("target", "local"), q.get("engine", "claude")
+                self._json(sidebar(t, e, self._acct(q, e, t), q.get("refresh") == "1"))
+            elif p == "/agents/api/archive":
+                items, errors = archive_list(q.get("target", "local"), q.get("refresh") == "1")
+                self._json({"target": q.get("target", "local"), "items": [public(c) for c in items], "errors": errors})
             elif p == "/agents/api/models":
                 t, e = q.get("target", "local"), q.get("engine", "claude")
                 self._json(models(t, e, self._acct(q, e, t)))
@@ -2564,6 +2922,14 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/agents/api/history/delete":
                 t, e = body.get("target") or "local", body.get("engine")
                 return self._json(delete_history(t, e, body.get("id"), self._acct(body, e, t)))
+            if p in ("/agents/api/projects/rename", "/agents/api/projects/add", "/agents/api/projects/remove"):
+                return self._json(project_edit(body, p.rsplit("/", 1)[1]))
+            if p == "/agents/api/chats/rename":
+                return self._json(chat_rename(body))
+            if p == "/agents/api/archive/set":
+                return self._json(archive_set(body))
+            if p == "/agents/api/archive/delete":
+                return self._json(archive_delete(body))
             if p == "/agents/api/accounts/login":
                 return self._json(login_start(body))
             if p in ("/agents/api/accounts/login/code", "/agents/api/accounts/login/cancel"):

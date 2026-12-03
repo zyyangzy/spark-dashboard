@@ -111,12 +111,6 @@
   .item.on { background: var(--card); box-shadow: var(--shadow); }
   .item .t { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 7px; }
   .item .t span { overflow: hidden; text-overflow: ellipsis; }
-  .item.hist { position: relative; }
-  .item .del { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; border: 0; border-radius: 6px;
-               background: var(--card); color: var(--faint); display: none; place-items: center; cursor: pointer; }
-  .item.hist:hover .del { display: grid; }
-  .item .del:hover { color: var(--bad); }
-  .item .del svg { width: 13px; height: 13px; }
   .item .s { font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
   .empty-note { color: var(--faint); font-size: 12px; padding: 6px 10px; }
   .side-foot { border-top: 1px solid var(--line); padding: 8px 10px; display: flex; gap: 4px; align-items: center; }
@@ -432,8 +426,6 @@
   .item.on { background: var(--card); box-shadow: var(--shadow); }
   .item .t { font-weight: 500; }
   .item .s { color: var(--muted); }
-  .item .del { background: none; border-radius: 999px; }
-  .item .del:hover { background: var(--bad-soft); }
   .side-foot { border-top: .5px solid var(--line); }
   .side-foot a { color: var(--accent-ink); }
   .side-foot a:hover { background: var(--hover); color: var(--accent-ink); }
@@ -729,9 +721,76 @@
   .item .t { min-width: 0; }
   .item .t > span:not(.eng) { flex: 1; min-width: 0; white-space: nowrap; }
   .item .t > .dot { margin: 0 2px; }
-  .item .mach { flex: none; display: inline-grid; color: var(--muted); } .item .mach svg { width: 13px; height: 13px; }
   .item .when { flex: none; font-size: 11.5px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .item.hist:hover .when, .item.hist:focus-within .when { visibility: hidden; }
+  /* 项目 / 未分类：可折叠的分组；对话一行（标题 · 时间 · 活着时绿点），悬停时时间换成 ⋯ */
+  .list .sec { display: flex; align-items: center; margin: 12px 4px 2px 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .list .sec .ibtn { margin-left: auto; }
+  .ibtn.sm { width: 24px; height: 24px; border-radius: 7px; } .ibtn.sm svg { width: 15px; height: 15px; }
+  .grp-h { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 6px; margin-top: 4px; border-radius: 9px; cursor: pointer;
+           font-size: 13px; font-weight: 600; color: var(--text); user-select: none; position: relative; }
+  .grp-h:hover { background: var(--hover); }
+  .grp-h > svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
+  .grp-h > .chev { transition: transform .15s; transform: rotate(90deg); width: 12px; height: 12px; }
+  .grp-h.closed > .chev { transform: none; }
+  .grp-h .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grp-h .n { flex: none; font-size: 11.5px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; padding-right: 6px; }
+  .item.ch { position: relative; padding-left: 26px; }
+  .item.ch .t > span { font-weight: 400; }
+  .item.ch.on .t > span { font-weight: 600; }
+  .more { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; border: 0; border-radius: 7px; background: none;
+          color: var(--muted); display: grid; place-items: center; cursor: pointer; opacity: 0; pointer-events: none; }
+  .more svg { width: 16px; height: 16px; }
+  .more:hover { background: var(--fill); color: var(--text); }
+  .grp-h .more { position: static; transform: none; }
+  .item.ch:hover .more, .item.ch:focus-within .more, .grp-h:hover .more, .grp-h:focus-within .more, .more[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
+  .grp-h.has-m:hover .n, .grp-h.has-m:focus-within .n { display: none; }
+  .grp-h.unf { margin-top: 14px; }
+  .grp-h > .dot { margin-right: 2px; }
+  .item.ch:hover .when, .item.ch:focus-within .when, .item.ch:hover .t > .dot, .item.ch:focus-within .t > .dot { visibility: hidden; }
+  @media (hover: none) {  /* 触屏没有悬停：项目标题和当前对话一直显示 ⋯，其他行长按打开菜单 */
+    .item.ch.on .more, .grp-h .more { opacity: 1; pointer-events: auto; }
+    .item.ch.on { padding-right: 30px; } .grp-h.has-m .n { display: none; }
+  }
+  .show-more { display: block; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: 12.5px; padding: 4px 10px 4px 26px; border-radius: 8px; cursor: pointer; }
+  .show-more:hover { background: var(--hover); }
+  .empty-note.sub { padding-left: 26px; }
+  .arc-btn { display: flex; align-items: center; gap: 8px; width: calc(100% - 16px); margin: 0 8px 6px; height: 34px; padding: 0 10px; border: 0; border-radius: 10px;
+             background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+  .arc-btn:hover { background: var(--hover); }
+  .arc-btn.on { background: var(--glass-sel, var(--card)); }
+  .arc-btn svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
+  .arc-btn .n { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  /* 归档（主区域） */
+  .arc { flex: 1; overflow-y: auto; padding: 76px 28px 40px; }
+  .arc-in { max-width: 820px; margin: 0 auto; }
+  .arc h2 { font-size: 28px; font-weight: 700; letter-spacing: -.02em; margin: 0; }
+  .arc .lead { color: var(--muted); margin: 4px 0 18px; font-size: 13.5px; }
+  .arc-bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; border-radius: 14px; position: sticky; top: 56px; z-index: 1;
+             background: var(--glass-thick, var(--card)); -webkit-backdrop-filter: var(--glass-fx, blur(20px)); backdrop-filter: var(--glass-fx, blur(20px));
+             box-shadow: var(--glass-edge, var(--shadow)), var(--glass-shadow, none); }
+  .arc-bar .grow { flex: 1; }
+  .arc-bar .b { white-space: nowrap; }
+  .ckl { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .arc input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex: none; cursor: pointer; }
+  .arc h4 { margin: 18px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .arc-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px; border-radius: 10px; cursor: pointer; }
+  .arc-row:hover { background: var(--hover); }
+  .arc-row.sel { background: var(--accent-soft); }
+  .arc-row .eng { flex: none; }
+  .arc-row .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+  .arc-row .fd { flex: 0 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); direction: rtl; text-align: left; }
+  .arc-row .tm { flex: none; width: 64px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .arc-row .b { flex: none; }
+  .arc-empty { text-align: center; color: var(--muted); padding: 70px 20px; }
+  .arc-empty svg { width: 40px; height: 40px; color: var(--faint); opacity: .6; }
+  .arc-empty b { display: block; color: var(--text); font-size: 16px; margin: 10px 0 4px; }
+  .arc-err { font-size: 12.5px; color: var(--warn); margin: 10px 0 0; }
+  @media (max-width: 600px) {
+    .arc { padding: 64px 14px 32px; } .arc-bar { top: 52px; } .arc h2 { font-size: 24px; }
+    .arc-row .fd { display: none; } .arc-row { padding: 0 4px; gap: 8px; } .arc-row .tm { width: auto; }
+  }
+  .recent .chip { max-width: 240px; } .recent .chip span { overflow: hidden; text-overflow: ellipsis; }
+  .recent .chip.on { color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent), var(--shadow); }
   /* 顶栏：按顶栏自身宽度逐级收起（文件夹 → 文字标签 → 助手名），标题始终优先 */
   .top { container-type: inline-size; }
   .top .title { max-width: none; flex: 0 1 auto; min-width: 0; }
@@ -904,6 +963,7 @@
                          background: linear-gradient(var(--edge-fade-wk) 60%, transparent); }
   html.wk #view > .composer-wrap::before { -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-mask-image: none; mask-image: none;
                                            background: linear-gradient(transparent, var(--edge-fade-wk) 55%); }
+  html.wk .arc-bar { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--card); }
   html.wk .top .lg { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   /* 侧栏开关 */
   .menu-btn { display: grid; }
@@ -964,7 +1024,6 @@
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
-  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 8.2v7.6M18 10.2c0 4-6 3-11 6"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
@@ -987,6 +1046,8 @@
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
   <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-2.5z"/></symbol>
+  <symbol id="i-tray" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></symbol>
   <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 3"/></symbol>
   <symbol id="g-claude" viewBox="0 0 24 24"><path d="M12 2.5l1.6 6.2 5.5-3.3-3.3 5.5 6.2 1.6-6.2 1.6 3.3 5.5-5.5-3.3-1.6 6.2-1.6-6.2-5.5 3.3 3.3-5.5-6.2-1.6 6.2-1.6-3.3-5.5 5.5 3.3z" fill="currentColor" stroke="none"/></symbol>
   <symbol id="g-opencode" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9 3.5v17" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
@@ -1002,6 +1063,7 @@
     <div class="machines" id="machines"></div>
     <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="q" data-tp="search" autocomplete="off"></div>
     <div class="list" id="list"></div>
+    <button class="arc-btn" id="arc-btn" data-archive></button>
     <div class="side-acct" id="side-acct"></div>
     <div class="side-foot"><a class="to-dash" href="/#agents"><svg class="i"><use href="#i-back"/></svg><span data-t="dashboard"></span></a>
       <a href="/open/opencode" target="_blank" style="margin-left:auto" title="opencode — coding agent on local models"><span class="oc-ic"><svg class="i"><use href="#i-term"/></svg></span>opencode</a></div>
@@ -1048,7 +1110,7 @@ try { lang = localStorage.getItem("spark-lang") || "en"; } catch {}
 
 const I18N = {
   en: {
-    newChat: "New chat", search: "Search conversations", dashboard: "Back to dashboard", active: "Active", history: "History",
+    newChat: "New chat", search: "Search chats and projects", dashboard: "Back to dashboard",
     today: "Today", yesterday: "Yesterday", week: "Previous 7 days", older: "Older", noHistory: "No conversations yet.", loading: "Loading…",
     plan: "Plan", changes: "Changes", info: "Session", noPlan: "No plan yet. When the agent breaks work into steps, they show up here.",
     noChanges: "No file changes in this session yet.", hello: "What should we work on?", helloSub: "Claude Code, Codex, opencode and Antigravity, on this Spark or your servers.",
@@ -1072,8 +1134,8 @@ const I18N = {
     confirmDanger: "This mode lets the agent run any command without asking. Continue?",
     cost: "Cost", tokens: "Tokens", context: "Context", session: "Session ID", cwd: "Folder", usage: "Usage limit", resets: "resets {0}",
     turnDone: "{0}", stopped: "Stopped", resumed: "Resumed earlier conversation", copy: "Copy", copied: "Copied", needChat: "Start the conversation first (send a message)", unknownCmd: "Unknown command {0} — type / to see the list", noMatch: "No match for “{0}”", cmdDone: "Done", btwAsk: "Side question", copiedLast: "Copied the last reply", nothingToCopy: "No reply to copy yet", renamed: "Renamed", attach: "Attach files (or drag & drop / paste)", dropHere: "Drop files to upload to {0}", attachedLabel: "Attached files (temporary uploads, deleted after 24 h):", uploading: "Wait for uploads to finish", upFailed: "Upload failed: {0}", wrongMachine: "{0} was uploaded to another machine; remove it and upload again", seeAttached: "Please look at the attached files.", dlFile: "Download {0} (Ctrl/⌘-click to preview)", dlFailed: "Cannot download: {0}", dlStart: "Downloading {0}…",
-    notFound: "not installed", offline: "offline", ended_note: "This session has ended. Pick it from History to resume it.",
-    closeChat: "Close", resumeHint: "Continue this conversation", output: "Output", input: "Input", result: "Result", exit: "exit {0}",
+    notFound: "not installed", offline: "offline",
+    closeChat: "Close", output: "Output", input: "Input", result: "Result", exit: "exit {0}",
     newAt: "New chat on {0}", in: "in", sessions: "sessions", rate: "{0}% of {1} limit used",
     tRead: "Read", tWrite: "Write", tEdit: "Edit", tBash: "Run", tGrep: "Search", tGlob: "Find files", tWebFetch: "Fetch", tWebSearch: "Web search",
     tTask: "Agent", tTodo: "Update plan", tCmd: "Ran", tPatch: "Edited", tMcp: "Tool", tNotebook: "Edit notebook", tAsk: "Question",
@@ -1094,7 +1156,7 @@ const I18N = {
     eff_highD: "Thinks longer on hard problems.", eff_xhighD: "Even deeper reasoning; slower and uses more quota.", eff_maxD: "Maximum reasoning; slowest, uses the most quota.",
   },
   zh: {
-    newChat: "新对话", search: "搜索对话", dashboard: "返回面板", active: "进行中", history: "历史",
+    newChat: "新对话", search: "搜索对话和项目", dashboard: "返回面板",
     today: "今天", yesterday: "昨天", week: "最近 7 天", older: "更早", noHistory: "还没有对话。", loading: "加载中…",
     plan: "计划", changes: "改动", info: "会话", noPlan: "还没有计划。助手把任务拆成步骤后会显示在这里。",
     noChanges: "本次对话还没有改动文件。", hello: "今天想做点什么？", helloSub: "在这台 Spark 或你的服务器上使用 Claude Code、Codex、opencode 与 Antigravity。",
@@ -1118,8 +1180,8 @@ const I18N = {
     confirmDanger: "这个模式下助手会不经询问执行任何命令，确定吗？",
     cost: "费用", tokens: "Token", context: "上下文", session: "会话 ID", cwd: "目录", usage: "用量额度", resets: "{0} 重置",
     turnDone: "{0}", stopped: "已停止", resumed: "已恢复之前的对话", copy: "复制", copied: "已复制", needChat: "请先发一条消息开始对话", unknownCmd: "未知命令 {0}——输入 / 查看可用命令", noMatch: "没有匹配 “{0}” 的选项", cmdDone: "已完成", btwAsk: "旁支问题", copiedLast: "已复制最后一条回复", nothingToCopy: "还没有可复制的回复", renamed: "已重命名", attach: "添加附件（也可拖拽或粘贴）", dropHere: "松开即上传到 {0}", attachedLabel: "附件（临时上传，24 小时后自动删除）：", uploading: "请等附件上传完成", upFailed: "上传失败：{0}", wrongMachine: "{0} 上传到了另一台机器，请移除后重新上传", seeAttached: "请查看附件。", dlFile: "下载 {0}（Ctrl/⌘ 点击可预览）", dlFailed: "无法下载：{0}", dlStart: "开始下载 {0}…",
-    notFound: "未安装", offline: "离线", ended_note: "这个会话已结束。可以从「历史」中选中它继续。",
-    closeChat: "关闭", resumeHint: "继续这个对话", output: "输出", input: "输入", result: "结果", exit: "退出码 {0}",
+    notFound: "未安装", offline: "离线",
+    closeChat: "关闭", output: "输出", input: "输入", result: "结果", exit: "退出码 {0}",
     newAt: "在 {0} 上新建对话", in: "位于", sessions: "个会话", rate: "{1} 额度已用 {0}%",
     tRead: "读取", tWrite: "写入", tEdit: "编辑", tBash: "运行", tGrep: "搜索", tGlob: "查找文件", tWebFetch: "抓取", tWebSearch: "联网搜索",
     tTask: "子代理", tTodo: "更新计划", tCmd: "运行", tPatch: "修改", tMcp: "工具", tNotebook: "编辑 Notebook", tAsk: "提问",
@@ -1372,10 +1434,15 @@ const S = {
   target: "local",      // 欢迎页 / 历史列表当前机器
   engine: "claude",     // 历史列表 / 新对话的助手
   sessions: [],         // 进行中会话摘要
-  history: {},          // `${target}|${engine}` -> list
+  side: {},             // `${target}|${engine}` -> /sidebar 的结果（项目 / 未分类 / 归档数）；null = 加载失败
+  view: null,           // "archive" = 主区域显示归档
+  arc: {},              // 机器 -> /archive 的结果
+  arcSel: new Set(),    // 归档里选中的 "engine:id"
+  sideMore: new Set(),  // 展开了"再显示 N 个"的分组
+  collapsed: {},        // 机器 -> 折叠的分组（项目路径 / "@unfiled"），存在 localStorage
   cur: null,            // 当前打开的会话 id
   conv: {},             // id -> 对话状态（由事件构建）
-  draft: { cwd: "~", mode: { claude: "default", codex: "auto", opencode: "default" }, model: { claude: "", codex: "", opencode: "" }, effort: { claude: "", codex: "", opencode: "" } },
+  draft: { cwd: "", mode: { claude: "default", codex: "auto", opencode: "default" }, model: { claude: "", codex: "", opencode: "" }, effort: { claude: "", codex: "", opencode: "" } },
   models: {},           // `${target}|${engine}` -> list
   panel: "plan",
 };
@@ -1384,6 +1451,8 @@ if (typeof S.draft.effort !== "object" || !S.draft.effort) S.draft.effort = { cl
 S.draft.mode.opencode ??= "default"; S.draft.model.opencode ??= ""; S.draft.effort.opencode ??= "";
 S.draft.mode.antigravity ??= "default"; S.draft.model.antigravity ??= ""; S.draft.effort.antigravity ??= "";
 S.accounts = {};  // 机器 -> /accounts 的结果
+if (S.draft.cwd === "~") S.draft.cwd = "";  // 旧版默认的家目录 -> 不选项目（未分类）
+try { S.collapsed = JSON.parse(localStorage.getItem("spark-agents-collapsed") || "{}") || {}; } catch {}
 try { S.engine = localStorage.getItem("spark-agents-engine") || "claude"; S.target = localStorage.getItem("spark-agents-target") || "local"; } catch {}
 const saveDraft = () => { try { localStorage.setItem("spark-agents-draft", JSON.stringify(S.draft)); localStorage.setItem("spark-agents-engine", S.engine); localStorage.setItem("spark-agents-target", S.target); } catch {} };
 const tname = tg => tg === "local" ? t("local") : tg;
@@ -1997,36 +2066,51 @@ function renderSide() {
   // 机器
   $("machines").innerHTML = (S.targets.length ? S.targets : [{ target: "local", online: true }]).map(x =>
     `<button class="chip ${x.target === S.target ? "on" : ""}" data-target="${esc(x.target)}" title="${esc(tname(x.target) + (x.online === false ? " · " + t("offline") : ""))}"><i class="dot ${x.online ? "ok" : x.online === false ? "bad" : ""}"></i>${esc(tname(x.target))}</button>`).join("");
-  const q = $("q").value.trim().toLowerCase(), match = x => !q || (x.title || "").toLowerCase().includes(q) || (x.cwd || "").toLowerCase().includes(q);
+  // 对话：服务器给的项目 / 未分类（/sidebar），这里只负责显示、折叠和搜索
+  const d = S.side[sideKey()], q = $("q").value.trim().toLowerCase();
+  const hit = s => (s || "").toLowerCase().includes(q);
+  ROWS = [];
   let h = "";
-  const act = S.sessions.filter(match);
-  if (act.length) {
-    h += `<h4>${t("active")}</h4>` + act.map(s => {
-      const dc = s.status === "running" ? "run" : s.status === "waiting" ? "wait" : s.status === "error" ? "bad" : s.status === "disconnected" ? "" : "ok";
-      const tip = [s.title || t("newChat"), [ENG[s.engine], tname(s.target), tilde(s.cwd), t(s.status)].filter(Boolean).join(" · ")].join("\n");
-      return `<button class="item ${s.id === S.cur ? "on" : ""}" data-open="${s.id}" title="${esc(tip)}"><div class="t">${engIc(s.engine)}<span>${esc(s.title || t("newChat"))}</span>` +
-        `${s.target !== "local" ? `<small class="mach">${ic("i-server")}</small>` : ""}<i class="dot ${dc}" aria-label="${esc(t(s.status))}"></i></div></button>`;
-    }).join("");
-  }
-  h += `<h4>${t("history")} · ${esc(ENG[S.engine])}</h4>`;
-  const hist = S.history[`${S.target}|${S.engine}`];
-  if (!hist) h += `<div class="empty-note">${t("loading")}</div>`;
+  if (!d) h = `<div class="empty-note">${esc(d === null ? L("Can't load conversations.", "无法加载对话。") : t("loading"))}</div>`;
   else {
-    const activeNative = new Set(S.sessions.map(s => s.native_id));
-    const items = hist.filter(match).filter(x => !activeNative.has(x.id));
-    if (!items.length) h += `<div class="empty-note">${t("noHistory")}</div>`;
-    const now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()) / 1000;
-    const bucket = s => s >= d0 ? "today" : s >= d0 - 86400 ? "yesterday" : s >= d0 - 7 * 86400 ? "week" : "older";
-    let lastB = null;
-    items.slice(0, 120).forEach(x => {
-      const bk = bucket(x.mtime || 0);
-      if (bk !== lastB) { h += `<h4 style="margin-top:10px">${t(bk)}</h4>`; lastB = bk; }
-      h += `<div class="item hist" data-resume="${esc(x.id)}" title="${esc([x.title, [tilde(x.cwd), ago(x.mtime)].filter(Boolean).join(" · "), t("resumeHint")].join("\n"))}"><div class="t"><span>${esc(x.title)}</span><small class="when">${esc(agoShort(x.mtime))}</small></div>` +
-        `<button class="del" data-del="${esc(x.id)}" title="${esc(t("delete"))}">${ic("i-x")}</button></div>`;
+    const groups = d.projects.map(p => ({ key: p.path, p, chats: p.chats }));
+    if (d.unfiled.length) groups.push({ key: UNFILED, chats: d.unfiled });
+    let shown = 0;
+    if (!q) h += `<div class="sec">${esc(L("Projects", "项目"))}<button class="ibtn sm" data-padd title="${esc(L("Add Project…", "添加项目…"))}" aria-label="${esc(L("Add Project…", "添加项目…"))}">${ic("i-plus")}</button></div>` +
+      (d.projects.length ? "" : `<div class="empty-note">${esc(L("Choose a folder when you start a chat, or add one with +.", "新建对话时选一个文件夹，或点 + 添加项目。"))}</div>`);
+    groups.forEach(g => {
+      const name = g.p ? g.p.name : L("Unfiled", "未分类");
+      const all = q && (hit(name) || (g.p && hit(g.p.path)));
+      const chats = q && !all ? g.chats.filter(c => hit(c.title)) : g.chats;
+      if (q && !chats.length && !all) return;
+      shown++;
+      const closed = !q && sideCollapsed(g.key), more = !q && !S.sideMore.has(g.key) && chats.length > SIDE_N + 1;
+      const tip = g.p ? tilde(g.p.path) : L("Chats started without a project folder. Each has its own folder in ~/.spark/chats; unused for 30 days, they move to the archive.",
+        "没有选项目文件夹的对话，各自放在 ~/.spark/chats 下的单独目录里；30 天没动过会自动移到归档。");
+      h += `<div class="grp-h ${closed ? "closed" : ""} ${g.p ? "has-m" : "unf"}" data-gt="${esc(g.key)}" title="${esc(tip)}" role="button" tabindex="0" aria-expanded="${!closed}">${ic("i-chev", "i chev")}` +
+        `${g.p ? "" : ic("i-tray")}<span class="nm">${esc(name)}</span>${closed && g.chats.some(c => c.active) ? `<i class="dot ok"></i>` : ""}<span class="n">${g.chats.length || ""}</span>` +
+        (g.p ? `<button class="more" data-gm="${esc(g.key)}" title="${esc(L("Project Actions", "项目操作"))}" aria-label="${esc(L("Project Actions", "项目操作"))}">${ic("i-dots")}</button>` : "") + `</div>`;
+      if (closed) return;
+      (more ? chats.slice(0, SIDE_N) : chats).forEach(c => { h += chatRow(c); });
+      if (more) h += `<button class="show-more" data-gmore="${esc(g.key)}">${esc(L(`Show ${chats.length - SIDE_N} more`, `再显示 ${chats.length - SIDE_N} 个`))}</button>`;
+      if (g.p && !g.chats.length) h += `<div class="empty-note sub">${esc(L("No chats here yet", "还没有对话"))}</div>`;
     });
+    if (!shown) h += `<div class="empty-note">${esc(q ? t("noMatch", $("q").value.trim()) : t("noHistory"))}</div>`;
   }
   $("list").innerHTML = h;
+  const n = d?.archived || 0;
+  $("arc-btn").innerHTML = `${ic("i-archive")}<span>${esc(L("Archive", "归档"))}</span>${n ? `<span class="n">${n}</span>` : ""}`;
+  $("arc-btn").classList.toggle("on", S.view === "archive");
   renderAcct();
+}
+// 一行一个对话：标题 · 时间（在 Spark 里活着时加绿点）；悬停时时间换成 ⋯ 菜单
+function chatRow(c) {
+  const i = ROWS.push(c) - 1, on = c.sid ? c.sid === S.cur : false;
+  const dc = c.status === "running" ? "run" : c.status === "waiting" ? "wait" : "ok";
+  const tip = [c.title || t("newChat"), [tilde(c.cwd), ago(c.mtime), c.active ? t(c.status) : ""].filter(Boolean).join(" · ")].join("\n");
+  return `<div class="item ch ${on ? "on" : ""}" data-c="${i}" title="${esc(tip)}" role="button" tabindex="0"><div class="t"><span>${esc(c.title || t("newChat"))}</span>` +
+    `<small class="when">${esc(agoShort(c.mtime))}</small>${c.active ? `<i class="dot ${dc}" aria-label="${esc(t(c.status))}"></i>` : ""}</div>` +
+    `<button class="more" data-cm="${i}" title="${esc(L("More", "更多"))}" aria-label="${esc(L("More", "更多"))}">${ic("i-dots")}</button></div>`;
 }
 function renderEngSeg() {
   const cur = S.conv[S.cur]?.s.engine || S.engine;
@@ -2036,7 +2120,11 @@ function renderTop() {
   renderEngSeg();
   const c = S.conv[S.cur];
   document.querySelector(".top").classList.toggle("has-conv", !!c);
-  if (!c) { $("top-info").innerHTML = `<span class="title">${t("newChat")}</span>`; $("top-status").innerHTML = ""; return; }
+  if (!c) {
+    $("top-info").innerHTML = S.view === "archive" ? `<span class="title">${esc(L("Archive", "归档"))}</span><span class="tag">${ic(S.target === "local" ? "i-laptop" : "i-server")}<span>${esc(tname(S.target))}</span></span>`
+      : `<span class="title">${t("newChat")}</span>`;
+    $("top-status").innerHTML = ""; return;
+  }
   const s = c.s;
   // 顶栏只放"在哪"的最短形式：文件夹名（远程机器再加机器名）；完整路径在悬停提示里，窄了就整个藏起来
   const cwd = c.info?.cwd || s.cwd || "";
@@ -2065,9 +2153,10 @@ function ctxUse(c) {
 let viewMode = null;
 function renderView() {
   const c = S.conv[S.cur];
-  const want = c ? "conv:" + S.cur : "welcome";
+  const want = c ? "conv:" + S.cur : S.view === "archive" ? "archive" : "welcome";
   if (viewMode !== want) {
     viewMode = want;
+    if (want === "archive") { $("view").innerHTML = `<div class="arc" id="arc"></div>`; return renderArchive(); }
     $("view").innerHTML = c
       ? `<div class="scroll" id="scroller"><div class="conv" id="conv"></div></div>${composerHtml(true)}`
       : `<div class="welcome"><h1>${t("hello")}</h1><p class="sub">${t("helloSub")}</p><div id="signnote"></div><div class="cctx" id="cctx"></div>${composerHtml(false)}<div class="recent" id="recent"></div></div>`;
@@ -2076,6 +2165,7 @@ function renderView() {
     if (cw) { const ro = new ResizeObserver(() => $("view").style.setProperty("--cmp-h", cw.offsetHeight + "px")); ro.observe(cw); }
     if (c) renderConv(true); else renderSignNote();
   } else if (c) renderConv();
+  if (want === "archive") return;
   renderComposerBar();
   if (!c) renderRecent();
 }
@@ -2096,7 +2186,7 @@ function renderComposerBar() {
   const effort = c ? (c.s.effort || "") : (S.draft.effort[eng] || "");
   // 欢迎页：机器 / 助手 / 目录放在输入框上方（"在哪、用谁"）；输入框底部一行：模式 · 模型 · 推理 … 附件 · 发送
   const ctx = c ? "" : pill("machine", ic(S.target === "local" ? "i-laptop" : "i-server") + `<span>${esc(tname(S.target))}</span>`) +
-    `<button class="pill" data-pill="folder" title="${esc(S.draft.cwd)}">${ic("i-folder")}<span>${esc(fpName(S.draft.cwd))}</span>${ic("i-down", "i chev")}</button>`;
+    `<button class="pill" data-pill="folder" title="${esc(S.draft.cwd ? tilde(S.draft.cwd) : NO_PROJ_D())}">${ic(S.draft.cwd ? "i-folder" : "i-tray")}<span>${esc(folderName(S.draft.cwd))}</span>${ic("i-down", "i chev")}</button>`;
   const running = c && (c.s.status === "running" || c.s.status === "waiting");
   // 药丸上只放短名（去掉括号里的补充说明）；完整名称在悬停提示里。窄屏时模型 / 推理只留图标（见 CSS 容器查询）
   const mShort = mName.replace(/\s*[(（][^)）]*[)）]\s*$/, "") || mName;
@@ -2116,8 +2206,6 @@ function renderComposerBar() {
   const cx = $("cctx");
   if (cx && cx.dataset.h !== ctx) {
     const restore = keepFocus(cx); cx.innerHTML = ctx; cx.dataset.h = ctx; restore();
-    const dl = $("folders");
-    if (dl) { const set = new Set(); Object.entries(S.history).filter(([k]) => k.startsWith(S.target + "|")).forEach(([, l]) => l.forEach(x => x.cwd && set.add(x.cwd))); dl.innerHTML = [...set].slice(0, 40).map(x => `<option value="${esc(x)}">`).join(""); }
   }
   const inp = $("input");
   if (inp) inp.placeholder = c && c.s.status === "running" ? t("placeholderRun") : t("placeholder");
@@ -2127,12 +2215,11 @@ function findModel(list, id) {
   return list.find(m => m.id === id) || list.find(m => m.resolved === id) || list.find(m => id.startsWith(m.resolved || "\u0000"));
 }
 function pill(kind, inner, cls = "", tip = "") { return `<button class="pill ${cls}" data-pill="${kind}"${tip ? ` title="${esc(tip)}" aria-label="${esc(tip)}"` : ""}>${inner}${ic("i-down", "i chev")}</button>`; }
-function renderRecent() {
+function renderRecent() {  // 欢迎页：最近的项目
   const el = $("recent"); if (!el) return;
-  const set = new Map();
-  ENGINES.forEach(e => (S.history[`${S.target}|${e}`] || []).forEach(x => { if (x.cwd && !set.has(x.cwd)) set.set(x.cwd, x.mtime); }));
-  const list = [...set.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
-  const h = list.map(([p]) => `<button class="chip" data-cwd="${esc(p)}" title="${esc(p)}">${ic("i-folder")}${esc(base(p))}</button>`).join("");
+  const cur = absPath(S.draft.cwd);
+  const h = (S.side[sideKey()]?.projects || []).filter(p => p.chats.length || p.added).slice(0, 6).map(p =>
+    `<button class="chip ${p.path === cur ? "on" : ""}" data-cwd="${esc(p.path)}" title="${esc(tilde(p.path))}">${ic("i-folder")}<span>${esc(p.name)}</span></button>`).join("");
   if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
 }
 
@@ -2180,7 +2267,7 @@ function renderPanel() {
 }
 
 // ======================================================================= 弹出菜单
-function closePops() { document.querySelectorAll(".pop").forEach(p => p.remove()); }
+function closePops() { document.querySelectorAll(".pop").forEach(p => p.remove()); document.querySelectorAll('.more[aria-expanded="true"]').forEach(b => b.removeAttribute("aria-expanded")); }
 function popMenu(anchor, items, onPick) {
   closePops();
   const pop = document.createElement("div"); pop.className = "pop on";
@@ -2203,7 +2290,6 @@ function placePop(pop, anchor, prefDown) {
 
 // ======================================================================= 项目文件夹选择器
 // 像 Codex / Claude 桌面版的"选择项目"：最近项目 + 可逐级进入的文件夹列表；也能直接输入路径（Tab 补全）
-const fpParent = p => { const i = (p || "").replace(/\/+$/, "").lastIndexOf("/"); return i > 0 ? p.slice(0, i) : i === 0 ? "/" : ""; };
 const fpName = p => { p = (p || "~").replace(/\/+$/, "") || "/"; return p === "~" ? "~" : base(p) || p; };
 const FP = { cache: {} };
 async function fpList(target, path) {
@@ -2212,12 +2298,16 @@ async function fpList(target, path) {
   return FP.cache[k];
 }
 const fpTilde = (p, home) => home && (p === home || p.startsWith(home + "/")) ? "~" + p.slice(home.length) : p;
-function fpRecent(target) {
-  const m = new Map();
-  ENGINES.forEach(e => (S.history[`${target}|${e}`] || []).forEach(x => { if (x.cwd && !m.has(x.cwd)) m.set(x.cwd, x.mtime || 0); }));
-  return [...m.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 5);
+// 选择器顶部：不选项目（未分类）+ 最近的项目（添加项目时不显示）
+function fpTop(target, adding) {
+  if (adding) return [];
+  const out = [{ path: "", name: L("No project (Unfiled)", "无项目（未分类）"), sub: "~/.spark/chats", icon: "i-tray" }];
+  const ps = (S.side[sideKey(target)]?.projects || []).filter(p => p.chats.length || p.added).slice(0, 6);
+  if (ps.length) out.push({ head: L("Projects", "项目") }, ...ps.map(p => ({ path: p.path, name: p.name, sub: p.named ? tilde(p.path) : "", icon: "i-folder" })));
+  return out;
 }
-function folderPicker(anchor) {
+// onPick：添加项目时用（拿到绝对路径）；没有就是给新对话选目录
+function folderPicker(anchor, onPick) {
   closePops();
   const target = S.target;
   const pop = document.createElement("div"); pop.className = "pop on fpick"; pop._anchor = anchor;
@@ -2227,7 +2317,11 @@ function folderPicker(anchor) {
   document.body.appendChild(pop);
   const q = pop.querySelector("#fp-q"), list = pop.querySelector("#fp-list"), crumbs = pop.querySelector("#fp-crumbs"), use = pop.querySelector("#fp-use");
   let dir = null, home = "", rows = [], hi = -1, filter = "", seq = 0;
-  const choose = p => { S.draft.cwd = fpTilde(p, home) || "~"; saveDraft(); closePops(); renderComposerBar(); $("input")?.focus(); };
+  const choose = p => {
+    closePops();
+    if (onPick) return onPick(p);
+    S.draft.cwd = p ? fpTilde(p, home) || "~" : ""; saveDraft(); renderComposerBar(); renderRecent(); $("input")?.focus();
+  };
   const draw = (d, recent) => {
     const f = filter.toLowerCase();
     const dirs = d.ok ? d.dirs.filter(([n]) => f ? n.toLowerCase().includes(f) : !n.startsWith(".")) : [];
@@ -2235,8 +2329,11 @@ function folderPicker(anchor) {
     rows = [];
     let h = "";
     if (recent.length) {
-      h += `<div class="ph">${esc(L("Recent", "最近"))}</div>`;
-      recent.forEach(p => { rows.push({ pick: p }); h += `<button class="fp-row" data-i="${rows.length - 1}" title="${esc(p)}">${ic("i-clock")}<span class="fp-n">${esc(fpName(p))}</span><span class="fp-p">${esc(fpParent(tilde(fpTilde(p, home))))}</span></button>`; });
+      recent.forEach(r => {
+        if (r.head) { h += `<div class="ph">${esc(r.head)}</div>`; return; }
+        rows.push({ pick: r.path });
+        h += `<button class="fp-row" data-i="${rows.length - 1}" title="${esc(r.path ? tilde(r.path) : NO_PROJ_D())}">${ic(r.icon)}<span class="fp-n">${esc(r.name)}</span><span class="fp-p">${esc(r.sub)}</span></button>`;
+      });
       h += `<div class="ph">${esc(L("Folders", "文件夹"))}</div>`;
     }
     if (!d.ok) h += `<div class="fp-empty">${esc(d.error || "")}</div>`;
@@ -2259,8 +2356,9 @@ function folderPicker(anchor) {
     const segs = [`<button data-cd="/">/</button>`].concat(parts.map(x => { acc += "/" + x; return `<button data-cd="${esc(acc)}">${esc(acc === home ? "~" : x)}</button>`; }));
     const hi0 = home && d.path.startsWith(home) ? home.split("/").filter(Boolean).length : 0;
     crumbs.innerHTML = (hi0 ? segs.slice(hi0) : segs).join(`<i>/</i>`) + (d.parent ? `<span style="flex:1"></span><button data-cd="${esc(d.parent)}" title="${esc(L("Enclosing folder", "上一级"))}">${ic("i-up")}</button>` : "");
-    use.textContent = L(`Use “${fpName(fpTilde(d.path, home))}”`, `选择“${fpName(fpTilde(d.path, home))}”`);
-    draw(d, !keepQ && !filter && my === 1 ? fpRecent(target) : []);
+    const nm = fpName(fpTilde(d.path, home));
+    use.textContent = onPick ? L(`Add “${nm}”`, `添加“${nm}”`) : L(`Use “${nm}”`, `选择“${nm}”`);
+    draw(d, !keepQ && !filter && my === 1 ? fpTop(target, !!onPick) : []);
   }
   // 输入：以 / 或 ~ 开头当路径（进入父目录并按最后一段过滤），否则过滤当前目录
   q.oninput = () => {
@@ -2276,7 +2374,7 @@ function folderPicker(anchor) {
     if (e.key === "ArrowDown" && n) { hi = (hi + 1) % n; mark(); e.preventDefault(); }
     else if (e.key === "ArrowUp" && n) { hi = (hi - 1 + n) % n; mark(); e.preventDefault(); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); dir && choose(dir.path); }
-    else if (e.key === "Enter") { e.preventDefault(); const r = rows[hi]; if (r?.pick) choose(r.pick); else if (r?.go) open(r.go); else if (dir && !filter) choose(dir.path); }
+    else if (e.key === "Enter") { e.preventDefault(); const r = rows[hi]; if (r?.pick != null) choose(r.pick); else if (r?.go) open(r.go); else if (dir && !filter) choose(dir.path); }
     else if (e.key === "Tab") { const r = rows[hi >= 0 ? hi : rows.findIndex(x => x.go)]; if (r?.go) { e.preventDefault(); open(r.go); } }
     else if (e.key === "Backspace" && !q.value && dir?.parent) { e.preventDefault(); open(dir.parent); }
     else if (e.key === "Escape") { e.preventDefault(); closePops(); }
@@ -2284,7 +2382,7 @@ function folderPicker(anchor) {
   pop.onclick = e => {
     e.stopPropagation();
     const r = e.target.closest(".fp-row"), cd = e.target.closest("[data-cd]");
-    if (r) { const x = rows[+r.dataset.i]; x.pick ? choose(x.pick) : open(x.go); }
+    if (r) { const x = rows[+r.dataset.i]; x.pick != null ? choose(x.pick) : open(x.go); }
     else if (cd) open(cd.dataset.cd);
     else if (e.target.closest("#fp-use") && dir) choose(dir.path);
     q.focus();
@@ -2293,7 +2391,7 @@ function folderPicker(anchor) {
   placePop(pop, anchor, true);
   q.focus();
   // 从当前目录开始；目录不存在就退回家目录
-  const start = S.draft.cwd || "~";
+  const start = (!onPick && S.draft.cwd) || "~";
   fpList(target, start).then(d => open(d.ok ? start : "~")).catch(() => open("~"));
 }
 async function onPill(kind, el) {
@@ -2302,9 +2400,9 @@ async function onPill(kind, el) {
   if (kind === "machine") {
     popMenu(el, S.targets.map(x => ({ v: x.target, on: x.target === S.target, label: tname(x.target),
       desc: x.online === false ? t("offline") : [x.claude?.version ? "Claude " + x.claude.version.replace(/\s*\(.*\)/, "") : "Claude: " + t("notFound"), x.codex?.version ? x.codex.version.replace("codex-cli", "Codex") : "Codex: " + t("notFound")].join(" · ") })),
-      v => { S.target = v; if (!engOk(S.engine, v)) S.engine = "claude"; saveDraft(); loadHistory(); loadModels(); render(); });
+      v => { S.target = v; if (!engOk(S.engine, v)) S.engine = "claude"; saveDraft(); loadSidebar(); loadModels(); render(); });
   } else if (kind === "agent") {
-    popMenu(el, ENGINES.filter(e => engOk(e, S.target)).map(e => ({ v: e, on: e === S.engine, label: ENG[e], desc: e === "opencode" ? L("Open-source agent on this Spark's models", "开源智能体，使用本机部署的模型") : "" })), v => { S.engine = v; saveDraft(); loadHistory(); loadModels(); render(); });
+    popMenu(el, ENGINES.filter(e => engOk(e, S.target)).map(e => ({ v: e, on: e === S.engine, label: ENG[e], desc: e === "opencode" ? L("Open-source agent on this Spark's models", "开源智能体，使用本机部署的模型") : "" })), v => { S.engine = v; saveDraft(); loadSidebar(); loadModels(); render(); });
   } else if (kind === "mode") {
     const cur = c ? c.s.mode : S.draft.mode[eng];
     popMenu(el, MODES[eng].map(([v, k, , danger]) => ({ v, on: v === cur, label: t(k), desc: t(k + "D"), danger })), async v => {
@@ -2402,8 +2500,8 @@ const CMDS = [
   }],
   ["clear", ["new", "reset"], "", "both", ["Start a fresh chat with the same machine, folder and settings", "新开一个对话（沿用机器、目录和设置）"], () => {
     const c = S.conv[S.cur];
-    if (c) { const e = c.s.engine; S.target = c.s.target; S.engine = e; S.draft.cwd = c.info?.cwd || c.s.cwd || "~"; S.draft.model[e] = c.s.model || ""; S.draft.mode[e] = c.s.mode || S.draft.mode[e]; S.draft.effort[e] = c.s.effort || ""; saveDraft(); }
-    newChat();
+    if (c) { const e = c.s.engine; S.target = c.s.target; S.engine = e; S.draft.cwd = ROWS.find(r => r.sid === c.s.id)?.unfiled ? "" : c.info?.cwd || c.s.cwd || ""; S.draft.model[e] = c.s.model || ""; S.draft.mode[e] = c.s.mode || S.draft.mode[e]; S.draft.effort[e] = c.s.effort || ""; saveDraft(); }
+    newChat(true);
   }],
   ["model", [], "[name]", "both", ["Switch model (no argument: open the list)", "切换模型（不带参数则打开列表）"], a => setOpt("model", a)],
   ["effort", ["reasoning"], "[low|medium|high|xhigh|max|default]", "both", ["Set reasoning effort", "设置推理强度"], a => setOpt("effort", a)],
@@ -2601,13 +2699,20 @@ function sendAnswers(rid) {
   if (b.engine === "claude") resolvePerm(rid, "allow", { input: { ...(b.input || {}), answers: b.sel } });
   else resolvePerm(rid, "answer", { answers: b.sel });
 }
-async function resume(id, force) {
-  const hist = S.history[`${S.target}|${S.engine}`] || [], x = hist.find(h => h.id === id) || {};
+// 打开侧栏里的一个对话：已在 Spark 里打开的直接切过去，否则从历史恢复（用它自己的账户）
+function openChat(c) {
+  if (narrow.matches) toggleSide(false);
+  const s = c.sid && S.sessions.find(y => y.id === c.sid);
+  if (s) return openSession(s);
+  if (c.id) resume(c);
+}
+async function resume(x, force) {
   toast(force ? t("takingOver") : t("loading"), force ? 8000 : 2600);
   try {
-    const s = await api("/sessions", { engine: S.engine, target: S.target, cwd: x.cwd || "~", resume: id, title: x.title, force: !!force,
-                                       mode: S.draft.mode[S.engine], model: S.draft.model[S.engine], effort: S.draft.effort[S.engine] });
-    if (s.locked) return lockDialog(id, x, s.holders || []);
+    const e = x.engine;
+    const s = await api("/sessions", { engine: e, target: S.target, ...(ACCT_ENG.includes(e) && x.account ? { account: x.account } : {}), cwd: x.cwd || "~",
+                                       resume: x.id, title: x.title, force: !!force, mode: S.draft.mode[e], model: S.draft.model[e], effort: S.draft.effort[e] });
+    if (s.locked) return lockDialog(x.title || x.id, s.holders || [], () => resume(x, true));
     if (s.session) { const ex = S.sessions.find(y => y.id === s.session); if (ex) return openSession(ex); }
     openSession(s);
   } catch (e) { toast(e.message, 6000); }
@@ -2619,14 +2724,10 @@ function holderKind(h) {
   if (/\bexec\b/.test(c)) return t("hExec");
   return t("hTui");
 }
-function lockDialog(titleOrId, holdersOrX, a3) {
-  // 两种用法：lockDialog(历史 id, 历史条目, holders)（从历史恢复）/ lockDialog(标题, holders, onForce)（重连）
-  let id, x, holders, onForce;
-  if (typeof a3 === "function") { x = { title: titleOrId }; holders = holdersOrX; onForce = a3; }
-  else { id = titleOrId; x = holdersOrX; holders = a3; onForce = () => resume(id, true); }
+function lockDialog(title, holders, onForce) {
   const bg = document.createElement("div"); bg.className = "modal-bg";
   const dur = s => s >= 86400 ? Math.floor(s / 86400) + "d" : s >= 3600 ? Math.floor(s / 3600) + "h" : Math.max(1, Math.floor(s / 60)) + "m";
-  bg.innerHTML = `<div class="modal"><h3>${ic("i-shield")}${t("lockTitle")}</h3><p>${esc(t("lockText", x.title || id))}</p>` +
+  bg.innerHTML = `<div class="modal"><h3>${ic("i-shield")}${t("lockTitle")}</h3><p>${esc(t("lockText", title))}</p>` +
     (holders.length ? holders.map(h => `<div class="holder"><b>${esc(holderKind(h))}</b><span class="meta">PID ${h.pid} · ${t("runningFor", dur(h.secs || 0))}</span><code>${esc(h.cmd)}</code></div>`).join("")
       : `<div class="holder"><b>${t("hUnknown")}</b></div>`) +
     `<p style="margin-top:12px">${t("lockWarn")}</p><div class="acts"><button class="b" data-x>${t("cancel")}</button>` +
@@ -2637,24 +2738,146 @@ function lockDialog(titleOrId, holdersOrX, a3) {
     else if (e.target.closest("[data-force]")) { bg.remove(); onForce(); }
   };
 }
-async function delHistory(id) {
-  const x = (S.history[`${S.target}|${S.engine}`] || []).find(h => h.id === id);
-  if (!confirm(t("confirmDelete", x?.title?.slice(0, 80) || id))) return;
-  try { await api("/history/delete", { target: S.target, engine: S.engine, id }); S.history[`${S.target}|${S.engine}`] = (S.history[`${S.target}|${S.engine}`] || []).filter(h => h.id !== id); renderSide(); }
-  catch (e) { toast(e.message, 5000); }
+// ---- 侧栏：对话 / 项目的菜单（数据都在服务器上，改完重新拉 /sidebar）
+const UNFILED = "@unfiled", SIDE_N = 5;
+let ROWS = [];  // 侧栏当前显示的对话（data-c 是下标）
+const sideKey = (tg = S.target, eng = S.engine) => `${tg}|${eng}`;
+const sideHome = (tg = S.target) => S.side[sideKey(tg)]?.home || S.targets.find(x => x.target === tg)?.home || "";
+const absPath = p => { const h = sideHome(); return p && h && (p === "~" || p.startsWith("~/")) ? h + p.slice(1) : p || ""; };
+const projectOf = cwd => { const a = absPath(cwd); return (S.side[sideKey()]?.projects || []).find(p => p.path === a); };
+const folderName = cwd => cwd ? projectOf(cwd)?.name || fpName(cwd) : L("No project", "无项目");
+const NO_PROJ_D = () => L("No project (Unfiled): the chat gets its own new folder in ~/.spark/chats", "无项目（未分类）：对话放在 ~/.spark/chats 下新建的单独目录里");
+const sideCollapsed = k => (S.collapsed[S.target] || []).includes(k);
+function toggleGroup(k) {
+  const l = S.collapsed[S.target] ||= [], i = l.indexOf(k);
+  if (i < 0) l.push(k); else l.splice(i, 1);
+  if (!l.length) delete S.collapsed[S.target];
+  try { localStorage.setItem("spark-agents-collapsed", JSON.stringify(S.collapsed)); } catch {}
+  renderSide();
+}
+const chatRef = c => ({ target: S.target, engine: c.engine, account: c.account, id: c.id });
+function chatMenu(anchor, c) {
+  const items = [];
+  if (c.id) items.push({ v: "rename", label: L("Rename…", "重命名…") });
+  if (c.id && !c.active) items.push({ v: "archive", label: L("Archive", "归档") });
+  if (c.sid) items.push({ v: "close", label: t("closeChat") });
+  if (c.id && !c.sid) items.push({ sep: 1 }, { v: "delete", label: L("Delete…", "删除…"), danger: true });
+  if (!items.length) return;
+  anchor.setAttribute("aria-expanded", "true");
+  popMenu(anchor, items, async v => {
+    try {
+      if (v === "rename") return formDialog(L("Rename Chat", "重命名对话"), "", [{ value: c.title, ph: L("Title", "标题") }], L("Rename", "重命名"), async ([title]) => {
+        try { await api("/chats/rename", { ...chatRef(c), title }); if (c.sid && S.conv[c.sid] && title) S.conv[c.sid].s.title = title; loadSidebar(); render(); }
+        catch (e) { toast(e.message, 5000); }
+      });
+      if (v === "archive") { await api("/archive/set", { ...chatRef(c), archived: true }); toast(L("Moved to the archive", "已移到归档")); return loadSidebar(); }
+      if (v === "close") return closeSession(c.sid);
+      if (v === "delete") return confirmDialog(L("Delete Chat?", "删除对话？"), t("confirmDelete", (c.title || "").slice(0, 80)), t("delete"), async () => {
+        try { await api("/history/delete", chatRef(c)); loadSidebar(); } catch (e) { toast(e.message, 5000); }
+      });
+    } catch (e) { toast(e.message, 5000); }
+  });
+}
+function projMenu(anchor, p) {
+  const items = [{ v: "new", label: L("New Chat Here", "在这里新建对话") }, { v: "rename", label: L("Rename…", "重命名…") }, { v: "copy", label: L("Copy Path", "复制路径") }];
+  if (!p.chats.length) items.push({ sep: 1 }, { v: "remove", label: L("Remove from Sidebar", "从侧栏移除") });
+  anchor.setAttribute("aria-expanded", "true");
+  popMenu(anchor, items, async v => {
+    if (v === "new") { S.draft.cwd = fpTilde(p.path, sideHome()); saveDraft(); return newChat(true); }
+    if (v === "copy") { await copyText(p.path); return toast(t("copied")); }
+    if (v === "rename") return formDialog(L("Rename Project", "重命名项目"), tilde(p.path), [{ value: p.named ? p.name : "", ph: tilde(p.path) }], L("Rename", "重命名"), async ([name]) => {
+      try { await api("/projects/rename", { target: S.target, path: p.path, name }); loadSidebar(); } catch (e) { toast(e.message, 5000); }
+    });
+    if (v === "remove") { try { await api("/projects/remove", { target: S.target, path: p.path }); loadSidebar(); } catch (e) { toast(e.message, 5000); } }
+  });
+}
+function addProject(anchor) {
+  const tg = S.target;
+  folderPicker(anchor, async path => {
+    try { await api("/projects/add", { target: tg, path }); toast(L("Project added", "已添加项目")); loadSidebar(); } catch (e) { toast(e.message, 5000); }
+  });
+}
+
+// ---- 归档（主区域）：这台机器上所有助手的归档对话；可恢复、删除所选或全部
+const arcKey = c => c.engine + ":" + c.id;
+let ARC = [];
+function openArchive() {
+  S.view = "archive"; S.cur = null; S.arcSel.clear(); history.replaceState(null, "", "#");
+  if (narrow.matches) toggleSide(false);
+  render(); loadArchive();
+}
+async function loadArchive(tg = S.target) {
+  try { S.arc[tg] = await api(`/archive?target=${encodeURIComponent(tg)}`); } catch (e) { S.arc[tg] = { items: [], error: e.message }; }
+  if (S.view === "archive" && tg === S.target) renderArchive();
+}
+function arcBucket(s) {
+  const now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()) / 1000;
+  if (s >= d0) return t("today");
+  if (s >= d0 - 86400) return t("yesterday");
+  if (s >= d0 - 7 * 86400) return t("week");
+  if (s >= d0 - 30 * 86400) return L("Previous 30 days", "最近 30 天");
+  return new Date(s * 1000).toLocaleDateString(lang === "zh" ? "zh-CN" : undefined, { year: "numeric", month: "long" });
+}
+function renderArchive() {
+  const el = $("arc"); if (!el) return;
+  const d = S.arc[S.target];
+  ARC = d?.items || [];
+  const keys = new Set(ARC.map(arcKey));
+  [...S.arcSel].forEach(k => keys.has(k) || S.arcSel.delete(k));
+  const n = ARC.length, sel = S.arcSel.size;
+  let h = `<div class="arc-in"><h2>${esc(L("Archive", "归档"))}</h2><p class="lead">${esc(tname(S.target))} · ${esc(!d ? t("loading") : L(`${n} chat${n === 1 ? "" : "s"}`, `${n} 个对话`))} · ${esc(L("Unfiled chats move here after 30 days without activity.", "未分类的对话 30 天没动过会自动移到这里。"))}</p>`;
+  if (d?.error) h += `<p class="arc-err">${esc(d.error)}</p>`;
+  (d?.errors || []).forEach(x => { h += `<p class="arc-err">${esc(L(`Couldn't read ${ENG[x.engine] || x.engine}: `, `无法读取 ${ENG[x.engine] || x.engine}：`) + x.error)}</p>`; });
+  if (!d) h += `<div class="arc-empty"><span class="spin" style="display:inline-block"></span></div>`;
+  else if (!n) h += `<div class="arc-empty">${ic("i-archive")}<b>${esc(L("The archive is empty", "归档是空的"))}</b>${esc(L("Unfiled chats you haven't touched in 30 days show up here.", "30 天没动过的未分类对话会出现在这里。"))}</div>`;
+  else {
+    h += `<div class="arc-bar"><label class="ckl"><input type="checkbox" id="arc-all" ${sel === n ? "checked" : ""}>${esc(L("Select All", "全选"))}</label><span class="grow"></span>` +
+      `<button class="b sm danger" data-arc-del="sel" ${sel ? "" : "disabled"}>${esc(sel ? L(`Delete ${sel}`, `删除 ${sel} 个`) : L("Delete Selected", "删除所选"))}</button>` +
+      `<button class="b sm danger" data-arc-del="all">${esc(L("Delete All", "全部删除"))}</button></div>`;
+    let last = null;
+    ARC.forEach((c, i) => {
+      const b = arcBucket(c.mtime || 0);
+      if (b !== last) { h += `<h4>${esc(b)}</h4>`; last = b; }
+      const k = arcKey(c), on = S.arcSel.has(k), fd = c.unfiled ? L("Unfiled", "未分类") : tilde(c.cwd || "");
+      h += `<label class="arc-row ${on ? "sel" : ""}" title="${esc([c.title, [ENG[c.engine], tilde(c.cwd || ""), ago(c.mtime)].filter(Boolean).join(" · ")].join("\n"))}">` +
+        `<input type="checkbox" data-ak="${i}" ${on ? "checked" : ""} aria-label="${esc(c.title)}">${engIc(c.engine)}<span class="tt">${esc(c.title || t("newChat"))}</span>` +
+        `<span class="fd"><bdi>${esc(fd)}</bdi></span><span class="tm">${esc(agoShort(c.mtime))}</span><button class="b sm" data-arc-restore="${i}">${esc(L("Restore", "恢复"))}</button></label>`;
+    });
+  }
+  el.innerHTML = h + `</div>`;
+  const all = $("arc-all"); if (all) all.indeterminate = sel > 0 && sel < n;
+}
+async function arcRestore(c) {
+  try { await api("/archive/set", { ...chatRef(c), archived: false }); } catch (e) { return toast(e.message, 5000); }
+  S.arc[S.target].items = ARC.filter(x => x !== c); renderArchive(); loadSidebar();
+  toast(L("Restored", "已恢复"));
+}
+function arcDelete(all) {
+  const tg = S.target, items = all ? ARC : ARC.filter(c => S.arcSel.has(arcKey(c))), n = items.length;
+  if (!n) return;
+  confirmDialog(all ? L(`Delete all ${n} archived chats?`, `删除全部 ${n} 个归档对话？`) : L(`Delete ${n} chat${n === 1 ? "" : "s"}?`, `删除 ${n} 个对话？`),
+    L(`Their conversation history on ${tname(tg)} is deleted permanently. Folders and files are kept.`, `${tname(tg)}上这些对话的记录会被永久删除，文件夹和文件会保留。`), t("delete"), async () => {
+      try {
+        const r = await api("/archive/delete", all ? { target: tg, all: true } : { target: tg, items: items.map(c => ({ engine: c.engine, account: c.account, id: c.id })) });
+        const k = r.skipped?.length || 0;
+        toast(L(`Deleted ${r.deleted.length}`, `已删除 ${r.deleted.length} 个`) + (k ? L(` · ${k} skipped: `, ` · 跳过 ${k} 个：`) + r.skipped[0].reason : ""), k ? 6000 : 2600);
+      } catch (e) { toast(e.message, 6000); }
+      S.arcSel.clear(); loadArchive(tg); loadSidebar();
+    });
 }
 async function closeSession(id) {
   try { await api(`/sessions/${id}/close`, {}); } catch {}
   if (streams[id]) { streams[id].close(); delete streams[id]; }
   delete S.conv[id];
   if (S.cur === id) S.cur = null;
-  location.hash = ""; await loadSessions(); loadHistory(true); render();
+  location.hash = ""; await loadSessions(); loadSidebar(true); render();
 }
 
 // ======================================================================= SSE
 const streams = {};
 function openSession(s) {
-  S.cur = s.id;
+  S.cur = s.id; S.view = null;
+  if (S.engine !== s.engine || S.target !== s.target) { S.engine = s.engine; S.target = s.target; saveDraft(); loadSidebar(); }
   if (!S.conv[s.id]) S.conv[s.id] = newConv(s);
   history.replaceState(null, "", "#s=" + s.id);
   connect(s.id);
@@ -2707,7 +2930,7 @@ function connect(id) {
 // 看门狗：服务器每 15 秒发 ping；40 秒没收到任何东西就认为连接已悄悄断开（如端口转发 / 网络切换），重连
 setInterval(() => { for (const [id, es] of Object.entries(streams)) if (Date.now() - es.seen > 40000) { drop(id); if (S.cur === id) connect(id); } }, 5000);
 function checkStream() { const id = S.cur, es = streams[id]; if (id && (!es || Date.now() - es.seen > 20000)) { drop(id); connect(id); } }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkStream(); loadSessions(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkStream(); loadSessions(); loadSidebar(); } });
 window.addEventListener("online", checkStream);
 // 打开已断开的会话时自动重连（服务端从对话记录重建）
 async function maybeRevive(c) {
@@ -2739,13 +2962,11 @@ async function loadSessions() {
   S.sessions.forEach(s => { const c = S.conv[s.id]; if (c) Object.assign(c.s, { status: c.s.status, title: s.title || c.s.title }); });
   renderSide();
 }
-async function loadHistory(refresh) {
-  const key = `${S.target}|${S.engine}`;
-  try { S.history[key] = await api(`/history?target=${encodeURIComponent(S.target)}&engine=${S.engine}${refresh ? "&refresh=1" : ""}`); }
-  catch (e) { S.history[key] = []; }
-  renderSide(); renderRecent();
-  ENGINES.filter(e => e !== S.engine && engOk(e, S.target) && !S.history[`${S.target}|${e}`]).forEach(e =>
-    api(`/history?target=${encodeURIComponent(S.target)}&engine=${e}`).then(l => { S.history[`${S.target}|${e}`] = l; renderRecent(); }).catch(() => {}));
+async function loadSidebar(refresh, tg = S.target, eng = S.engine) {
+  const k = sideKey(tg, eng);
+  try { S.side[k] = await api(`/sidebar?target=${encodeURIComponent(tg)}&engine=${eng}${refresh ? "&refresh=1" : ""}`); }
+  catch { if (!S.side[k]) S.side[k] = null; }
+  if (k === sideKey()) { renderSide(); renderRecent(); renderComposerBar(); }
 }
 async function loadModels(tg = curTarget(), eng = curEngine()) {
   const key = `${tg}|${eng}`;
@@ -2787,27 +3008,42 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-unattach]"))) { e.stopPropagation(); return unattach(Number(x.dataset.unattach)); }
   if ((x = el.closest("a[data-file]"))) { e.preventDefault(); return downloadFile(x.dataset.file, e.ctrlKey || e.metaKey); }
   if ((x = el.closest("[data-pill]"))) { e.stopPropagation(); if ([...document.querySelectorAll(".pop")].some(p => p._anchor === x)) return closePops(); return onPill(x.dataset.pill, x); }
+  if ((x = el.closest("[data-cm],[data-gm],[data-padd]"))) {  // 侧栏的 ⋯ / + ：再点一次关掉
+    e.stopPropagation();
+    if ([...document.querySelectorAll(".pop")].some(p => p._anchor === x)) return closePops();
+    if (x.dataset.cm) return chatMenu(x, ROWS[+x.dataset.cm]);
+    if (x.dataset.gm) { const p = S.side[sideKey()]?.projects.find(y => y.path === x.dataset.gm); return p && projMenu(x, p); }
+    return addProject(x);
+  }
   if (!el.closest(".pop")) closePops();
   if ((x = el.closest("#send-btn"))) return sendMsg();
   if ((x = el.closest("[data-acct-menu]"))) return acctMenu(x);
   if ((x = el.closest("[data-acct-retry]"))) return loadAccounts(curTarget(), true);
   if ((x = el.closest("[data-signin-note]"))) return signInFromNote();
-  if ((x = el.closest("[data-target]"))) { S.target = x.dataset.target; saveDraft(); S.cur = null; history.replaceState(null, "", "#"); loadHistory(); loadModels(S.target, S.engine); if (!S.accounts[S.target]) loadAccounts(S.target); return render(); }
+  if ((x = el.closest("[data-target]"))) {
+    S.target = x.dataset.target; saveDraft(); S.cur = null; history.replaceState(null, "", "#"); loadSidebar(); loadModels(S.target, S.engine);
+    if (!S.accounts[S.target]) loadAccounts(S.target);
+    if (S.view === "archive") { S.arcSel.clear(); viewMode = null; loadArchive(); }
+    return render();
+  }
   if ((x = el.closest("[data-eng]"))) {
-    S.engine = x.dataset.eng; saveDraft(); loadHistory();
+    S.engine = x.dataset.eng; saveDraft(); loadSidebar();
     if (S.cur && S.conv[S.cur]?.s.engine !== S.engine) { S.cur = null; history.replaceState(null, "", "#"); }
     if (!S.cur) loadModels(S.target, S.engine);
     return render();
   }
-  if ((x = el.closest("[data-open]"))) { const s = S.sessions.find(y => y.id === x.dataset.open); if (s) openSession(s); return; }
-  if ((x = el.closest("[data-del]"))) { e.stopPropagation(); return delHistory(x.dataset.del); }
-  if ((x = el.closest("[data-resume]"))) { if (narrow.matches) toggleSide(false); return resume(x.dataset.resume); }
+  if ((x = el.closest("[data-c]"))) return openChat(ROWS[+x.dataset.c]);
+  if ((x = el.closest("[data-gmore]"))) { S.sideMore.add(x.dataset.gmore); return renderSide(); }
+  if ((x = el.closest("[data-gt]"))) return toggleGroup(x.dataset.gt);
+  if ((x = el.closest("[data-archive]"))) return openArchive();
+  if ((x = el.closest("[data-arc-restore]"))) { e.preventDefault(); return arcRestore(ARC[+x.dataset.arcRestore]); }
+  if ((x = el.closest("[data-arc-del]"))) return arcDelete(x.dataset.arcDel === "all");
   if ((x = el.closest("[data-perm]"))) return x.dataset.opt ? resolvePerm(x.dataset.perm, null, { option: x.dataset.opt }) : resolvePerm(x.dataset.perm, x.dataset.d);
   if ((x = el.closest("[data-ask]"))) { const c = S.conv[S.cur], b = c?.byKey["p" + x.dataset.ask]; if (b) { b.sel = b.sel || {}; b.sel[x.dataset.q] = x.dataset.o; touch(b); schedule(); } return; }
   if ((x = el.closest("[data-ask-send]"))) return sendAnswers(x.dataset.askSend);
   if ((x = el.closest("[data-revive]"))) { const c = S.conv[S.cur]; if (c) { c.reviving = false; maybeRevive(c); } return; }
   if ((x = el.closest("[data-close]"))) return S.cur && closeSession(S.cur);
-  if ((x = el.closest("[data-cwd]"))) { S.draft.cwd = x.dataset.cwd; saveDraft(); renderComposerBar(); $("input")?.focus(); return; }
+  if ((x = el.closest("[data-cwd]"))) { S.draft.cwd = fpTilde(x.dataset.cwd, sideHome()); saveDraft(); renderComposerBar(); renderRecent(); $("input")?.focus(); return; }
   if ((x = el.closest("[data-copy]"))) { const code = x.closest(".codeblk").querySelector("code").textContent; navigator.clipboard?.writeText(code).then(() => toast(t("copied"))); return; }
   if ((x = el.closest("#ptabs button"))) { S.panel = x.dataset.p; return renderPanel(); }
 });
@@ -2832,8 +3068,42 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape" && c && c.s.status === "running") interrupt();
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); newChat(); }
 });
-function newChat() { S.cur = null; history.replaceState(null, "", "#"); $("app").classList.remove("side-on"); render(); setTimeout(() => $("input")?.focus(), 30); }
-$("new-btn").onclick = newChat;
+// 新对话：默认不选项目（未分类）；keep = 保留已选的目录（"在这里新建对话"、/clear）
+function newChat(keep) {
+  if (keep !== true) { S.draft.cwd = ""; saveDraft(); }
+  S.cur = null; S.view = null; history.replaceState(null, "", "#"); $("app").classList.remove("side-on"); render(); setTimeout(() => $("input")?.focus(), 30);
+}
+$("new-btn").onclick = () => newChat();
+// 归档的复选框；侧栏的行和分组标题用键盘也能打开 / 折叠
+document.addEventListener("change", e => {
+  const x = e.target;
+  if (x.id === "arc-all") { if (x.checked) ARC.forEach(c => S.arcSel.add(arcKey(c))); else S.arcSel.clear(); return renderArchive(); }
+  if (x.dataset?.ak != null) { const k = arcKey(ARC[+x.dataset.ak]); x.checked ? S.arcSel.add(k) : S.arcSel.delete(k); return renderArchive(); }
+});
+// 右键 / 长按（触屏）打开行或项目的菜单
+function sideMenuAt(el) {
+  const row = el.closest("[data-c]"), g = el.closest(".grp-h.has-m");
+  const m = row?.querySelector("[data-cm]") || g?.querySelector("[data-gm]");
+  if (!m) return false;
+  closePops(); m.style.opacity = 1; m.click(); m.style.opacity = "";
+  return true;
+}
+$("list").addEventListener("contextmenu", e => { if (sideMenuAt(e.target)) e.preventDefault(); });
+(() => {
+  let tm = 0, fired = false, x0 = 0, y0 = 0;
+  const stop = () => { clearTimeout(tm); tm = 0; };
+  $("list").addEventListener("touchstart", e => {
+    fired = false; stop();
+    if (e.touches.length !== 1 || e.target.closest(".more")) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+    const el = e.target; tm = setTimeout(() => { tm = 0; fired = sideMenuAt(el); if (fired) navigator.vibrate?.(10); }, 500);
+  }, { passive: true });
+  $("list").addEventListener("touchmove", e => { if (Math.hypot(e.touches[0].clientX - x0, e.touches[0].clientY - y0) > 8) stop(); }, { passive: true });
+  $("list").addEventListener("touchend", e => { stop(); if (fired) { e.preventDefault(); fired = false; } });
+})();
+$("list").addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-c],[data-gt]")) { e.preventDefault(); e.target.click(); }
+});
 $("q").oninput = renderSide;
 // 右侧检查器：宽（≥ 1200px）时是并排的一列（记住开关）；更窄时是覆盖层，点外面 / ✕ / Esc 关闭，加载时默认关闭
 const panelOverlay = matchMedia("(max-width: 1199px)");
@@ -2992,8 +3262,8 @@ function acctMenu(anchor) {
 async function useAcct(a) {
   try { await api("/accounts/update", { account: a.id, use: true }); } catch (e) { return toast(e.message); }
   (S.accounts[a.target]?.accounts || []).forEach(x => { if (x.engine === a.engine) x.active = x.id === a.id; });
-  delete S.history[`${a.target}|${a.engine}`]; delete S.models[`${a.target}|${a.engine}`];
-  if (a.target === S.target && a.engine === S.engine) { loadHistory(true); loadModels(S.target, S.engine); }
+  delete S.models[`${a.target}|${a.engine}`];
+  if (a.target === S.target && a.engine === S.engine) { loadSidebar(true); loadModels(S.target, S.engine); }
   render(); refreshAcctUI();
   toast(L(`Using ${acctName(a)}`, `正在使用 ${acctName(a)}`));
   loadAccounts(a.target);
@@ -3263,12 +3533,12 @@ function loginDialog(eng, tg, acct) {
   const finish = async () => {
     const newId = st.flow.account, e = st.eng, tg2 = st.tg;
     bg._close(); toast(L("Signed in", "已登录"));
-    delete S.history[`${tg2}|${e}`]; delete S.models[`${tg2}|${e}`];
+    delete S.models[`${tg2}|${e}`];
     await loadAccounts(tg2, true);
     // 当前账户没登录：自动改用刚登录的账户
     const cur = activeAcct(e, tg2), a = (S.accounts[tg2]?.accounts || []).find(x => x.id === newId);
     if (newId && cur && !cur.loggedIn && cur.id !== newId && a?.loggedIn) return useAcct(a);
-    if (tg2 === S.target && e === S.engine) { loadHistory(true); loadModels(tg2, e); }
+    if (tg2 === S.target && e === S.engine) { loadSidebar(true); loadModels(tg2, e); }
   };
   const poll = async () => {
     clearTimeout(st.timer);
@@ -3336,9 +3606,9 @@ function loginDialog(eng, tg, acct) {
   await loadSessions();
   const m = location.hash.match(/s=(\w+)/);
   if (m) { const s = S.sessions.find(x => x.id === m[1]); if (s) openSession(s); }
-  loadHistory(); loadModels(S.target, S.engine); loadAccounts(S.target);
+  loadSidebar(); loadModels(S.target, S.engine); loadAccounts(S.target);
   setInterval(() => loadAccounts(S.target), 120000);
-  setInterval(loadSessions, 5000);
+  setInterval(() => { loadSessions(); if (!document.hidden) loadSidebar(); }, 5000);
   setInterval(loadTargets, 30000);
 })();
 </script>
