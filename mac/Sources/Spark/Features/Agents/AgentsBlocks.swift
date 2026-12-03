@@ -151,12 +151,35 @@ extension Agents {
         case "cmd": return ("terminal", "Ran", s("command"))
         case "patch": return ("pencil", "Edited", i["changes"].array.map { AgentsFmt.base($0["path"].str) }.joined(separator: ", "))
         case "mcp": return ("wrench.and.screwdriver", "Tool", "\(s("server")).\(s("tool"))")
+        case "acp": return acpSummary(t)
         default:
             var nm = t.name
             if nm.hasPrefix("mcp__") { nm.removeFirst(5) }
             nm = nm.replacingOccurrences(of: "__", with: ".")
             let first = i.object.sorted { $0.key < $1.key }.first { $0.value.str != nil }?.value.str ?? ""
             return ("wrench.and.screwdriver", nm, first)
+        }
+    }
+}
+
+extension Agents {
+    /// Antigravity（ACP）工具：按 kind 选图标和动词，参数用标题（命令 / 路径）
+    @MainActor
+    static func acpSummary(_ t: Tool) -> (symbol: String, verb: String, arg: String) {
+        let i = t.input
+        let title = t.title ?? ""
+        let path = t.item["locations"][0]["path"].str
+        let cmd = i["CommandLine"].str ?? i["command"].str ?? i["cmd"].str
+        switch t.kind ?? "" {
+        case "execute": return ("terminal", t.status == .run ? "Run" : "Ran", cmd ?? title)
+        case "edit": return ("pencil", t.status == .run ? "Edit" : "Edited", path ?? title)
+        case "read": return ("doc.text", "Read", path ?? title)
+        case "search": return ("magnifyingglass", "Search", title)
+        case "fetch": return ("globe", "Fetch", title)
+        case "think": return ("brain", "Think", title)
+        case "delete": return ("trash", "Delete", path ?? title)
+        case "move": return ("arrow.right.doc.on.clipboard", "Move", title)
+        default: return ("wrench.and.screwdriver", "Tool", title)
         }
     }
 }
@@ -265,6 +288,14 @@ struct AgentsToolBody: View {
                 })
             case "Read":
                 EmptyView()
+            case "acp":
+                if !tool.diffs.isEmpty {
+                    ForEach(tool.diffs) { d in AgentsDiffView(path: d.path, rows: d.rows) }
+                } else if tool.kind == "execute", let c = i["CommandLine"].str ?? i["command"].str {
+                    AgentsOutputBox(text: "$ " + c)
+                } else if !i.object.isEmpty {
+                    AgentsOutputBox(text: i.serialized(pretty: true), maxChars: 3000)
+                }
             default:
                 Text("Input").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 AgentsOutputBox(text: i.serialized(pretty: true), maxChars: 3000)
@@ -312,6 +343,8 @@ struct AgentsPermView: View {
         if let p = block.perm {
             if let r = block.resolved {
                 resolvedRow(p, r)
+            } else if p.engine == .antigravity {
+                acpCard(p)
             } else if p.isQuestion {
                 AgentsAskView(block: block, perm: p)
             } else if p.isPlan {
@@ -351,6 +384,10 @@ struct AgentsPermView: View {
         case .opencode:
             let a = p.action ?? "tool"
             return (a == "shell" ? "run a command" : (a == "edit" || a == "write") ? "edit a file" : "use \(a)", p.message ?? "")
+        case .antigravity:
+            let k = p.toolCall["kind"].str ?? ""
+            let what = k == "execute" ? "run a command" : k == "edit" ? "edit a file" : k == "delete" ? "delete a file" : k == "fetch" ? "fetch a web page" : "use a tool"
+            return (what, "")
         case .codex:
             let m = p.method ?? ""
             let what = m.contains("fileChange") || m.contains("applyPatch") ? "change files" : m == "item/permissions/requestApproval" ? "get extra permissions" : "run a command"
@@ -358,8 +395,46 @@ struct AgentsPermView: View {
         }
     }
 
+    /// Antigravity：服务器给出的每个选项一个按钮（allow_once 为主操作）
+    private func acpCard(_ p: Agents.Perm) -> some View {
+        let tc = p.toolCall
+        let tl = p.toolId.flatMap { conv.tools[$0] }
+        let i = tc["rawInput"].isNull ? (tl?.input ?? .null) : tc["rawInput"]
+        let cmd = i["CommandLine"].str ?? i["command"].str
+        let opts = p.options.sorted { rank($0) < rank($1) }
+        return card(symbol: "checkmark.shield", title: "Antigravity wants to \(describe(p).0)", subtitle: tc["title"].str ?? tl?.title ?? "") {
+            if let tl, !tl.diffs.isEmpty {
+                ForEach(tl.diffs) { d in AgentsDiffView(path: d.path, rows: d.rows) }
+            } else if let cmd {
+                AgentsOutputBox(text: "$ " + cmd)
+            } else if !i.object.isEmpty {
+                AgentsOutputBox(text: i.serialized(pretty: true), maxChars: 2500)
+            }
+        } actions: {
+            ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
+                let kind = o["kind"].str ?? ""
+                let name = o["name"].str ?? o["optionId"].string ?? ""
+                let decision = kind == "allow_once" ? "allow" : kind == "allow_always" ? "allow_session" : "deny"
+                let action = { store.resolvePerm(block, decision, extra: ["option": o["optionId"].any]) }
+                if kind == "allow_once" {
+                    Button(name, action: action).buttonStyle(.borderedProminent).keyboardShortcut(isFirst ? .defaultAction : nil)
+                } else if kind == "reject_once" {
+                    Button(name, role: .destructive, action: action).keyboardShortcut(isFirst ? .cancelAction : nil)
+                } else {
+                    Button(name, action: action)
+                }
+            }
+        }
+    }
+
+    private func rank(_ o: AgentsJSON) -> Int {
+        ["reject_always": 0, "reject_once": 1, "allow_always": 2, "allow_once": 3][o["kind"].str ?? ""] ?? 1
+    }
+
     @ViewBuilder private func permBody(_ p: Agents.Perm) -> some View {
         switch p.engine {
+        case .antigravity:
+            EmptyView()
         case .claude:
             let i = p.input
             switch p.tool {

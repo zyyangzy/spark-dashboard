@@ -7,13 +7,14 @@ enum Agents {}
 
 extension Agents {
     enum Engine: String, CaseIterable, Identifiable, Sendable {
-        case claude, codex, opencode
+        case claude, codex, opencode, antigravity
         var id: String { rawValue }
         var title: String {
             switch self {
             case .claude: "Claude Code"
             case .codex: "Codex"
             case .opencode: "opencode"
+            case .antigravity: "Antigravity"
             }
         }
         var shortTitle: String {
@@ -21,6 +22,7 @@ extension Agents {
             case .claude: "Claude"
             case .codex: "Codex"
             case .opencode: "opencode"
+            case .antigravity: "Antigravity"
             }
         }
         var symbol: String {
@@ -28,22 +30,39 @@ extension Agents {
             case .claude: "asterisk"
             case .codex: "chevron.left.forwardslash.chevron.right"
             case .opencode: "terminal"
+            case .antigravity: "atom"
             }
         }
-        var color: Color {
-            switch self {
-            case .claude: Color(red: 0.80, green: 0.47, blue: 0.36)
-            case .codex: Color(white: 0.22)
-            case .opencode: .teal
-            }
-        }
-        /// opencode 只在本机
+        /// opencode 只在本机；其余三个在每台机器上都能用
         func available(on target: String) -> Bool { self != .opencode || target == "local" }
+        /// opencode 没有账户（提供商在 opencode 里配置）
+        var hasAccounts: Bool { self != .opencode }
         var defaultMode: String {
             switch self {
             case .claude: "default"
             case .codex: "auto"
             case .opencode: "default"
+            case .antigravity: "default"
+            }
+        }
+        /// 新对话的空状态标题（模仿各自官方应用的语气）
+        var emptyTitle: String {
+            switch self {
+            case .claude: "What should we build?"
+            case .codex: "Ready when you are."
+            case .opencode: "What should opencode do?"
+            case .antigravity: "What would you like to build?"
+            }
+        }
+        /// Codex / Antigravity 的应用按项目文件夹分组；Claude Code / opencode 按日期
+        var groupsByFolder: Bool { self == .codex || self == .antigravity }
+        /// 登录方式（账户行里显示）
+        var signInMethod: String {
+            switch self {
+            case .claude: "Claude account"
+            case .codex: "ChatGPT account"
+            case .antigravity: "Google account"
+            case .opencode: ""
             }
         }
         init(_ s: String?) { self = Engine(rawValue: s ?? "") ?? .claude }
@@ -61,14 +80,14 @@ extension Agents {
         switch e {
         case .claude: [
             Mode(id: "default", title: "Ask Before Edits", detail: "Asks before changing files or running commands.", symbol: "checkmark.shield"),
-            Mode(id: "acceptEdits", title: "Auto-Accept Edits", detail: "Edits files without asking; still asks before other commands.", symbol: "pencil"),
+            Mode(id: "acceptEdits", title: "Accept Edits", detail: "Edits files without asking; still asks before other commands.", symbol: "pencil"),
             Mode(id: "plan", title: "Plan Mode", detail: "Researches and proposes a plan. Doesn't change anything.", symbol: "list.bullet.clipboard"),
             Mode(id: "bypassPermissions", title: "Bypass Permissions", detail: "Runs everything without asking. Use only in a sandbox.", symbol: "exclamationmark.shield", danger: true),
         ]
         case .codex: [
-            Mode(id: "read-only", title: "Chat (Read-Only)", detail: "Reads files and answers. Can't change anything.", symbol: "eye"),
+            Mode(id: "read-only", title: "Read Only", detail: "Reads files and answers. Can't change anything.", symbol: "eye"),
             Mode(id: "auto", title: "Agent", detail: "Edits files in the folder; asks before commands that need more access.", symbol: "pencil"),
-            Mode(id: "full-access", title: "Agent (Full Access)", detail: "Edits and runs anything without asking, with network access.", symbol: "exclamationmark.shield", danger: true),
+            Mode(id: "full-access", title: "Full Access", detail: "Edits and runs anything without asking, with network access.", symbol: "exclamationmark.shield", danger: true),
         ]
         case .opencode: [
             Mode(id: "default", title: "Ask Before Edits", detail: "Asks before changing files or running commands.", symbol: "checkmark.shield"),
@@ -76,12 +95,29 @@ extension Agents {
             Mode(id: "plan", title: "Plan Mode", detail: "Researches and proposes a plan. Doesn't change anything.", symbol: "list.bullet.clipboard"),
             Mode(id: "full-access", title: "Full Access", detail: "Allows every tool and path without asking.", symbol: "exclamationmark.shield", danger: true),
         ]
+        // Antigravity 的模式由 agy 在会话开始时提供（spark_acp_session.modes）；这里只是还没有会话时的后备
+        case .antigravity: [
+            Mode(id: "default", title: "Default", detail: "Asks before running commands and editing files.", symbol: "checkmark.shield"),
+            Mode(id: "acceptEdits", title: "Accept Edits", detail: "Edits files without asking; still asks before commands.", symbol: "pencil"),
+            Mode(id: "auto", title: "Auto", detail: "Decides on its own when to ask.", symbol: "bolt"),
+            Mode(id: "plan", title: "Plan", detail: "Researches and proposes a plan. Doesn't change anything.", symbol: "list.bullet.clipboard"),
+        ]
         }
     }
 
-    static func mode(_ e: Engine, _ id: String?) -> Mode {
-        let all = modes(e)
+    static func mode(_ e: Engine, _ id: String?, in list: [Mode]? = nil) -> Mode {
+        let all = (list?.isEmpty == false ? list! : modes(e))
         return all.first { $0.id == id } ?? all.first { $0.id == e.defaultMode } ?? all[0]
+    }
+
+    /// ACP（Antigravity）提供的模式 → 菜单里的模式
+    static func acpMode(_ j: AgentsJSON) -> Mode {
+        let id = j["id"].string ?? ""
+        let l = id.lowercased()
+        let sym = l.contains("plan") ? "list.bullet.clipboard" : l.contains("edit") ? "pencil" : (l.contains("auto") || l.contains("turbo")) ? "bolt"
+            : (l.contains("bypass") || l.contains("yolo") || l.contains("full")) ? "exclamationmark.shield" : "checkmark.shield"
+        return Mode(id: id, title: j["name"].str ?? id.capitalized, detail: j["description"].str ?? "", symbol: sym,
+                    danger: l.contains("bypass") || l.contains("yolo"))
     }
 
     static func effortTitle(_ e: String?) -> String {
@@ -155,6 +191,9 @@ extension Agents {
         var nativeID: String?
         var error: String?
         var pending: Int
+        /// 会话用的账户（id）和它的配置目录（"" = 默认目录）
+        var account: String?
+        var acct: String?
 
         init(_ j: AgentsJSON) {
             id = j["id"].string ?? ""
@@ -171,6 +210,8 @@ extension Agents {
             nativeID = j["native_id"].str
             error = j["error"].str
             pending = j["pending"].int ?? 0
+            account = j["account"].str
+            acct = j["acct"].str
         }
 
         /// hello 事件里的字段覆盖到现有摘要
@@ -181,6 +222,7 @@ extension Agents {
             mode = n.mode; title = n.title.isEmpty ? title : n.title; status = n.status
             nativeID = n.nativeID ?? nativeID; error = n.error; pending = n.pending
             created = n.created; updated = n.updated
+            account = n.account ?? account; acct = n.acct ?? acct
         }
 
         var isBusy: Bool { status == "running" || status == "waiting" }
@@ -212,7 +254,23 @@ extension Agents {
             detail = j["description"].str
             resolved = j["resolved"].str
             isDefault = j["default"].bool ?? false
-            efforts = j["efforts"].array.compactMap(\.str)
+            efforts = j["efforts"].array.compactMap { $0.str ?? $0["id"].str }
+        }
+        init(id: String, name: String, detail: String? = nil, efforts: [String] = []) {
+            self.id = id; self.name = name; self.detail = detail; resolved = nil; isDefault = false; self.efforts = efforts
+        }
+    }
+
+    /// agy 的模型列表：服务器的旧解析器会把「id<Tab>名称 (强度)」拆错（id 变成强度、名称里带 Tab），这里纠正
+    static func normalizeAcpModels(_ list: [ModelInfo]) -> [ModelInfo] {
+        list.map { m in
+            guard m.id.contains("\t") || m.name.contains("\t") else { return m }
+            let raw = m.id.contains("\t") ? m.id : m.name
+            let other = m.id.contains("\t") ? m.name : m.id
+            let parts = raw.split(separator: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
+            let id = parts.first ?? raw
+            let name = (parts.dropFirst().first ?? id) + (other.isEmpty ? "" : " " + other)
+            return ModelInfo(id: id, name: name, detail: m.detail)
         }
     }
 
@@ -268,6 +326,11 @@ extension Agents {
         var t0: Date?
         var background = false
         var item: AgentsJSON = .null
+        /// Antigravity（ACP）：kind = execute / edit / read / search / fetch / think / delete / move / other
+        var kind: String?
+        var title: String?
+        var diffs: [FileChange] = []
+        @ObservationIgnored var tracked = false
 
         init(id: String, name: String, status: ToolStatus) {
             self.id = id
@@ -315,6 +378,8 @@ extension Agents {
         var action: String?        // opencode
         var resources: [String] = []
         var message: String?
+        var options: [AgentsJSON] = []    // Antigravity：每个选项一个按钮
+        var toolCall: AgentsJSON = .null
 
         var ridKey: String { rid.string ?? "" }
         var isQuestion: Bool { tool == "AskUserQuestion" || method == "item/tool/requestUserInput" }
@@ -418,6 +483,17 @@ extension Agents {
         @ObservationIgnored var ocCost: Double = 0
         @ObservationIgnored var ocTokens: AgentsJSON = .null
         @ObservationIgnored var ocErr: AgentsJSON = .null
+        // Antigravity（ACP）
+        @ObservationIgnored var acpModes: [Mode] = []
+        @ObservationIgnored var acpModels: [ModelInfo] = []
+        @ObservationIgnored var acpEfforts: [(id: String, name: String)] = []
+        @ObservationIgnored var acpAgent: String?
+        @ObservationIgnored var acpCtx: (used: Double, size: Double)?
+        @ObservationIgnored var acpUsage: AgentsJSON = .null
+        @ObservationIgnored private var acpCur: Block?
+        @ObservationIgnored private var acpIgnoreUser = false
+        /// 会话的模式 / 模型列表（按机器缓存，新对话也能用）
+        @ObservationIgnored var onAcpOptions: ((Conversation) -> Void)?
         @ObservationIgnored private var nextID = 0
         /// Claude 原生命令列表（按机器缓存，新对话也能用）
         @ObservationIgnored var onClaudeCommands: (([SlashCommand]) -> Void)?
@@ -432,6 +508,7 @@ extension Agents {
             fileOrder = []; files = [:]; turnDiff = nil; usage = Usage(); lastUsage = .null; rate = .null; streamed = []
             pendingOrder = []; pending = [:]; model = s.model; info = Info(); sysStatus = nil; curMsg = nil
             tokenUsage = .null; costBase = 0; costLast = 0; ocT0 = nil; ocCost = 0; ocTokens = .null; ocErr = .null
+            acpCtx = nil; acpUsage = .null; acpCur = nil; acpIgnoreUser = false
         }
 
         var pendingBlocks: [Block] { pendingOrder.compactMap { pending[$0] } }
@@ -493,8 +570,9 @@ extension Agents {
             blocks.last { $0.kind == .text && !$0.text.isEmpty }?.text ?? ""
         }
 
-        /// 上下文占用（Codex: tokenUsage；Claude: 最后一次 usage）
+        /// 上下文占用（Codex: tokenUsage；Claude: 最后一次 usage；Antigravity: usage_update）
         var contextUse: (used: Double, max: Double)? {
+            if s.engine == .antigravity, let c = acpCtx, c.size > 0 { return (c.used, c.size) }
             if s.engine == .codex, let max = tokenUsage["modelContextWindow"].double, max > 0 {
                 let l = tokenUsage["last"].isNull ? tokenUsage["total"] : tokenUsage["last"]
                 return ((l["inputTokens"].double ?? 0) + (l["outputTokens"].double ?? 0), max)
@@ -549,6 +627,7 @@ extension Agents {
             case .claude: claudeEvent(e)
             case .codex: codexEvent(e)
             case .opencode: opencodeEvent(e)
+            case .antigravity: acpEvent(e)
             }
         }
 
@@ -1016,6 +1095,162 @@ extension Agents {
             case "session.execution.failed": ocEnd("failed", d["error"].isNull ? ocErr : d["error"], e["t"].double); ocErr = .null
             case "session.execution.interrupted": ocEnd("interrupted", .null, e["t"].double)
             default: break
+            }
+        }
+
+        // MARK: Antigravity（ACP：session/update 通知原样转发，连续的文本块拼成一条消息）
+
+        private func acpEvent(_ e: AgentsJSON) {
+            switch e["type"].str ?? "" {
+            case "spark_user":
+                closeChunk()
+                addBlock(.user, text: e["text"].str ?? "")
+                acpIgnoreUser = true
+            case "spark_acp_session":
+                info.session = e["sessionId"].str
+                info.cwd = e["cwd"].str ?? info.cwd
+                info.version = e["agent"]["version"].str
+                acpAgent = e["agent"]["name"].str
+                if !e["modes"].array.isEmpty { acpModes = e["modes"].array.map(Agents.acpMode) }
+                if !e["models"].array.isEmpty { acpModels = Agents.normalizeAcpModels(e["models"].array.map(ModelInfo.init)) }
+                if !e["efforts"].array.isEmpty { acpEfforts = e["efforts"].array.map { ($0["id"].string ?? "", $0["name"].str ?? ($0["id"].string ?? "")) } }
+                if let m = e["model"].str { model = m; s.model = m }
+                if let x = e["effort"].str { s.effort = x }
+                if let m = e["mode"].str { s.mode = m }
+                onAcpOptions?(self)
+            case "spark_acp_permission":
+                closeChunk()
+                let rid = e["request_id"]
+                let b = addBlock(.perm, key: "p" + (rid.string ?? "")) { b in
+                    var p = Perm(rid: rid, engine: .antigravity)
+                    p.toolCall = e["toolCall"]
+                    p.options = e["options"].array
+                    p.toolId = e["toolCall"]["toolCallId"].str
+                    b.perm = p
+                }
+                addPending(b, rid.string ?? "")
+            case "spark_permission_resolved":
+                resolvePending(e["request_id"].string ?? "", e["decision"].str)
+            case "spark_acp_done":
+                closeChunk()
+                finishRunningTools()
+                endLive()
+                if !e["usage"].isNull { acpUsage = e["usage"] }
+                let why = e["stopReason"].str ?? ""
+                if let err = e["error"].str, !err.isEmpty { addBlock(.err, text: err) }
+                else if why == "refusal" { addBlock(.err, text: String(localized: "The model declined to continue.")) }
+                else if why == "max_tokens" || why == "max_turn_requests" { addBlock(.sys, text: String(localized: "Stopped: reached the limit for this turn")) }
+                if why == "cancelled" { addBlock(.sys, text: String(localized: "Interrupted")) }
+                addBlock(.end)
+            case "spark_error":
+                addBlock(.err, text: e["message"].str ?? "Error")
+            case "acp":
+                acpUpdate(e["update"], hist: e["spark_history"].truthy)
+            default: break
+            }
+        }
+
+        private func closeChunk() {
+            guard let b = acpCur else { return }
+            b.live = false
+            if b.kind == .think, let t0 = b.t0, b.secs == nil { b.secs = Date().timeIntervalSince(t0) }
+            acpCur = nil
+        }
+
+        private func appendChunk(_ kind: BlockKind, _ text: String, hist: Bool) {
+            if let b = acpCur, b.kind == kind { b.text += text; return }
+            closeChunk()
+            acpCur = addBlock(kind, text: text, live: !hist && kind != .user) { b in if kind == .think && !hist { b.t0 = Date() } }
+        }
+
+        private func acpUpdate(_ u: AgentsJSON, hist: Bool) {
+            let k = u["sessionUpdate"].str ?? ""
+            let text = u["content"]["text"].str ?? Agents.textOf(u["content"])
+            switch k {
+            case "user_message_chunk":
+                if acpIgnoreUser && !hist { return }
+                appendChunk(.user, text, hist: hist)
+            case "agent_message_chunk":
+                acpIgnoreUser = false
+                appendChunk(.text, text, hist: hist)
+            case "agent_thought_chunk":
+                acpIgnoreUser = false
+                appendChunk(.think, text, hist: hist)
+            case "tool_call", "tool_call_update":
+                acpIgnoreUser = false
+                closeChunk()
+                acpTool(u, hist: hist)
+            case "plan":
+                todos = u["entries"].array.enumerated().map { i, x in Todo(id: i, text: x["content"].str ?? "", status: x["status"].str ?? "pending") }
+            case "available_commands_update":
+                cmds = u["availableCommands"].array.map { x in
+                    SlashCommand(name: x["name"].str ?? "", arg: x["input"]["hint"].str ?? "", detail: x["description"].str ?? "", tag: "Antigravity")
+                }
+            case "current_mode_update":
+                if let m = u["currentModeId"].str ?? u["modeId"].str { s.mode = m }
+            case "config_option_update":
+                for o in u["configOptions"].array {
+                    let cat = o["category"].str ?? o["id"].str ?? ""
+                    let vals = o["options"].array.flatMap { x in x["options"].isArray ? x["options"].array : [x] }
+                    switch cat {
+                    case "model":
+                        if let v = o["currentValue"].str { model = v; s.model = v }
+                        if !vals.isEmpty { acpModels = vals.map { ModelInfo(id: $0["value"].string ?? "", name: $0["name"].str ?? ($0["value"].string ?? ""), detail: $0["description"].str) } }
+                    case "thought_level", "effort", "reasoning_effort":
+                        if let v = o["currentValue"].str { s.effort = v }
+                        if !vals.isEmpty { acpEfforts = vals.map { ($0["value"].string ?? "", $0["name"].str ?? ($0["value"].string ?? "")) } }
+                    case "mode":
+                        if let v = o["currentValue"].str { s.mode = v }
+                        if !vals.isEmpty { acpModes = vals.map { Agents.acpMode(.obj(["id": $0["value"], "name": $0["name"], "description": $0["description"]])) } }
+                    default: break
+                    }
+                }
+                onAcpOptions?(self)
+            case "usage_update":
+                if let used = u["used"].double, let size = u["size"].double { acpCtx = (used, size) }
+            case "session_info_update":
+                if !hist, let t = u["title"].str, !t.isEmpty { s.title = t }
+            default: break
+            }
+        }
+
+        private func acpTool(_ u: AgentsJSON, hist: Bool) {
+            let id = u["toolCallId"].string ?? UUID().uuidString
+            let tl = tools[id] ?? addTool(Tool(id: id, name: "acp", status: .run))
+            if let k = u["kind"].str { tl.kind = k }
+            if let t = u["title"].str, !t.isEmpty { tl.title = t }
+            if let n = u["name"].str, tl.title == nil { tl.title = n }
+            if !u["rawInput"].isNull { tl.input = u["rawInput"] } else if !u["args"].isNull, tl.input.object.isEmpty { tl.input = u["args"] }
+            if !u["locations"].isNull { tl.item = tl.item.merging(["locations": u["locations"]]) }
+            var out: [String] = []
+            for c in u["content"].array {
+                switch c["type"].str {
+                case "diff":
+                    let path = c["path"].str ?? "file"
+                    let rows = Agents.lineDiff(c["oldText"].str ?? "", c["newText"].str ?? "")
+                    if let i = tl.diffs.firstIndex(where: { $0.path == path }) { tl.diffs[i].rows = rows } else { tl.diffs.append(FileChange(path: path, rows: rows)) }
+                case "content":
+                    let t = Agents.textOf(.arr([c["content"]]))
+                    if !t.isEmpty { out.append(t) }
+                default: break
+                }
+            }
+            if !out.isEmpty { tl.output = out.joined(separator: "\n") }
+            let ro = u["rawOutput"]
+            if !ro.isNull {
+                let t = ro["output"].str ?? ro["stdout"].str ?? ro.str ?? (ro.isObject ? ro.serialized(pretty: true) : "")
+                if !t.isEmpty { tl.output = t }
+                if let x = ro["exitCode"].int ?? ro["exit_code"].int { tl.exit = x }
+            }
+            switch u["status"].str {
+            case "completed": tl.status = .done
+            case "failed": tl.status = .err
+            case "pending", "in_progress": tl.status = .run
+            default: if hist && tl.status == .run && u["sessionUpdate"].str == "tool_call_update" { tl.status = .done }
+            }
+            if tl.status == .done, !tl.tracked, !tl.diffs.isEmpty {
+                tl.tracked = true
+                for d in tl.diffs { addFileRows(d.path, d.rows + [DiffRow(kind: "@", text: "…")]) }
             }
         }
     }

@@ -123,6 +123,39 @@
   .eng.claude { background: var(--claude-soft); color: var(--claude); }
   .eng.codex { background: var(--codex-soft); color: var(--codex); }
   .eng.opencode { background: var(--fill); color: var(--text); }
+  .eng.antigravity { background: rgba(66,133,244,.14); color: #4285f4; }
+  /* 账户（侧栏底部，像 Claude 的账户条）、用量、登录 */
+  .acct { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: 0; background: none; border-radius: 10px; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+  .acct:hover { background: var(--hover); }
+  .acct .av { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; color: #fff; background: var(--accent); flex: none; }
+  .acct .av.off { background: var(--faint); }
+  .acct .nm { min-width: 0; flex: 1; } .acct .nm b { display: block; font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct .nm small { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct .ring { --p: 0; width: 18px; height: 18px; border-radius: 50%; flex: none; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--line) 0); -webkit-mask: radial-gradient(circle, transparent 5.5px, #000 6px); mask: radial-gradient(circle, transparent 5.5px, #000 6px); }
+  .acct .ring.hi { background: conic-gradient(var(--warn) calc(var(--p) * 1%), var(--line) 0); }
+  .side-acct { border-top: 1px solid var(--line); padding: 6px 8px 0; }
+  .plan-tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 6px; margin-left: 4px; font-weight: 500; }
+  .modal.wide { width: min(640px, 100%); max-height: calc(100vh - 40px); overflow: auto; }
+  .modal h3.plain svg { color: var(--accent); }
+  .uacct { padding: 12px 0 6px; border-top: 1px solid var(--line); } .uacct:first-of-type { border-top: 0; }
+  .uacct .hd { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; } .uacct .hd b { font-size: 14px; } .uacct .hd span { color: var(--muted); font-size: 12.5px; }
+  .urow { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr auto; gap: 14px; align-items: center; padding: 7px 0; }
+  .urow .l b { display: block; font-size: 13px; font-weight: 500; } .urow .l small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .urow .bar { height: 6px; border-radius: 9px; background: var(--line); overflow: hidden; } .urow .bar i { display: block; height: 100%; background: var(--accent); border-radius: 9px; }
+  .urow .bar i.hi { background: var(--warn); } .urow .bar i.full { background: var(--bad, #e5484d); }
+  .urow .pct { font-size: 12.5px; color: var(--muted); min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+  .unote { font-size: 12.5px; color: var(--muted); padding: 4px 0 8px; }
+  .arow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .arow:first-child { border-top: 0; } .arow .acct { padding: 0; cursor: default; } .arow .acct:hover { background: none; }
+  .arow .path { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; color: var(--faint); }
+  .arow .btns { display: flex; gap: 6px; flex: none; }
+  .login-step { border: 1px solid var(--line); background: var(--sunken); border-radius: 12px; padding: 12px 14px; margin: 10px 0; font-size: 13px; }
+  .login-step b { display: block; margin-bottom: 8px; }
+  .login-step a.b { text-decoration: none; display: inline-flex; align-items: center; }
+  .login-code { font: 600 24px/1.2 var(--mono, ui-monospace, monospace); letter-spacing: .08em; margin: 4px 0 8px; user-select: all; }
+  .login-step input, .modal .fld input, .modal .fld select { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font: inherit; font-size: 13px; }
+  .modal .fld { display: grid; gap: 5px; margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
+  .login-err { color: var(--bad, #e5484d); font-size: 12.5px; white-space: pre-wrap; margin-top: 8px; }
 
   /* ---------- 顶栏 ---------- */
   .top { height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 18px; border-bottom: 1px solid var(--line); flex: none; }
@@ -131,6 +164,10 @@
          font-size: 12px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; max-width: 320px; overflow: hidden; }
   .tag span { overflow: hidden; text-overflow: ellipsis; }
   .top .grow { flex: 1; }
+  .seg.engseg { margin: 0; flex: none; } .seg.engseg button { flex: none; padding: 0 12px; display: flex; align-items: center; gap: 6px; height: 28px; font-size: 12.5px; }
+  .seg.engseg button .eng { width: 16px; height: 16px; } .seg.engseg button:disabled { opacity: .4; cursor: default; }
+  @media (max-width: 1500px) { .seg.engseg button:not(.on) span.lb { display: none; } }
+  @media (max-width: 900px) { .seg.engseg button span.lb { display: none; } }
   .status { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
   .meter { width: 64px; height: 5px; border-radius: 9px; background: var(--line); overflow: hidden; }
   .meter i { display: block; height: 100%; background: var(--accent); border-radius: 9px; }
@@ -717,6 +754,9 @@
 <body>
 <svg width="0" height="0" style="position:absolute">
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
@@ -751,6 +791,7 @@
   <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 3"/></symbol>
   <symbol id="g-claude" viewBox="0 0 24 24"><path d="M12 2.5l1.6 6.2 5.5-3.3-3.3 5.5 6.2 1.6-6.2 1.6 3.3 5.5-5.5-3.3-1.6 6.2-1.6-6.2-5.5 3.3 3.3-5.5-6.2-1.6 6.2-1.6-3.3-5.5 5.5 3.3z" fill="currentColor" stroke="none"/></symbol>
   <symbol id="g-opencode" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9 3.5v17" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+  <symbol id="g-antigravity" viewBox="0 0 24 24"><path d="M4 19.5 10.2 6.2a2 2 0 0 1 3.6 0L20 19.5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.5 15.5h7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></symbol>
   <symbol id="g-codex" viewBox="0 0 24 24"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="m8 10 3 2.2L8 14.4M13 15h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 
@@ -762,6 +803,7 @@
     <div class="machines" id="machines"></div>
     <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="q" data-tp="search" autocomplete="off"></div>
     <div class="list" id="list"></div>
+    <div class="side-acct" id="side-acct"></div>
     <div class="side-foot"><a href="/#agents"><svg class="i"><use href="#i-back"/></svg><span data-t="dashboard"></span></a>
       <a href="/open/opencode" target="_blank" style="margin-left:auto" title="opencode — coding agent on local models"><span class="oc-ic"><svg class="i"><use href="#i-term"/></svg></span>opencode</a></div>
   </aside>
@@ -770,6 +812,8 @@
     <header class="top">
       <button class="ibtn menu-btn" id="menu-btn" aria-label="Chats"><svg class="i"><use href="#i-menu"/></svg></button>
       <div id="top-info" style="display:flex;align-items:center;gap:10px;min-width:0"></div>
+      <span class="grow"></span>
+      <div class="seg engseg" id="engseg" role="tablist" aria-label="Agent"></div>
       <span class="grow"></span>
       <div class="status" id="top-status"></div>
       <button class="ibtn" id="panel-btn" title="Panel" aria-label="Panel"><svg class="i"><use href="#i-panel"/></svg></button>
@@ -794,8 +838,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ic = (n, cls = "i") => `<svg class="${cls}"><use href="#${n}"/></svg>`;
 const engIc = e => `<span class="eng ${e}"><svg><use href="#g-${e}"/></svg></span>`;
-const ENG = { claude: "Claude Code", codex: "Codex", opencode: "opencode" };
-const ENGINES = ["claude", "codex", "opencode"];
+const ENG = { claude: "Claude Code", codex: "Codex", opencode: "opencode", antigravity: "Antigravity" };
+const ENGINES = ["claude", "codex", "opencode", "antigravity"];
+const ACCT_ENG = ["claude", "codex", "antigravity"];  // 有账户的引擎（opencode 用它自己配置的模型服务）
 const engOk = (e, tg) => e !== "opencode" || tg === "local";  // opencode 只在本机
 let lang = "en";
 try { lang = localStorage.getItem("spark-lang") || "en"; } catch {}
@@ -805,7 +850,7 @@ const I18N = {
     newChat: "New chat", search: "Search conversations", dashboard: "Back to dashboard", active: "Active", history: "History",
     today: "Today", yesterday: "Yesterday", week: "Previous 7 days", older: "Older", noHistory: "No conversations yet.", loading: "Loading…",
     plan: "Plan", changes: "Changes", info: "Session", noPlan: "No plan yet. When the agent breaks work into steps, they show up here.",
-    noChanges: "No file changes in this session yet.", hello: "What should we work on?", helloSub: "Claude Code, Codex and opencode, on this Spark or your servers.",
+    noChanges: "No file changes in this session yet.", hello: "What should we work on?", helloSub: "Claude Code, Codex, opencode and Antigravity, on this Spark or your servers.",
     placeholder: "Ask anything, or describe a task…", placeholderRun: "Send a follow-up — it's queued for the agent…",
     enter: "Enter to send · Shift+Enter for a new line", local: "This Spark", machine: "Machine", agent: "Agent", folder: "Folder", mode: "Mode", model: "Model",
     effort: "Reasoning", defaultModel: "Default model", working: "Working", loadingChat: "Loading chat", earlier: "Show {0} earlier items", thinking: "Thinking", thought: "Thought", running: "Running", waiting: "Needs approval",
@@ -817,6 +862,8 @@ const I18N = {
     mPlan: "Plan mode", mPlanD: "Researches and proposes a plan. Doesn't change anything.",
     mBypass: "Bypass permissions", mBypassD: "Runs everything without asking. Use only in a sandbox.",
     mRead: "Chat (read-only)", mReadD: "Reads files and answers. Can't change anything.",
+    mAgAuto: "Auto", mAgAutoD: "Approves edits and safe commands; asks before anything irreversible.",
+    mAgAccept: "Accept edits", mAgAcceptD: "Approves file edits in the folder without asking; asks before commands.",
     mOcAuto: "Agent", mOcAutoD: "Uses opencode's own rules: edits and runs most things, asks for anything outside the folder.",
     mOcFull: "Full access", mOcFullD: "Allows every tool and path without asking.", ocLocalOnly: "This Spark only",
     mAuto: "Agent", mAutoD: "Edits files in the folder; asks before commands that need more access.",
@@ -849,7 +896,7 @@ const I18N = {
     newChat: "新对话", search: "搜索对话", dashboard: "返回面板", active: "进行中", history: "历史",
     today: "今天", yesterday: "昨天", week: "最近 7 天", older: "更早", noHistory: "还没有对话。", loading: "加载中…",
     plan: "计划", changes: "改动", info: "会话", noPlan: "还没有计划。助手把任务拆成步骤后会显示在这里。",
-    noChanges: "本次对话还没有改动文件。", hello: "今天想做点什么？", helloSub: "在这台 Spark 或你的服务器上使用 Claude Code、Codex 与 opencode。",
+    noChanges: "本次对话还没有改动文件。", hello: "今天想做点什么？", helloSub: "在这台 Spark 或你的服务器上使用 Claude Code、Codex、opencode 与 Antigravity。",
     placeholder: "问任何问题，或描述一个任务…", placeholderRun: "继续补充——会排队发给助手…",
     enter: "Enter 发送 · Shift+Enter 换行", local: "本机 Spark", machine: "机器", agent: "助手", folder: "目录", mode: "模式", model: "模型",
     effort: "推理强度", defaultModel: "默认模型", working: "处理中", loadingChat: "正在载入对话", earlier: "显示更早的 {0} 条", thinking: "思考中", thought: "思考过程", running: "运行中", waiting: "等待确认",
@@ -861,6 +908,8 @@ const I18N = {
     mPlan: "规划模式", mPlanD: "只调研并给出方案，不做任何修改。",
     mBypass: "跳过所有确认", mBypassD: "不询问直接执行任何操作，仅在沙盒环境使用。",
     mRead: "聊天（只读）", mReadD: "只读取文件并回答，不做修改。",
+    mAgAuto: "自动", mAgAutoD: "自动批准修改和安全的命令；不可逆的操作先询问。",
+    mAgAccept: "接受修改", mAgAcceptD: "目录内的文件修改直接执行；运行命令前询问。",
     mOcAuto: "代理", mOcAutoD: "按 opencode 自己的规则：大部分修改和命令直接执行，访问目录以外的路径会询问。",
     mOcFull: "完全访问", mOcFullD: "所有工具和路径都不询问直接允许。", ocLocalOnly: "仅本机",
     mAuto: "代理", mAutoD: "可修改目录内的文件；需要更多权限的命令会先询问。",
@@ -1119,6 +1168,8 @@ const S = {
 try { Object.assign(S.draft, JSON.parse(localStorage.getItem("spark-agents-draft") || "{}")); } catch {}
 if (typeof S.draft.effort !== "object" || !S.draft.effort) S.draft.effort = { claude: "", codex: "" };
 S.draft.mode.opencode ??= "default"; S.draft.model.opencode ??= ""; S.draft.effort.opencode ??= "";
+S.draft.mode.antigravity ??= "default"; S.draft.model.antigravity ??= ""; S.draft.effort.antigravity ??= "";
+S.accounts = {};  // 机器 -> /accounts 的结果
 try { S.engine = localStorage.getItem("spark-agents-engine") || "claude"; S.target = localStorage.getItem("spark-agents-target") || "local"; } catch {}
 const saveDraft = () => { try { localStorage.setItem("spark-agents-draft", JSON.stringify(S.draft)); localStorage.setItem("spark-agents-engine", S.engine); localStorage.setItem("spark-agents-target", S.target); } catch {} };
 const tname = tg => tg === "local" ? t("local") : tg;
@@ -1127,6 +1178,7 @@ const MODES = {
   claude: [["default", "mClaudeDefault", "i-shield"], ["acceptEdits", "mAccept", "i-edit"], ["plan", "mPlan", "i-list"], ["bypassPermissions", "mBypass", "i-x", true]],
   codex: [["read-only", "mRead", "i-eye"], ["auto", "mAuto", "i-edit"], ["full-access", "mFull", "i-x", true]],
   opencode: [["default", "mClaudeDefault", "i-shield"], ["auto", "mOcAuto", "i-edit"], ["plan", "mPlan", "i-list"], ["full-access", "mOcFull", "i-x", true]],
+  antigravity: [["default", "mClaudeDefault", "i-shield"], ["accept-edits", "mAgAccept", "i-edit"], ["auto", "mAgAuto", "i-edit"], ["plan", "mPlan", "i-list"]],
 };
 
 // ======================================================================= 会话事件 -> 视图模型
@@ -1417,6 +1469,82 @@ function opencodeEvent(c, e) {
     case "session.execution.interrupted": ocEnd(c, "interrupted", null, e.t); return;
   }
 }
+// ---- Antigravity（ACP）：工具调用按 kind 换成 Claude 的写法
+function acpInput(u) {
+  const r = u.rawInput || u.args || {}, loc = (u.locations || [])[0]?.path;
+  const pick = (...ks) => { for (const k of ks) if (r[k] != null) return r[k]; };
+  switch (u.kind) {
+    case "execute": return ["Bash", { command: pick("CommandLine", "command", "cmd") || u.title || "", description: r.toolSummary }];
+    case "edit": return ["Edit", { file_path: loc || pick("TargetFile", "AbsolutePath", "path", "file_path") || u.title, old_string: pick("TargetContent", "old_string"), new_string: pick("ReplacementContent", "CodeContent", "new_string") }];
+    case "read": return ["Read", { file_path: loc || pick("AbsolutePath", "path", "file_path") || u.title }];
+    case "search": return ["Grep", { pattern: pick("Query", "Pattern", "query", "pattern") || u.title, path: pick("SearchPath", "DirectoryPath", "path") }];
+    case "fetch": return ["WebFetch", { url: pick("Url", "url") || u.title }];
+    case "delete": case "move": return ["Edit", { file_path: loc || u.title }];
+    default: return [u.title || u.name || "tool", r];
+  }
+}
+function acpOut(u) {
+  const o = u.rawOutput;
+  if (o && typeof o === "object") return o.output ?? o.content ?? JSON.stringify(o, null, 2);
+  if (typeof o === "string") return o;
+  return (u.content || []).map(x => x.type === "content" ? textOf([x.content]) : x.type === "diff" ? `${x.path}\n${x.newText || ""}` : x.type === "terminal" ? "[terminal]" : "").join("\n");
+}
+function acpTool(c, u) {
+  let tl = c.tools[u.toolCallId];
+  if (!tl) { const [name, input] = acpInput(u); tl = addTool(c, { id: u.toolCallId, name, input, raw: "", status: "run", acp: u }); }
+  else { tl.acp = { ...tl.acp, ...Object.fromEntries(Object.entries(u).filter(([, v]) => v != null)) }; const [name, input] = acpInput(tl.acp); tl.name = name; tl.input = input; }
+  const st = u.status;
+  if (st === "completed" || st === "failed") {
+    tl.status = st === "completed" ? "done" : "err"; tl.output = acpOut(tl.acp);
+    if (st === "completed" && tl.name === "Edit") trackClaudeFile(c, tl);
+  }
+  updTool(c, tl); return tl;
+}
+function acpEvent(c, e) {
+  const ty = e.type;
+  if (ty === "spark_user") { addBlock(c, { kind: "user", text: e.text }); c.acpT0 = Date.now(); c.acpLast = null; return; }
+  if (ty === "spark_acp_session") {
+    c.model = e.model || c.model; c.acp = e; c.info = { ...c.info, session: e.sessionId, cwd: e.cwd, version: e.agent?.version };
+    if (e.models?.length) S.models[`${c.s.target}|antigravity`] = e.models.map(m => ({ ...m, efforts: (e.efforts || []).map(x => x.id) }));
+    if (S.cur === c.s.id) setTimeout(renderComposerBar);
+    return;
+  }
+  if (ty === "spark_acp_permission") {
+    const u = e.toolCall || {}; if (u.toolCallId) acpTool(c, u);
+    const [name, input] = acpInput(u);
+    c.pending[e.request_id] = addBlock(c, { kind: "perm", key: "p" + e.request_id, rid: e.request_id, engine: "antigravity", tool: name, input, options: e.options || [], title: u.title });
+    return;
+  }
+  if (ty === "spark_permission_resolved") { const b = c.byKey["p" + e.request_id]; if (b) { b.resolved = e.decision; touch(b); } delete c.pending[e.request_id]; return; }
+  if (ty === "spark_acp_done") {
+    Object.values(c.tools).forEach(tl => { if (tl.status === "run") { tl.status = e.stopReason === "end_turn" ? "done" : "err"; updTool(c, tl); } });
+    c.blocks.forEach(b => { if (b.live) { b.live = false; touch(b); } });
+    if (e.error) addBlock(c, { kind: "err", text: e.error });
+    if (e.stopReason === "cancelled") addBlock(c, { kind: "sys", text: t("interrupted") });
+    if (e.usage) c.acpUsage = e.usage;
+    addBlock(c, { kind: "end", dur: c.acpT0 ? Date.now() - c.acpT0 : null });
+    c.acpT0 = null; c.acpLast = null; return;
+  }
+  if (ty !== "acp") return;
+  const u = e.update || {}, k = u.sessionUpdate;
+  const chunk = (kind) => {  // 连续的增量拼成一个块
+    const txt = u.content?.type === "text" ? u.content.text : u.content?.type === "image" ? "[image]" : "";
+    let b = c.acpLast && c.acpLast.kind === kind ? c.acpLast : null;
+    if (!b) { b = kind === "user" ? addBlock(c, { kind: "user", text: "" }) : addBlock(c, { kind, text: "", live: !e.spark_history, t0: Date.now() }); c.acpLast = b; }
+    b.text += txt || ""; touch(b);
+  };
+  switch (k) {
+    case "user_message_chunk": if (e.spark_history) chunk("user"); return;
+    case "agent_message_chunk": chunk("text"); return;
+    case "agent_thought_chunk": chunk("think"); return;
+    case "tool_call": case "tool_call_update": c.acpLast = null; acpTool(c, u); return;
+    case "plan": c.todos = (u.entries || []).map(x => ({ content: x.content, status: x.status, activeForm: x.content })); S.panelDirty = true; return;
+    case "available_commands_update": c.cmds = (u.availableCommands || []).map(x => ({ name: x.name, description: x.description, argumentHint: x.input?.hint || "" })); return;
+    case "current_mode_update": c.s.mode = u.currentModeId || u.modeId || c.s.mode; return;
+    case "usage_update": c.acpCtx = { used: u.used || 0, max: u.size || 0 }; return;
+    case "config_option_update": (u.configOptions || []).forEach(o => { if (o.category === "model") c.model = c.s.model = o.currentValue; if (o.category === "thought_level") c.s.effort = o.currentValue; }); return;
+  }
+}
 function onEvent(c, e) {
   if (e.type === "spark_reset") {  // 服务端重连后会按完整对话记录重新发一遍
     const n = c.events, s = c.s, rv = c.reviving;
@@ -1435,7 +1563,8 @@ function onEvent(c, e) {
   if (e.type === "spark_model") { c.s.model = e.model; c.model = e.model || c.model; return; }
   if (e.type === "spark_effort") { c.s.effort = e.effort; return; }
   if (e.spark_history && !c.histMark) { c.histMark = true; }
-  if (c.s.engine === "claude") claudeEvent(c, e); else if (c.s.engine === "opencode") opencodeEvent(c, e); else codexEvent(c, e);
+  if (c.s.engine === "claude") claudeEvent(c, e); else if (c.s.engine === "opencode") opencodeEvent(c, e);
+  else if (c.s.engine === "antigravity") acpEvent(c, e); else codexEvent(c, e);
   if (!e.spark_history && c.histMark && !c.histDone) { c.histDone = true; }
 }
 
@@ -1507,6 +1636,18 @@ function permHtml(c, b) {
     else if (b.tool === "Write") body = diffHtml(i.file_path, (i.content || "").split("\n").slice(0, 300).map(x => ["+", x]));
     else body = `<pre class="out mono">${trimOut(JSON.stringify(i, null, 2), 2500)}</pre>`;
     why = i.description || b.desc || "";
+  } else if (b.engine === "antigravity") {
+    const i = b.input || {};
+    what = b.tool === "Bash" ? t("run_cmd") : b.tool === "Edit" ? t("edit_file") : t("use_tool", b.title || b.tool);
+    if (b.tool === "Bash") body = `<pre class="out mono">$ ${esc(i.command)}</pre>`;
+    else if (b.tool === "Edit" && i.new_string != null) body = diffHtml(i.file_path, lineDiff(i.old_string || "", i.new_string || ""));
+    else body = `<pre class="out mono">${trimOut(JSON.stringify(i, null, 2), 2500)}</pre>`;
+    why = i.description || "";
+    if (!b.resolved && b.options.length) {
+      const kindCls = k => /^allow_once/.test(k) ? "primary" : /^reject/.test(k) ? "danger" : "";
+      return `<div class="perm"><h5>${ic("i-shield")}${esc(t("permTitle", who, what))}</h5>${why ? `<div class="why">${esc(why)}</div>` : ""}${body}` +
+        `<div class="acts">${b.options.map(o => `<button class="b ${kindCls(o.kind || "")}" data-perm="${esc(b.rid)}" data-opt="${esc(o.optionId)}">${esc(o.name || o.optionId)}</button>`).join("")}</div></div>`;
+    }
   } else if (b.engine === "opencode") {
     const tl = c.tools[b.toolId], i = tl?.input || {}, act = b.action;
     what = act === "shell" ? t("run_cmd") : act === "edit" || act === "write" ? t("edit_file") : t("use_tool", act);
@@ -1652,7 +1793,7 @@ function renderSide() {
         `<div class="s">${esc(tname(s.target))} · ${esc(base(s.cwd))} · ${esc(t(s.status))}</div></button>`;
     }).join("");
   }
-  h += `<h4>${t("history")}</h4><div class="seg">${ENGINES.filter(e => engOk(e, S.target)).map(e => `<button class="${S.engine === e ? "on" : ""}" data-eng="${e}" title="${ENG[e]}">${engIc(e)}${ENG[e].replace(" Code", "")}</button>`).join("")}</div>`;
+  h += `<h4>${t("history")} · ${esc(ENG[S.engine])}</h4>`;
   const hist = S.history[`${S.target}|${S.engine}`];
   if (!hist) h += `<div class="empty-note">${t("loading")}</div>`;
   else {
@@ -1670,8 +1811,14 @@ function renderSide() {
     });
   }
   $("list").innerHTML = h;
+  renderAcct();
+}
+function renderEngSeg() {
+  const cur = S.conv[S.cur]?.s.engine || S.engine;
+  $("engseg").innerHTML = ENGINES.map(e => `<button role="tab" aria-selected="${cur === e}" class="${cur === e ? "on" : ""}" data-eng="${e}" title="${ENG[e]}${engOk(e, S.target) ? "" : " — " + L("this Spark only", "仅限本机")}" ${engOk(e, S.target) ? "" : "disabled"}>${engIc(e)}<span class="lb">${ENG[e]}</span></button>`).join("");
 }
 function renderTop() {
+  renderEngSeg();
   const c = S.conv[S.cur];
   if (!c) { $("top-info").innerHTML = `<span class="title">${t("newChat")}</span>`; $("top-status").innerHTML = ""; return; }
   const s = c.s;
@@ -1689,6 +1836,7 @@ function ctxUse(c) {
   if (c.s.engine === "codex" && c.tokenUsage?.modelContextWindow) {
     const l = c.tokenUsage.last || c.tokenUsage.total; return { used: l.inputTokens + l.outputTokens, max: c.tokenUsage.modelContextWindow };
   }
+  if (c.s.engine === "antigravity" && c.acpCtx?.max) return { used: c.acpCtx.used, max: c.acpCtx.max };
   const u = c.usage?.ctx || c.lastUsage;
   if (c.s.engine === "claude" && u) {
     const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
@@ -1731,7 +1879,6 @@ function renderComposerBar() {
   const effort = c ? (c.s.effort || "") : (S.draft.effort[eng] || "");
   // 欢迎页：机器 / 助手 / 目录放在输入框上方（"在哪、用谁"）；输入框底部一行：模式 · 模型 · 推理 … 附件 · 发送
   const ctx = c ? "" : pill("machine", ic(S.target === "local" ? "i-laptop" : "i-server") + `<span>${esc(tname(S.target))}</span>`) +
-    pill("agent", engIc(S.engine) + `<span>${ENG[S.engine]}</span>`) +
     `<button class="pill" data-pill="folder" title="${esc(S.draft.cwd)}">${ic("i-folder")}<span>${esc(fpName(S.draft.cwd))}</span>${ic("i-down", "i chev")}</button>`;
   const running = c && (c.s.status === "running" || c.s.status === "waiting");
   const h = `<div class="cbar-l">` + pill("mode", ic(md_[2]) + `<span>${t(md_[1])}</span>`, md_[3] ? "warn" : "") +
@@ -2420,12 +2567,18 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-pill]"))) { e.stopPropagation(); if ([...document.querySelectorAll(".pop")].some(p => p._anchor === x)) return closePops(); return onPill(x.dataset.pill, x); }
   if (!el.closest(".pop")) closePops();
   if ((x = el.closest("#send-btn"))) return sendMsg();
-  if ((x = el.closest("[data-target]"))) { S.target = x.dataset.target; saveDraft(); S.cur = null; history.replaceState(null, "", "#"); loadHistory(); loadModels(S.target, S.engine); return render(); }
-  if ((x = el.closest("[data-eng]"))) { S.engine = x.dataset.eng; saveDraft(); loadHistory(); if (!S.cur) loadModels(S.target, S.engine); return render(); }
+  if ((x = el.closest("[data-acct-menu]"))) return acctMenu(x);
+  if ((x = el.closest("[data-target]"))) { S.target = x.dataset.target; saveDraft(); S.cur = null; history.replaceState(null, "", "#"); loadHistory(); loadModels(S.target, S.engine); if (!S.accounts[S.target]) loadAccounts(S.target); return render(); }
+  if ((x = el.closest("[data-eng]"))) {
+    S.engine = x.dataset.eng; saveDraft(); loadHistory();
+    if (S.cur && S.conv[S.cur]?.s.engine !== S.engine) { S.cur = null; history.replaceState(null, "", "#"); }
+    if (!S.cur) loadModels(S.target, S.engine);
+    return render();
+  }
   if ((x = el.closest("[data-open]"))) { const s = S.sessions.find(y => y.id === x.dataset.open); if (s) openSession(s); return; }
   if ((x = el.closest("[data-del]"))) { e.stopPropagation(); return delHistory(x.dataset.del); }
   if ((x = el.closest("[data-resume]"))) return resume(x.dataset.resume);
-  if ((x = el.closest("[data-perm]"))) return resolvePerm(x.dataset.perm, x.dataset.d);
+  if ((x = el.closest("[data-perm]"))) return x.dataset.opt ? resolvePerm(x.dataset.perm, null, { option: x.dataset.opt }) : resolvePerm(x.dataset.perm, x.dataset.d);
   if ((x = el.closest("[data-ask]"))) { const c = S.conv[S.cur], b = c?.byKey["p" + x.dataset.ask]; if (b) { b.sel = b.sel || {}; b.sel[x.dataset.q] = x.dataset.o; touch(b); schedule(); } return; }
   if ((x = el.closest("[data-ask-send]"))) return sendAnswers(x.dataset.askSend);
   if ((x = el.closest("[data-revive]"))) { const c = S.conv[S.cur]; if (c) { c.reviving = false; maybeRevive(c); } return; }
@@ -2462,6 +2615,215 @@ $("panel-btn").onclick = () => { $("app").classList.toggle("panel-on"); $("panel
 $("menu-btn").onclick = () => $("app").classList.toggle("side-on");
 $("lang-btn").onclick = () => { lang = lang === "en" ? "zh" : "en"; try { localStorage.setItem("spark-lang", lang); } catch {} applyI18n(); viewMode = null; Object.values(S.conv).forEach(c => c.blocks.forEach(touch)); render(); };
 
+
+// ======================================================================= 账户：多账户、用量、登录 / 登出（像 Claude 的账户条与用量页）
+const PLAN = p => ({ max: "Max", pro: "Pro", prolite: "Pro Lite", plus: "Plus", team: "Team", enterprise: "Enterprise", free: "Free", business: "Business" }[(p || "").toLowerCase()] || p || "");
+const acctName = a => a.label || a.name || a.email || (a.default ? L("Default account", "默认账户") : a.path);
+const initial = a => (acctName(a) || "?").trim()[0].toUpperCase();
+function acctsFor(eng = S.engine, tg = S.target) { return (S.accounts[tg]?.accounts || []).filter(a => a.engine === eng); }
+function activeAcct(eng = S.engine, tg = S.target) { return acctsFor(eng, tg).find(a => a.active); }
+async function loadAccounts(tg = S.target, refresh) {
+  try { S.accounts[tg] = await api(`/accounts?target=${encodeURIComponent(tg)}${refresh ? "&refresh=1" : ""}`); }
+  catch (e) { S.accounts[tg] = { error: e.message, accounts: [] }; }
+  renderAcct(); document.querySelector(".modal[data-acct-modal]")?._refresh?.();
+}
+function sessionPct(a) { const w = (a?.usage?.windows || []).find(x => x.group === "session" && x.percent != null) || (a?.usage?.windows || []).find(x => x.percent != null); return w ? w.percent : null; }
+function resetText(w) {
+  if (w.disabled) return L("Off", "未启用");
+  if (!w.resetsAt) return w.resetsText ? L("Resets ", "重置：") + w.resetsText : "";
+  const d = new Date(w.resetsAt * 1000), now = new Date(), same = d.toDateString() === now.toDateString();
+  const tm = d.toLocaleTimeString(lang === "zh" ? "zh-CN" : undefined, { hour: "numeric", minute: "2-digit" });
+  const day = same ? "" : d.toLocaleDateString(lang === "zh" ? "zh-CN" : undefined, d - now < 6 * 864e5 ? { weekday: "long" } : { month: "short", day: "numeric" }) + " ";
+  return L(`Resets ${same ? "at " : ""}${day}${tm}`, `${day}${tm} 重置`);
+}
+function renderAcct() {
+  const el = $("side-acct"); if (!el) return;
+  const eng = curEngine(), tg = curTarget(), conv = S.conv[S.cur];
+  if (!ACCT_ENG.includes(eng)) { el.innerHTML = ""; return; }
+  const d = S.accounts[tg];
+  if (!d) { el.innerHTML = ""; if (d === undefined) { S.accounts[tg] = null; loadAccounts(tg); } return; }
+  // 打开的对话：显示它用的账户；否则显示新对话会用的账户
+  const a = (conv && acctsFor(eng, tg).find(x => x.id === conv.s.account)) || activeAcct(eng, tg);
+  if (!a) { el.innerHTML = `<button class="acct" data-acct-menu><span class="av off">${ic("i-plus")}</span><span class="nm"><b>${L("Sign In", "登录")}</b><small>${esc(ENG[eng])} · ${esc(tname(tg))}</small></span></button>`; return; }
+  const pct = sessionPct(a);
+  el.innerHTML = `<button class="acct" data-acct-menu title="${esc(a.email || "")}"><span class="av ${a.loggedIn ? "" : "off"}">${esc(initial(a))}</span>` +
+    `<span class="nm"><b>${esc(acctName(a))}${a.plan ? `<span class="plan-tag">${esc(PLAN(a.plan))}</span>` : ""}</b><small>${a.loggedIn ? esc(a.email && a.email !== acctName(a) ? a.email : a.method || "") : L("Signed out", "未登录")}</small></span>` +
+    (pct != null ? `<span class="ring ${pct >= 80 ? "hi" : ""}" style="--p:${Math.round(pct)}" title="${L("Current session", "当前时段")}: ${Math.round(pct)}%"></span>` : "") + `${ic("i-down", "i chev")}</button>`;
+}
+function acctMenu(anchor) {
+  const eng = curEngine(), tg = curTarget();
+  if (eng !== S.engine || tg !== S.target) { S.engine = eng; S.target = tg; saveDraft(); }  // 菜单里的操作针对这个引擎 / 机器
+  const list = acctsFor(), items = [{ head: `${ENG[S.engine]} · ${tname(S.target)}` }];
+  list.forEach(a => items.push({ v: "use:" + a.id, on: a.active, label: acctName(a) + (a.plan ? ` · ${PLAN(a.plan)}` : ""), desc: (a.loggedIn ? (a.email && a.email !== acctName(a) ? a.email + " · " : "") : L("Signed out · ", "未登录 · ")) + a.path }));
+  items.push({ sep: 1 }, { v: "usage", label: L("Usage…", "用量…") }, { v: "manage", label: L("Manage Accounts…", "管理账户…") }, { v: "add", label: L("Add Account…", "添加账户…") });
+  const a = activeAcct();
+  if (a?.loggedIn) items.push({ sep: 1 }, { v: "logout", label: L("Sign Out", "退出登录"), danger: true });
+  else if (a) items.push({ sep: 1 }, { v: "relogin", label: L("Sign In…", "登录…") });
+  popMenu(anchor, items, async v => {
+    if (v.startsWith("use:")) return useAcct(v.slice(4));
+    if (v === "usage") return usageDialog();
+    if (v === "manage") return accountsDialog();
+    if (v === "add") return loginDialog(S.engine, S.target);
+    if (v === "relogin") return loginDialog(S.engine, S.target, a);
+    if (v === "logout") return confirmDialog(L(`Sign out of ${acctName(a)}?`, `退出 ${acctName(a)}？`), L("Chats that use this account stop working until you sign in again. The account folder stays.", "使用这个账户的对话需要重新登录后才能继续。账户目录会保留。"), L("Sign Out", "退出登录"), () => logoutAcct(a));
+  });
+}
+async function useAcct(id) {
+  try { await api("/accounts/update", { account: id, use: true }); } catch (e) { return toast(e.message); }
+  (S.accounts[S.target]?.accounts || []).forEach(a => { if (a.engine === S.engine) a.active = a.id === id; });
+  delete S.history[`${S.target}|${S.engine}`]; delete S.models[`${S.target}|${S.engine}`];
+  renderAcct(); loadHistory(true); loadModels(S.target, S.engine); render();
+  toast(L("Switched account for new chats", "新对话将使用这个账户"));
+}
+async function logoutAcct(a) {
+  try { await api("/accounts/logout", { account: a.id }); toast(L("Signed out", "已退出登录")); } catch (e) { toast(e.message); }
+  loadAccounts(a.target, true);
+}
+function modal(html, cls = "wide") {
+  closePops();
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal ${cls}" data-acct-modal>${html}</div>`;
+  document.body.appendChild(bg);
+  bg.addEventListener("mousedown", e => { if (e.target === bg) bg._close(); });
+  bg._close = () => { bg.remove(); bg._onclose?.(); };
+  return bg;
+}
+function confirmDialog(title, text, ok, fn) {
+  const bg = modal(`<h3>${ic("i-shield")}${esc(title)}</h3><p>${esc(text)}</p><div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b danger" data-ok>${esc(ok)}</button></div>`, "");
+  bg.onclick = e => { if (e.target.closest("[data-x]")) bg._close(); else if (e.target.closest("[data-ok]")) { bg._close(); fn(); } };
+}
+function usageHtml(tg) {
+  const d = S.accounts[tg];
+  if (!d) return `<div class="unote">${t("loading")}</div>`;
+  const list = (d.accounts || []).filter(a => a.loggedIn && (!S.usageEng || a.engine === S.usageEng)).sort((x, y) => (y.engine === S.engine) - (x.engine === S.engine) || y.active - x.active);
+  if (!list.length) return `<div class="unote">${L("No signed-in accounts on this machine.", "这台机器上没有已登录的账户。")}</div>`;
+  return list.map(a => {
+    const u = a.usage || {}, ws = u.windows || [];
+    return `<div class="uacct"><div class="hd">${engIc(a.engine)}<b>${esc(acctName(a))}</b>${a.plan ? `<span class="plan-tag">${esc(PLAN(a.plan))}</span>` : ""}<span>${esc(a.email && a.email !== acctName(a) ? a.email : "")}${a.active ? " · " + L("In use", "使用中") : ""}</span></div>` +
+      ws.map(w => {
+        const p = w.percent, cls = p == null ? "" : p >= 100 ? "full" : p >= 80 ? "hi" : "";
+        return `<div class="urow"><div class="l"><b>${esc(w.title)}</b><small>${esc([w.detail, resetText(w)].filter(Boolean).join(" · "))}</small></div>` +
+          `<div class="bar"><i class="${cls}" style="width:${Math.min(100, Math.max(0, p || 0))}%"></i></div><div class="pct">${p == null ? "–" : L(`${Math.round(p)}% used`, `已用 ${Math.round(p)}%`)}</div></div>`;
+      }).join("") +
+      (u.credits && u.credits.balance != null ? `<div class="unote">${L("Credits", "额度")}: ${esc(Number(u.credits.balance).toLocaleString())}</div>` : "") +
+      (u.credits && u.credits.limit != null && u.credits.enabled ? `<div class="unote">${L("Extra usage", "额外用量")}: ${esc(u.credits.used ?? 0)} / ${esc(u.credits.limit)} ${esc(u.credits.currency || "")}</div>` : "") +
+      (u.error ? `<div class="unote">${esc(u.error)}</div>` : !ws.length ? `<div class="unote">${L("No usage limits reported.", "没有用量限制信息。")}</div>` : "") + `</div>`;
+  }).join("");
+}
+function usageDialog(eng) {
+  S.usageEng = eng || null;
+  const tg = S.target;
+  const bg = modal(`<h3 class="plain">${ic("i-chart")}${L("Usage", "用量")} · ${esc(tname(tg))}</h3><div data-body>${usageHtml(tg)}</div>` +
+    `<div class="acts"><button class="b" data-refresh>${L("Refresh", "刷新")}</button><button class="b primary" data-x>${L("Done", "完成")}</button></div>`);
+  const m = bg.querySelector(".modal"); m._refresh = () => { m.querySelector("[data-body]").innerHTML = usageHtml(tg); };
+  bg.onclick = e => { if (e.target.closest("[data-x]")) bg._close(); else if (e.target.closest("[data-refresh]")) { m.querySelector("[data-body]").innerHTML = `<div class="unote">${t("loading")}</div>`; loadAccounts(tg, true); } };
+}
+function accountsHtml(tg) {
+  const d = S.accounts[tg];
+  if (!d) return `<div class="unote">${t("loading")}</div>`;
+  if (d.error) return `<div class="login-err">${esc(d.error)}</div>`;
+  return ACCT_ENG.map(e => {
+    const list = (d.accounts || []).filter(a => a.engine === e);
+    return `<h4 style="margin:16px 0 4px;display:flex;align-items:center;gap:8px">${engIc(e)}${ENG[e]}${d.installed && !d.installed[e] ? `<span class="plan-tag">${L("Not installed", "未安装")}</span>` : ""}</h4>` +
+      list.map(a => `<div class="arow"><div class="acct"><span class="av ${a.loggedIn ? "" : "off"}">${esc(initial(a))}</span><span class="nm"><b>${esc(acctName(a))}${a.plan ? `<span class="plan-tag">${esc(PLAN(a.plan))}</span>` : ""}${a.active ? `<span class="plan-tag">${L("In use", "使用中")}</span>` : ""}</b>` +
+        `<small>${a.loggedIn ? esc([a.email !== acctName(a) && a.email, a.method].filter(Boolean).join(" · ")) : L("Signed out", "未登录")}</small><small class="path">${esc(a.path)}${a.default ? " · " + L("default", "默认") : ""}</small></span></div>` +
+        `<div class="btns">${a.loggedIn && !a.active ? `<button class="b" data-a-use="${a.id}">${L("Use", "使用")}</button>` : ""}` +
+        `${a.loggedIn ? "" : `<button class="b primary" data-a-login="${a.id}">${L("Sign In", "登录")}</button>`}` +
+        `<button class="b" data-a-more="${a.id}">${ic("i-dots", "i")}</button></div></div>`).join("") +
+      (list.length ? "" : `<div class="unote">${L("No accounts found.", "没有找到账户。")}</div>`) +
+      `<div style="display:flex;gap:6px;margin:6px 0 4px"><button class="b" data-a-add="${e}">${ic("i-plus")}${L("Add Account", "添加账户")}</button><button class="b" data-a-folder="${e}">${L("Add Existing Folder…", "添加已有目录…")}</button></div>`;
+  }).join("");
+}
+function accountsDialog() {
+  const tg = S.target;
+  const bg = modal(`<h3 class="plain">${ic("i-user")}${L("Accounts", "账户")} · ${esc(tname(tg))}</h3>` +
+    `<p>${L("Signed-in Claude Code, Codex and Antigravity accounts on this machine are found automatically. Each account keeps its own config folder, so you can use several at once.", "自动发现这台机器上已登录的 Claude Code、Codex 与 Antigravity 账户。每个账户使用独立的配置目录，可以同时使用多个。")}</p>` +
+    `<div data-body>${accountsHtml(tg)}</div><div class="acts"><button class="b" data-refresh>${L("Refresh", "刷新")}</button><button class="b primary" data-x>${L("Done", "完成")}</button></div>`);
+  const m = bg.querySelector(".modal"); m._refresh = () => { m.querySelector("[data-body]").innerHTML = accountsHtml(tg); };
+  const find = id => (S.accounts[tg]?.accounts || []).find(a => a.id === id);
+  bg.onclick = async e => {
+    let x;
+    if (e.target.closest("[data-x]")) return bg._close();
+    if (e.target.closest("[data-refresh]")) { m.querySelector("[data-body]").innerHTML = `<div class="unote">${t("loading")}</div>`; return loadAccounts(tg, true); }
+    if ((x = e.target.closest("[data-a-use]"))) { const a = find(x.dataset.aUse); const keep = S.engine; S.engine = a.engine; await useAcct(a.id); S.engine = keep; renderAcct(); return m._refresh(); }
+    if ((x = e.target.closest("[data-a-login]"))) { const a = find(x.dataset.aLogin); return loginDialog(a.engine, tg, a); }
+    if ((x = e.target.closest("[data-a-add]"))) return loginDialog(x.dataset.aAdd, tg);
+    if ((x = e.target.closest("[data-a-folder]"))) {
+      const eng = x.dataset.aFolder, dir = prompt(L(`Config folder of another ${ENG[eng]} account on ${tname(tg)} (for example ~/.${eng === "antigravity" ? "gemini" : eng === "claude" ? "claude" : "codex"}-work):`, `${tname(tg)} 上另一个 ${ENG[eng]} 账户的配置目录（例如 ~/.${eng === "antigravity" ? "gemini" : eng === "claude" ? "claude" : "codex"}-work）：`));
+      if (!dir) return;
+      try { S.accounts[tg] = await api("/accounts/add", { target: tg, engine: eng, dir: dir.trim() }); m._refresh(); renderAcct(); } catch (err) { toast(err.message); }
+      return;
+    }
+    if ((x = e.target.closest("[data-a-more]"))) {
+      const a = find(x.dataset.aMore);
+      const items = [{ v: "rename", label: L("Rename…", "重命名…") }, { v: "usage", label: L("Usage…", "用量…") }];
+      if (a.loggedIn) items.push({ v: "relogin", label: L("Sign In Again…", "重新登录…") }, { v: "logout", label: L("Sign Out", "退出登录"), danger: true });
+      if (!a.default) items.push({ sep: 1 }, { v: "forget", label: a.managed ? L("Remove Account", "移除账户") : L("Hide from List", "从列表隐藏"), danger: true });
+      popMenu(x, items, async v => {
+        if (v === "rename") { const n = prompt(L("Account name", "账户名称"), a.label || ""); if (n == null) return; try { await api("/accounts/update", { account: a.id, label: n }); a.label = n.trim() || null; m._refresh(); renderAcct(); } catch (err) { toast(err.message); } }
+        if (v === "usage") { bg._close(); usageDialog(a.engine); }
+        if (v === "relogin") loginDialog(a.engine, tg, a);
+        if (v === "logout") confirmDialog(L(`Sign out of ${acctName(a)}?`, `退出 ${acctName(a)}？`), L("The account folder stays; sign in again any time.", "账户目录会保留，可以随时重新登录。"), L("Sign Out", "退出登录"), () => logoutAcct(a));
+        if (v === "forget") confirmDialog(a.managed ? L(`Remove ${acctName(a)}?`, `移除 ${acctName(a)}？`) : L(`Hide ${acctName(a)}?`, `隐藏 ${acctName(a)}？`),
+          a.managed ? L(`Signs out and deletes the account folder ${a.path}.`, `退出登录并删除账户目录 ${a.path}。`) : L(`Only hides it here; ${a.path} is not changed.`, `只是在这里隐藏；不会改动 ${a.path}。`),
+          a.managed ? L("Remove", "移除") : L("Hide", "隐藏"),
+          async () => { try { await api("/accounts/forget", { account: a.id }); } catch (err) { toast(err.message); } loadAccounts(tg, true); });
+      });
+    }
+  };
+  if (!S.accounts[tg]) loadAccounts(tg);
+}
+function loginDialog(eng, tg, acct) {
+  const d = S.accounts[tg], def = (d?.accounts || []).find(a => a.engine === eng && a.default);
+  const st = { job: null, timer: 0 };
+  const bg = modal(`<h3 class="plain">${engIc(eng)}${acct ? L(`Sign In to ${acctName(acct)}`, `登录 ${acctName(acct)}`) : L(`Add ${ENG[eng]} Account`, `添加 ${ENG[eng]} 账户`)}</h3><div data-body></div>`, "");
+  const body = bg.querySelector("[data-body]");
+  bg._onclose = () => { clearTimeout(st.timer); if (st.job && !["done", "error", "cancelled"].includes(st.job.state)) api("/accounts/login/cancel", { id: st.job.id }).catch(() => {}); };
+  const form = () => {
+    body.innerHTML = `<p>${L(`Signs in on ${tname(tg)} with the official ${ENG[eng]} sign-in. Each account gets its own folder, so existing sign-ins are not touched.`, `在 ${tname(tg)} 上使用 ${ENG[eng]} 的官方登录。每个账户使用单独的目录，不影响已有的登录。`)}</p>` +
+      (acct ? "" : `<label class="fld">${L("Name (optional)", "名称（可选）")}<input data-label placeholder="${L("For example Work", "例如 工作")}"></label>` +
+        (def && !def.loggedIn ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px"><input type="checkbox" data-def checked>${L(`Use the default folder (${def.path})`, `使用默认目录（${def.path}）`)}</label>` : "")) +
+      `<div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b primary" data-start>${L("Continue", "继续")}</button></div>`;
+  };
+  const step = () => {
+    const j = st.job;
+    if (j.state === "done") { bg._close(); toast(L("Signed in", "已登录")); loadAccounts(tg, true); delete S.history[`${tg}|${eng}`]; delete S.models[`${tg}|${eng}`]; loadHistory(true); return; }
+    const err = j.state === "error" ? `<div class="login-err">${esc(j.error || L("Sign-in failed", "登录失败"))}</div>` : "";
+    body.innerHTML = `<div class="login-step"><b>1. ${L("Open the sign-in page", "打开登录页面")}</b>` +
+      `<div style="display:flex;gap:8px"><a class="b primary" href="${esc(j.url)}" target="_blank" rel="noopener">${L("Open in Browser", "在浏览器中打开")}</a><button class="b" data-copy="${esc(j.url)}">${L("Copy Link", "复制链接")}</button></div></div>` +
+      (j.userCode ? `<div class="login-step"><b>2. ${L("Enter this one-time code on the page", "在页面上输入这个一次性代码")}</b><div class="login-code">${esc(j.userCode)}</div><button class="b" data-copy="${esc(j.userCode)}">${L("Copy Code", "复制代码")}</button>` +
+        `<div class="unote" style="margin-top:8px">${L("This window closes by itself once you finish.", "完成后这个窗口会自动关闭。")}</div></div>`
+        : `<div class="login-step"><b>2. ${L("Paste the code shown after you sign in", "粘贴登录后页面显示的授权码")}</b><input data-code autocomplete="off" spellcheck="false" placeholder="${L("Authorization code", "授权码")}" ${j.state === "verifying" ? "disabled" : ""}></div>`) +
+      (j.state === "verifying" ? `<div class="unote">${L("Checking…", "正在验证…")}</div>` : "") + err +
+      `<div class="acts"><button class="b" data-x>${t("cancel")}</button>${j.state === "error" ? `<button class="b" data-retry>${L("Try Again", "重试")}</button>` : ""}${!j.userCode && j.state === "waiting" ? `<button class="b primary" data-code-send>${L("Continue", "继续")}</button>` : ""}</div>`;
+    body.querySelector("[data-code]")?.addEventListener("keydown", ev => { if (ev.key === "Enter") body.querySelector("[data-code-send]")?.click(); });
+  };
+  const poll = async () => {
+    clearTimeout(st.timer);
+    try { const j = await api(`/accounts/login?id=${st.job.id}`); const changed = j.state !== st.job.state; st.job = j; if (changed) step(); } catch {}
+    if (st.job && !["done", "error", "cancelled"].includes(st.job.state)) st.timer = setTimeout(poll, 1500);
+  };
+  const start = async () => {
+    const lbl = body.querySelector("[data-label]")?.value.trim(), useDef = body.querySelector("[data-def]")?.checked;
+    body.innerHTML = `<div class="unote">${L("Starting sign-in…", "正在启动登录…")}</div>`;
+    try {
+      st.job = await api("/accounts/login", { target: tg, engine: eng, ...(acct ? { account: acct.id } : useDef ? { useDefault: true } : { label: lbl || "" }) });
+      step(); poll();
+    } catch (e) { body.innerHTML = `<div class="login-err">${esc(e.message)}</div><div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b" data-retry>${L("Try Again", "重试")}</button></div>`; }
+  };
+  bg.onclick = async e => {
+    let x;
+    if (e.target.closest("[data-x]")) return bg._close();
+    if (e.target.closest("[data-start]") || e.target.closest("[data-retry]")) return acct ? start() : (st.job ? (st.job = null, form()) : start());
+    if ((x = e.target.closest("[data-copy]"))) { navigator.clipboard?.writeText(x.dataset.copy); return toast(L("Copied", "已复制")); }
+    if (e.target.closest("[data-code-send]")) {
+      const code = body.querySelector("[data-code]")?.value.trim(); if (!code) return;
+      try { st.job = await api("/accounts/login/code", { id: st.job.id, code }); step(); poll(); } catch (err) { toast(err.message); }
+    }
+  };
+  if (acct) start(); else form();
+}
+
 // ======================================================================= 启动
 (async function init() {
   applyI18n();
@@ -2471,7 +2833,8 @@ $("lang-btn").onclick = () => { lang = lang === "en" ? "zh" : "en"; try { localS
   await loadSessions();
   const m = location.hash.match(/s=(\w+)/);
   if (m) { const s = S.sessions.find(x => x.id === m[1]); if (s) openSession(s); }
-  loadHistory(); loadModels(S.target, S.engine);
+  loadHistory(); loadModels(S.target, S.engine); loadAccounts(S.target);
+  setInterval(() => loadAccounts(S.target), 120000);
   setInterval(loadSessions, 5000);
   setInterval(loadTargets, 30000);
 })();

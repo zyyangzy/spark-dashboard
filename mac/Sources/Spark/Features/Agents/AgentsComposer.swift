@@ -136,6 +136,7 @@ struct AgentsComposer: View {
     @State private var dropping = false
 
     var body: some View {
+        let _ = store.conv?.version
         let cmds = commandItems
         GlassEffectContainer(spacing: 10) {
             VStack(spacing: 8) {
@@ -174,28 +175,23 @@ struct AgentsComposer: View {
             }
             .padding(.horizontal, 4)
             HStack(spacing: 2) {
-                modeMenu
+                plusMenu
                 modelMenu
-                if !store.curEfforts.isEmpty { effortMenu }
                 Spacer(minLength: 8)
-                Button { store.showFileImporter = true } label: {
-                    Image(systemName: "paperclip").font(.body)
-                        .frame(width: 26, height: 26)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.borderless)
-                .help("Attach files (or drag and drop, or paste)")
+                modeMenu
+                contextRing
                 sendButton
+                    .padding(.leading, 4)
             }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 12)
-        .padding(.bottom, 9)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .padding(.top, 13)
+        .padding(.bottom, 8)
+        .glassEffect(.regular, in: .rect(cornerRadius: 24))
     }
 
     private var placeholder: String {
-        store.conv?.s.status == "running" ? String(localized: "Send a follow-up — it's queued for the agent…") : String(localized: "Ask anything, or describe a task…")
+        store.conv?.s.status == "running" ? String(localized: "Send a follow-up — it's queued for the agent…") : store.curEngine == .antigravity ? String(localized: "Ask anything, @ to mention, / for actions") : store.curEngine == .codex ? String(localized: "Ask Codex anything") : String(localized: "Ask anything, or describe a task…")
     }
 
     // MARK: 发送 / 停止（唯一的着色主操作）
@@ -220,32 +216,57 @@ struct AgentsComposer: View {
 
     // MARK: 模式 / 模型 / 推理强度（系统菜单）
 
+    private var plusMenu: some View {
+        Menu {
+            Button("Attach Files…") { store.importImages = false; store.showFileImporter = true }
+            Button("Add Image…") { store.importImages = true; store.showFileImporter = true }
+            Divider()
+            Button("Choose Folder…") { store.pickingFolder = true }
+                .disabled(store.conv != nil)
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 22, height: 22)
+                .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.accessoryBar)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Attach files, add an image or choose a folder")
+        .accessibilityLabel("Add")
+    }
+
+    /// 权限模式（锁图标；危险模式橙色并先确认）
     private var modeMenu: some View {
-        let eng = store.curEngine
-        let cur = Agents.mode(eng, store.curMode)
+        let cur = store.curModeInfo
+        let modes = store.curModes
         return Menu {
-            Picker("Mode", selection: Binding(get: { cur.id }, set: { id in
-                let m = Agents.mode(eng, id)
+            Picker("Permissions", selection: Binding(get: { cur.id }, set: { id in
+                let m = Agents.mode(store.curEngine, id, in: modes)
                 if m.danger { confirmMode = m } else { store.setMode(id) }
             })) {
-                ForEach(Agents.modes(eng)) { m in
+                ForEach(modes) { m in
                     AgentsMenuRow(title: m.title, subtitle: m.detail, symbol: m.symbol).tag(m.id)
                 }
             }
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            Label(cur.title, systemImage: cur.symbol)
+            Label(cur.title, systemImage: cur.danger ? "lock.open" : "lock")
                 .foregroundStyle(cur.danger ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
         }
         .agentsBarMenu()
-        .help("Mode")
+        .help("Permissions: \(cur.detail)")
     }
 
+    /// 模型 · 推理强度（"Opus · Medium"、"Gemini 4 Neon · High"），推理强度在子菜单里
     private var modelMenu: some View {
         let list = store.curModels
         let cur = store.curModelInfo
         let name = cur?.name ?? (store.curModel.isEmpty ? String(localized: "Default Model") : store.curModel)
+        let efforts = store.curEfforts
+        let effort = store.curEffort
         return Menu {
             if list.isEmpty {
                 Button("Default Model") { store.setModel("") }
@@ -259,33 +280,45 @@ struct AgentsComposer: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             }
+            if !efforts.isEmpty {
+                Divider()
+                Menu("Effort") {
+                    Picker("Effort", selection: Binding(get: { effort }, set: { store.setEffort($0) })) {
+                        if store.curEngine != .antigravity {
+                            AgentsMenuRow(title: "Default", subtitle: Agents.effortDetail("")).tag("")
+                        }
+                        ForEach(efforts, id: \.self) { e in
+                            AgentsMenuRow(title: store.effortTitle(e), subtitle: Agents.effortDetail(e)).tag(e)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+            }
             Divider()
             Button("Refresh Models") { Task { await store.loadModels(store.curTarget, store.curEngine, force: true) } }
         } label: {
-            Label(name, systemImage: "cpu").foregroundStyle(.secondary)
+            HStack(spacing: 4) {
+                Text(name).foregroundStyle(.primary.opacity(0.85))
+                if !effort.isEmpty && !name.localizedCaseInsensitiveContains(store.effortTitle(effort)) {
+                    Text(store.effortTitle(effort)).foregroundStyle(.secondary)
+                }
+            }
         }
         .agentsBarMenu()
-        .help("Model")
+        .help("Model and reasoning effort")
         .task(id: "\(store.curTarget)|\(store.curEngine.rawValue)") { await store.loadModels(store.curTarget, store.curEngine) }
     }
 
-    private var effortMenu: some View {
-        let cur = store.curEffort
-        return Menu {
-            Picker("Reasoning", selection: Binding(get: { cur }, set: { store.setEffort($0) })) {
-                AgentsMenuRow(title: "Default", subtitle: Agents.effortDetail("")).tag("")
-                ForEach(store.curEfforts, id: \.self) { e in
-                    AgentsMenuRow(title: Agents.effortTitle(e), subtitle: Agents.effortDetail(e)).tag(e)
-                }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
-            Label(cur.isEmpty ? String(localized: "Reasoning") : Agents.effortTitle(cur), systemImage: "brain")
-                .foregroundStyle(.secondary)
+    /// 上下文占用的小圆环
+    @ViewBuilder private var contextRing: some View {
+        if let c = store.conv, let ctx = c.contextUse, ctx.max > 0 {
+            let f = ctx.used / ctx.max
+            AgentsRing(fraction: f, tint: f > 0.8 ? .orange : .secondary, size: 15, line: 2.2)
+                .padding(.horizontal, 5)
+                .help("Context: \(AgentsFmt.n(ctx.used)) of \(AgentsFmt.n(ctx.max)) tokens (\(Int((f * 100).rounded()))%)")
+                .accessibilityLabel("Context \(Int((f * 100).rounded())) percent used")
         }
-        .agentsBarMenu()
-        .help("Reasoning effort")
     }
 
     // MARK: 附件

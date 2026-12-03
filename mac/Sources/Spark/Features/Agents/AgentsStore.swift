@@ -13,14 +13,25 @@ enum AgentsAPI {
         return URLSession(configuration: c)
     }()
 
+    /// /agents/... 可以指向另一个后端（开发用：UserDefaults agentsURL，或启动参数 -agentsURL http://localhost:11099）；
+    /// 其余请求（/api/...：机器列表、上传、下载）始终走 sparkURL
+    static func url(_ path: String) -> URL {
+        if path.hasPrefix("/agents/"),
+           let base = UserDefaults.standard.string(forKey: "agentsURL")?.trimmingCharacters(in: .whitespaces), !base.isEmpty,
+           let u = URL(string: path, relativeTo: URL(string: base)) {
+            return u.absoluteURL
+        }
+        return SparkAPI.url(path)
+    }
+
     static func get(_ path: String) async throws -> AgentsJSON {
-        let (data, resp) = try await session.data(from: SparkAPI.url(path))
+        let (data, resp) = try await session.data(from: url(path))
         return try check(resp, data)
     }
 
     @discardableResult
     static func post(_ path: String, _ body: [String: Any] = [:]) async throws -> AgentsJSON {
-        var req = URLRequest(url: SparkAPI.url(path))
+        var req = URLRequest(url: url(path))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("1", forHTTPHeaderField: "X-Spark")
@@ -151,16 +162,29 @@ extension Agents {
         case history(String)
     }
 
-    enum InspectorTab: String, CaseIterable, Identifiable {
-        case plan, changes, info
-        var id: String { rawValue }
-        var title: String {
+    /// 页面上的弹出表单
+    enum Sheet: Identifiable, Equatable {
+        case usage
+        case accounts
+        case signIn(SignInRequest)
+        case review
+        var id: String {
             switch self {
-            case .plan: "Plan"
-            case .changes: "Changes"
-            case .info: "Info"
+            case .usage: "usage"
+            case .accounts: "accounts"
+            case .signIn: "signIn"
+            case .review: "review"
             }
         }
+    }
+
+    /// 打开登录表单时预先填好的内容
+    struct SignInRequest: Equatable {
+        var engine: Engine
+        var target: String
+        var account: String?      // 重新登录某个已有账户
+        var dir: String?          // 现有文件夹（Add Existing Folder…）
+        var label = ""
     }
 
     struct Draft: Codable {
@@ -268,11 +292,20 @@ final class AgentsStore {
     var lockPrompt: Agents.LockPrompt?
     var focusToken = 0
     var showList = true
-    var showInspector = UserDefaults.standard.bool(forKey: "agents.inspector") {
-        didSet { UserDefaults.standard.set(showInspector, forKey: "agents.inspector") }
-    }
-    var inspectorTab: Agents.InspectorTab = .plan
+    var showInfo = false
+    var planOpen = true
+    var sheet: Agents.Sheet?
+    var accounts: [String: Agents.AccountsInfo] = [:]
+    var accountsLoading: Set<String> = []
+    var accountsError: [String: String] = [:]
+    /// 退出登录 / 移除账户（确认对话框）
+    var signingOut: Agents.Account?
+    var removing: Agents.Account?
+    /// Antigravity 的模式 / 模型 / 推理强度：来自最近一个会话（按机器），新对话的菜单用
+    var acpOptions: [String: (modes: [Agents.Mode], models: [Agents.ModelInfo], efforts: [(id: String, name: String)])] = [:]
     var showFileImporter = false
+    var importImages = false
+    var pickingFolder = false
     var renaming: Agents.Summary?
     var deleting: Agents.ListID?
 
@@ -290,8 +323,8 @@ final class AgentsStore {
         } else {
             draft = Agents.Draft()
         }
-        if let t = d.string(forKey: "agentsTab"), let tab = Agents.InspectorTab(rawValue: t) { inspectorTab = tab }
-        if d.bool(forKey: "agentsInspector") { showInspector = true }
+        // 调试（截图用）：-agentsEngine codex 启动时切到某个 agent
+        if let e = d.string(forKey: "agentsEngine"), let eng = Agents.Engine(rawValue: e) { engine = eng }
     }
 
     private func saveDraft() {
@@ -316,10 +349,40 @@ final class AgentsStore {
     var curMode: String { conv?.s.mode ?? draftMode(engine) }
     var curModel: String { conv.map { $0.s.model ?? "" } ?? draftModel(engine) }
     var curEffort: String { conv.map { $0.s.effort ?? "" } ?? draftEffort(engine) }
-    var curModels: [Agents.ModelInfo] { models["\(curTarget)|\(curEngine.rawValue)"] ?? [] }
+    var curModels: [Agents.ModelInfo] {
+        if curEngine == .antigravity {
+            if let c = conv, !c.acpModels.isEmpty { return c.acpModels }
+            if let o = acpOptions[curTarget], !o.models.isEmpty { return o.models }
+        }
+        return models["\(curTarget)|\(curEngine.rawValue)"] ?? []
+    }
     var curModelInfo: Agents.ModelInfo? { Agents.findModel(curModels, curModel) }
     var curEfforts: [String] {
-        (curModelInfo ?? curModels.first { $0.id.isEmpty || $0.isDefault })?.efforts ?? []
+        if curEngine == .antigravity { return acpEffortList.map(\.id) }
+        return (curModelInfo ?? curModels.first { $0.id.isEmpty || $0.isDefault })?.efforts ?? []
+    }
+    /// Antigravity 的推理强度（id + 名称）
+    var acpEffortList: [(id: String, name: String)] {
+        if let c = conv, !c.acpEfforts.isEmpty { return c.acpEfforts }
+        return acpOptions[curTarget]?.efforts ?? []
+    }
+    func effortTitle(_ e: String?) -> String {
+        if curEngine == .antigravity, let x = acpEffortList.first(where: { $0.id == e }) { return x.name }
+        return Agents.effortTitle(e)
+    }
+    /// 当前 agent 的权限模式（Antigravity 用会话提供的列表）
+    var curModes: [Agents.Mode] {
+        if curEngine == .antigravity {
+            if let c = conv, !c.acpModes.isEmpty { return c.acpModes }
+            if let o = acpOptions[curTarget], !o.modes.isEmpty { return o.modes }
+        }
+        return Agents.modes(curEngine)
+    }
+    var curModeInfo: Agents.Mode { Agents.mode(curEngine, curMode, in: curModes) }
+    /// 当前对话（或新对话）用的账户
+    var curAccount: Agents.Account? {
+        if let c = conv, let id = c.s.account, let a = accounts[c.s.target]?.accounts.first(where: { $0.id == id }) { return a }
+        return activeAccount(curEngine, curTarget)
     }
     var isRunning: Bool { conv?.s.isBusy ?? false }
 
@@ -348,6 +411,7 @@ final class AgentsStore {
     func start() async {
         if !started {
             started = true
+            Task { await loadAccounts(target) }
             await loadSessions()
             if let id = UserDefaults.standard.string(forKey: "agentsOpen"), let s = sessions.first(where: { $0.id == id }) {
                 open(s)
@@ -356,6 +420,20 @@ final class AgentsStore {
             Task { await loadHistory() }
             Task { await loadModels(target, engine) }
             Task { await poll() }
+            // 调试（截图用）：-agentsSheet usage|accounts|login 启动时打开表单
+            if let sh = UserDefaults.standard.string(forKey: "agentsSheet") {
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    switch sh {
+                    case "usage": sheet = .usage
+                    case "accounts": sheet = .accounts
+                    case "login": sheet = .signIn(Agents.SignInRequest(engine: engine.hasAccounts ? engine : .claude, target: target))
+                    case "review": sheet = .review
+                    case "info": showInfo = true
+                    default: break
+                    }
+                }
+            }
         } else {
             await loadSessions()
         }
@@ -381,6 +459,7 @@ final class AgentsStore {
             await loadSessions()
             await loadTargets()
             await loadHistory(refresh: true)
+            await loadAccounts(target, refresh: true)
         }
     }
 
@@ -413,7 +492,7 @@ final class AgentsStore {
         let t = target, e = engine
         let key = "\(t)|\(e.rawValue)"
         do {
-            let j = try await AgentsAPI.get("/agents/api/history?target=\(AgentsAPI.q(t))&engine=\(e.rawValue)\(refresh ? "&refresh=1" : "")")
+            let j = try await AgentsAPI.get("/agents/api/history?target=\(AgentsAPI.q(t))&engine=\(e.rawValue)\(acctQuery(e, t))\(refresh ? "&refresh=1" : "")")
             history[key] = j.array.map(Agents.HistoryItem.init).filter { !$0.title.isEmpty }
         } catch {
             history[key] = []
@@ -421,7 +500,7 @@ final class AgentsStore {
         // 其他引擎的历史也拉一下（最近目录用）
         for other in Agents.Engine.allCases where other != e && other.available(on: t) && history["\(t)|\(other.rawValue)"] == nil {
             Task {
-                if let j = try? await AgentsAPI.get("/agents/api/history?target=\(AgentsAPI.q(t))&engine=\(other.rawValue)") {
+                if let j = try? await AgentsAPI.get("/agents/api/history?target=\(AgentsAPI.q(t))&engine=\(other.rawValue)\(acctQuery(other, t))") {
                     history["\(t)|\(other.rawValue)"] = j.array.map(Agents.HistoryItem.init).filter { !$0.title.isEmpty }
                 }
             }
@@ -431,8 +510,9 @@ final class AgentsStore {
     func loadModels(_ t: String, _ e: Agents.Engine, force: Bool = false) async {
         let key = "\(t)|\(e.rawValue)"
         if models[key] != nil && !force { return }
-        if let j = try? await AgentsAPI.get("/agents/api/models?target=\(AgentsAPI.q(t))&engine=\(e.rawValue)") {
-            models[key] = j.array.map(Agents.ModelInfo.init)
+        if let j = try? await AgentsAPI.get("/agents/api/models?target=\(AgentsAPI.q(t))&engine=\(e.rawValue)\(acctQuery(e, t))") {
+            let list = j.array.map(Agents.ModelInfo.init)
+            models[key] = e == .antigravity ? Agents.normalizeAcpModels(list) : list
         } else {
             models[key] = []
         }
@@ -468,16 +548,24 @@ final class AgentsStore {
         guard t != target else { return }
         target = t
         if !engine.available(on: t) { engine = .claude }
-        Task { await loadHistory() }
-        Task { await loadModels(target, engine) }
-    }
-
-    func setEngine(_ e: Agents.Engine) {
-        guard e != engine else { return }
-        engine = e
         if case .history = selection { selection = nil }
         Task { await loadHistory() }
         Task { await loadModels(target, engine) }
+        Task { await loadAccounts(t) }
+    }
+
+    /// 切换 agent（工具栏分段控件）：显示这个 agent 的新对话和它在当前机器上的对话列表
+    func setEngine(_ e: Agents.Engine) {
+        guard e != engine else { return }
+        engine = e
+        if !e.available(on: target) { target = "local" }
+        if case .history = selection { selection = nil }
+        if let c = conv, c.s.engine != e { current = nil; selection = nil }
+        showInfo = false
+        focusToken += 1
+        Task { await loadHistory() }
+        Task { await loadModels(target, engine) }
+        if accounts[target] == nil { Task { await loadAccounts(target) } }
     }
 
     func newChat() {
@@ -487,11 +575,22 @@ final class AgentsStore {
     }
 
     func open(_ s: Agents.Summary) {
+        // 打开的对话属于别的 agent / 机器：列表跟过去
+        if s.engine != engine || s.target != target {
+            engine = s.engine
+            target = s.target
+            Task { await loadHistory() }
+            if accounts[s.target] == nil { Task { await loadAccounts(s.target) } }
+        }
         current = s.id
         selection = .session(s.id)
         if convs[s.id] == nil {
             let c = Agents.Conversation(s)
             c.onClaudeCommands = { [weak self] cmds in self?.claudeCmds[s.target] = cmds }
+            c.onAcpOptions = { [weak self] c in
+                guard !c.acpModes.isEmpty || !c.acpModels.isEmpty else { return }
+                self?.acpOptions[c.s.target] = (c.acpModes, c.acpModels, c.acpEfforts)
+            }
             convs[s.id] = c
         }
         if !sessions.contains(where: { $0.id == s.id }) { sessions.insert(s, at: 0) }
@@ -504,7 +603,7 @@ final class AgentsStore {
 
     private func connect(_ id: String) {
         guard streams[id] == nil, let c = convs[id] else { return }
-        let url = SparkAPI.url("/agents/api/sessions/\(id)/events?since=\(c.events)")
+        let url = AgentsAPI.url("/agents/api/sessions/\(id)/events?since=\(c.events)")
         let sse = AgentsSSE(url: url) { [weak self] items in self?.handle(id, items) }
         streams[id] = sse
         lastSeen[id] = Date()
@@ -628,6 +727,7 @@ final class AgentsStore {
                 var body: [String: Any] = ["engine": e.rawValue, "target": target, "cwd": draft.cwd, "mode": draftMode(e)]
                 body["model"] = draftModel(e)
                 body["effort"] = draftEffort(e)
+                if let a = activeAccount(e, target) { body["account"] = a.id }
                 let s = Agents.Summary(try await AgentsAPI.post("/agents/api/sessions", body))
                 open(s)
                 try await waitReady(s.id)
@@ -726,6 +826,7 @@ final class AgentsStore {
                                    "force": force, "mode": draftMode(e)]
         body["model"] = draftModel(e)
         body["effort"] = draftEffort(e)
+        if let a = activeAccount(e, target) { body["account"] = a.id }
         do {
             let r = try await AgentsAPI.post("/agents/api/sessions", body)
             if r["locked"].bool == true {
@@ -756,14 +857,18 @@ final class AgentsStore {
         do {
             switch id {
             case .history(let hid):
-                try await AgentsAPI.post("/agents/api/history/delete", ["target": target, "engine": engine.rawValue, "id": hid])
+                var body: [String: Any] = ["target": target, "engine": engine.rawValue, "id": hid]
+                if let a = activeAccount(engine, target) { body["account"] = a.id }
+                try await AgentsAPI.post("/agents/api/history/delete", body)
                 history["\(target)|\(engine.rawValue)"]?.removeAll { $0.id == hid }
                 if selection == id { selection = nil }
             case .session(let sid):
                 guard let s = sessions.first(where: { $0.id == sid }) else { return }
                 await close(sid)
                 if let nid = s.nativeID {
-                    try await AgentsAPI.post("/agents/api/history/delete", ["target": s.target, "engine": s.engine.rawValue, "id": nid])
+                    var body: [String: Any] = ["target": s.target, "engine": s.engine.rawValue, "id": nid]
+                    if let a = s.account { body["account"] = a }
+                    try await AgentsAPI.post("/agents/api/history/delete", body)
                     history["\(s.target)|\(s.engine.rawValue)"]?.removeAll { $0.id == nid }
                 }
             }
@@ -800,7 +905,7 @@ final class AgentsStore {
             .map { Agents.SlashCommand(name: $0.name, aliases: $0.aliases, arg: $0.arg, detail: $0.detail, tag: "Spark") }
         let nat: [Agents.SlashCommand] = eng == .claude
             ? ((conv?.cmds.isEmpty == false ? conv!.cmds : claudeCmds[curTarget]) ?? []).filter { n in !own.contains { $0.name == n.name } }
-            : []
+            : eng == .antigravity ? (conv?.cmds ?? []).filter { n in !own.contains { $0.name == n.name } } : []
         let q = q.lowercased()
         func score(_ x: Agents.SlashCommand) -> Int {
             if x.name.hasPrefix(q) { return 0 }
@@ -833,7 +938,7 @@ final class AgentsStore {
         let eng = curEngine
         guard let cmd = Agents.commands.first(where: { $0.name == name || $0.aliases.contains(name) }),
               cmd.engines == nil || cmd.engines!.contains(eng) else {
-            if eng == .claude { return .passthrough }
+            if eng == .claude || (eng == .antigravity && conv?.cmds.contains(where: { $0.name == name }) == true) { return .passthrough }
             Toasts.shared.show("Unknown command /\(name) — type / to see the list", error: true, seconds: 4)
             return .handled
         }
@@ -875,7 +980,7 @@ final class AgentsStore {
                 setModel(v)
                 Toasts.shared.show("Model: \(hit?.name ?? v)")
             case "mode":
-                let modes = Agents.modes(eng)
+                let modes = curModes
                 if arg.isEmpty { listChoices("/mode", modes.map { "`\($0.id)` — \($0.title)" }); return .handled }
                 let a = arg.lowercased()
                 guard let md = modes.first(where: { $0.id.lowercased() == a || $0.title.lowercased() == a })
@@ -885,19 +990,20 @@ final class AgentsStore {
                 setMode(md.id)
                 Toasts.shared.show(md.title)
             case "effort":
-                if arg.isEmpty { listChoices("/effort", ["default"] + curEfforts.map { "`\($0)` — \(Agents.effortTitle($0))" }); return .handled }
-                let v = ["default", "auto"].contains(arg.lowercased()) ? "" : arg.lowercased()
+                if arg.isEmpty { listChoices("/effort", ["default"] + curEfforts.map { "`\($0)` — \(effortTitle($0))" }); return .handled }
+                var v = ["default", "auto"].contains(arg.lowercased()) ? "" : arg.lowercased()
+                if let hit = curEfforts.first(where: { $0.lowercased() == v || effortTitle($0).lowercased() == v }) { v = hit }
                 setEffort(v)
-                Toasts.shared.show(v.isEmpty ? "Default effort" : Agents.effortTitle(v))
+                Toasts.shared.show(v.isEmpty ? "Default effort" : effortTitle(v))
             case "stop": await interrupt()
             case "compact":
-                if eng == .claude { return .passthrough }
+                if eng == .claude || eng == .antigravity { return .passthrough }
                 guard let c = needConv() else { return .handled }
                 try await control(c, ["action": "compact"])
                 Toasts.shared.show("Compacting…")
             case "review":
                 if eng == .claude { return .replace("/code-review" + (arg.isEmpty ? "" : " " + arg)) }
-                if eng == .opencode { return .replace(arg.isEmpty ? "Review the uncommitted changes in this repository (git diff). Report bugs, risks and suggested fixes; don't change files." : arg) }
+                if eng == .opencode || eng == .antigravity { return .replace(arg.isEmpty ? "Review the uncommitted changes in this repository (git diff). Report bugs, risks and suggested fixes; don't change files." : arg) }
                 guard let c = needConv() else { return .handled }
                 try await control(c, ["action": "review", "instructions": arg])
             case "init": return .replace(Agents.codexInit)
@@ -906,7 +1012,7 @@ final class AgentsStore {
                 let s = c.s
                 var kv: [(String, String)] = [("Agent", s.engine.title + (c.info.version.map { " " + $0 } ?? "")), ("Machine", Agents.targetName(s.target)),
                                               ("Folder", c.info.cwd ?? s.cwd), ("Model", c.model ?? s.model ?? "Default model"),
-                                              ("Effort", Agents.effortTitle(s.effort)), ("Mode", Agents.mode(s.engine, s.mode).title),
+                                              ("Effort", effortTitle(s.effort)), ("Mode", curModeInfo.title),
                                               ("Status", Agents.statusTitle(s.status)), ("Session", c.info.session ?? s.nativeID ?? "–")]
                 if let x = c.contextUse { kv.append(("Context", "\(AgentsFmt.n(x.used)) / \(AgentsFmt.n(x.max)) (\(String(format: "%.1f", x.used / x.max * 100))%)")) }
                 note(c, "/status", kv.map { "- **\($0.0)**: \($0.1.replacingOccurrences(of: "*", with: "\\*").replacingOccurrences(of: "_", with: "\\_"))" }.joined(separator: "\n"))
@@ -937,9 +1043,9 @@ final class AgentsStore {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(Agents.cleanCmdTags(r), forType: .string)
                 Toasts.shared.show("Copied the last reply")
-            case "diff": inspectorTab = .changes; showInspector = true
-            case "todos": inspectorTab = .plan; showInspector = true
-            case "info": inspectorTab = .info; showInspector = true
+            case "diff": sheet = .review
+            case "todos": planOpen = true; if needConv()?.todos == nil && conv?.codexPlan == nil { Toasts.shared.show("No plan yet") }
+            case "info": showInfo = true
             case "resume": showList = true
             case "attach": showFileImporter = true
             case "exit":

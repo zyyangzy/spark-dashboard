@@ -7,6 +7,9 @@
 """
 import glob, json, os, sys
 
+_set = os.environ.get("SPARK_SET", "")  # 选用的账户（见 agent-launch.sh）
+if _set.startswith("CLAUDE_CONFIG_DIR="):
+    os.environ["CLAUDE_CONFIG_DIR"] = os.path.expanduser(_set.split("=", 1)[1])
 ROOT = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "projects")
 
 

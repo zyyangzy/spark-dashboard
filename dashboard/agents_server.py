@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Spark Agents：Claude Code / Codex 的全屏网页界面（用户服务 spark-agents，127.0.0.1:11005，Caddy /agents）。
+"""Spark Agents：Claude Code / Codex / opencode / Antigravity 的全屏界面（用户服务 spark-agents，127.0.0.1:11005，Caddy /agents）。
 
 和官方 VS Code 插件一样直接驱动 CLI 的程序化接口，本机或经 SSH 在已连接的服务器上运行：
   - Claude Code：每个对话一个 `claude -p --input-format/--output-format stream-json --permission-prompt-tool stdio`
     进程，权限确认走 control_request / control_response
   - Codex：每台机器一个 `codex app-server`（stdio JSON-RPC），所有对话（thread）复用
   - opencode：面板的 spark-opencode 服务（opencode serve）的 HTTP API + 事件流，仅本机
+  - Antigravity：每个对话一个 `agy acp`（Agent Client Protocol，stdio JSON-RPC），权限确认走 session/request_permission
+多账户：每个引擎可以有多个配置目录（见「账户」一节），对话记住自己用的账户。
 浏览器经 SSE 收事件（断线后按序号补发），经 POST 发消息、审批、中断。
 独立于面板后端运行，面板重启不影响进行中的对话。
 """
@@ -75,23 +77,37 @@ def sync_helpers(target):
     return d
 
 
-def tool_cmd(target, tool, cwd, args):
-    """在目标机器上以登录环境（bash -i 读 ~/.bashrc）运行 claude / codex，返回 Popen 参数。"""
+ACCT_ENV = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "agy": "AGY_HOME"}  # Antigravity 另加 --gemini_dir 参数
+
+
+def acct_set(tool, acct):
+    """选用的账户 -> 启动器的 SPARK_SET（空 = 默认账户，不覆盖）。"""
+    k = ACCT_ENV.get(tool)
+    return f"{k}={acct}" if k and acct else ""
+
+
+def tool_cmd(target, tool, cwd, args, acct="", tty=False):
+    """在目标机器上以登录环境（bash -i 读 ~/.bashrc）运行 claude / codex / agy，返回 Popen 参数。
+    acct：账户目录（CLAUDE_CONFIG_DIR / CODEX_HOME），由启动器在 ~/.bashrc 之后设置。"""
     run = ["exec", tool, cwd, bin_override(target, tool), "--", *args]
+    st = acct_set(tool, acct)
     if target == "local":
-        return ["bash", "-i", LAUNCH, *run]
+        return (["env", "SPARK_SET=" + st] if st else []) + ["bash", "-i", LAUNCH, *run]
     d = sync_helpers(target)
-    return ssh_base(target) + ["-T", "bash -i " + " ".join(shlex.quote(x) for x in [f"{d}/agent-launch.sh", *run])]
+    pre = f"SPARK_SET={shlex.quote(st)} " if st else ""
+    return ssh_base(target) + ["-tt" if tty else "-T", pre + "bash -i " + " ".join(shlex.quote(x) for x in [f"{d}/agent-launch.sh", *run])]
 
 
-def run_hist(target, *args, timeout=60):
+def run_hist(target, *args, timeout=60, acct=""):
+    st = acct_set("claude", acct)
     if target == "local":
         cmd = ["python3", "-I", HIST, *args]
     else:
         d = sync_helpers(target)
-        cmd = ssh_base(target) + ["bash -ic " + shlex.quote("python3 " + " ".join(shlex.quote(x) for x in [f"{d}/agent_hist.py", *args]))]
+        cmd = ssh_base(target) + [(f"SPARK_SET={shlex.quote(st)} " if st else "") + "bash -ic " +
+                                  shlex.quote("python3 " + " ".join(shlex.quote(x) for x in [f"{d}/agent_hist.py", *args]))]
     r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout,
-                       env={**os.environ, "PATH": LOCAL_PATH})
+                       env={**os.environ, "PATH": LOCAL_PATH, **({"SPARK_SET": st} if st else {})})
     return r.stdout
 
 
@@ -121,6 +137,7 @@ class Session:
         self.native_id = None     # Claude session_id / Codex threadId
         self.pending = {}         # 待审批：请求 id -> 事件
         self.error = None
+        self.acct = ""            # 账户目录（"" = 默认账户）
 
     def emit(self, ev):
         with self.cond:
@@ -155,7 +172,8 @@ class Session:
     def summary(self):
         return {"id": self.id, "engine": self.engine, "target": self.target, "cwd": self.cwd, "model": self.model, "effort": self.effort,
                 "mode": self.mode, "title": self.title, "created": self.created, "updated": self.updated,
-                "status": self.status, "native_id": self.native_id, "error": self.error, "pending": len(self.pending)}
+                "status": self.status, "native_id": self.native_id, "error": self.error, "pending": len(self.pending),
+                "acct": self.acct, "account": acct_id(self.engine, self.target, self.acct)}
 
 
 BTW_PROMPT = ("[Side question asked with /btw while the main task continues. Answer briefly from the conversation so far. "
@@ -208,13 +226,13 @@ class ClaudeSession(Session):
             args += ["--effort", self.effort]
         if resume:
             self.native_id = resume
-            for line in run_hist(self.target, "read", resume).splitlines():  # 先把历史消息放进事件流
+            for line in run_hist(self.target, "read", resume, acct=self.acct).splitlines():  # 先把历史消息放进事件流
                 try:
                     self.emit({**json.loads(line), "spark_history": True})
                 except ValueError:
                     pass
             args += ["--resume", resume]
-        self.proc = popen(tool_cmd(self.target, "claude", self.cwd, args))
+        self.proc = popen(tool_cmd(self.target, "claude", self.cwd, args, self.acct))
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._stderr, daemon=True).start()
         self._write({"type": "control_request", "request_id": "init-" + self.id, "request": {"subtype": "initialize", "hooks": None}})
@@ -250,7 +268,7 @@ class ClaudeSession(Session):
             if t == "control_response":  # initialize 的回应里有命令、模型等，前端用得上
                 ms = ((m.get("response") or {}).get("response") or {}).get("models")
                 if ms:
-                    claude_models[self.target] = claude_model_list(ms)
+                    claude_models[(self.target, self.acct)] = claude_model_list(ms)
                 self.emit(m)
                 continue
             if t == "control_request":
@@ -293,7 +311,7 @@ class ClaudeSession(Session):
     def btw_answer(self, q):
         args = ["-p", "--resume", self.native_id, "--fork-session", "--no-session-persistence", "--tools", "",
                 "--output-format", "text", *(["--model", self.model] if self.model else []), BTW_PROMPT + q]
-        r = subprocess.run(tool_cmd(self.target, "claude", self.cwd, args), input="", capture_output=True, text=True,
+        r = subprocess.run(tool_cmd(self.target, "claude", self.cwd, args, self.acct), input="", capture_output=True, text=True,
                            errors="replace", timeout=300, env={**os.environ, "PATH": LOCAL_PATH, "TERM": "dumb"})
         if r.returncode:
             raise RuntimeError((r.stderr or r.stdout).strip()[-400:] or f"exit {r.returncode}")
@@ -393,24 +411,25 @@ class CodexServer:
     target_locks = {}
 
     @classmethod
-    def get(cls, target):
+    def get(cls, target, acct=""):
+        key = (target, acct)  # 每个账户（CODEX_HOME）一个 app-server
         with cls.lock:  # 每台机器单独加锁：一台连不上（初始化最长 90 秒）不影响其他机器
-            tl = cls.target_locks.setdefault(target, threading.Lock())
+            tl = cls.target_locks.setdefault(key, threading.Lock())
         with tl:
-            s = cls.servers.get(target)
+            s = cls.servers.get(key)
             if not s or s.proc.poll() is not None or s.dead:
-                s = CodexServer(target)
+                s = CodexServer(target, acct)
                 with cls.lock:
-                    cls.servers[target] = s
+                    cls.servers[key] = s
             return s
 
-    def __init__(self, target):
-        self.target, self.next_id, self.waiters, self.threads = target, 0, {}, {}  # threadId -> CodexSession
+    def __init__(self, target, acct=""):
+        self.target, self.acct, self.next_id, self.waiters, self.threads = target, acct, 0, {}, {}  # threadId -> CodexSession
         self.account, self.rate_limits, self.models = None, None, None
         self.pid = None  # app-server 在目标机器上的进程号（启动器 exec 前上报）
         self.dead = False
         self.wlock = threading.Lock()
-        self.proc = popen(tool_cmd(target, "codex", "~", ["app-server"]))
+        self.proc = popen(tool_cmd(target, "codex", "~", ["app-server"], acct))
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=lambda: [None for _ in self.proc.stderr], daemon=True).start()
         self.request("initialize", {"clientInfo": {"name": "spark_agents", "title": "Spark Agents", "version": "1.0"},
@@ -449,8 +468,8 @@ class CodexServer:
 
     def shutdown(self):
         with CodexServer.lock:
-            if CodexServer.servers.get(self.target) is self:
-                CodexServer.servers.pop(self.target)
+            if CodexServer.servers.get((self.target, self.acct)) is self:
+                CodexServer.servers.pop((self.target, self.acct))
         try:
             os.killpg(self.proc.pid, 15)
         except OSError:
@@ -519,8 +538,8 @@ class CodexSession(Session):
         if self.home is None:
             self.home = remote_home(self.target)
         if resume and force:
-            codex_takeover(self.target, resume)
-        self.srv = CodexServer.get(self.target)
+            codex_takeover(self.target, resume, self.acct)
+        self.srv = CodexServer.get(self.target, self.acct)
         approval, sandbox = CODEX_MODES.get(self.mode, CODEX_MODES["auto"])
         params = {"cwd": self.abs_cwd(), "approvalPolicy": approval, "sandbox": sandbox}
         if self.model:
@@ -531,10 +550,10 @@ class CodexSession(Session):
             try:
                 r = self.srv.request("thread/resume", {"threadId": resume, **params})
             except RuntimeError as e:
-                hs = codex_lock_holders(self.target, resume) if "active writer" in str(e) else []
+                hs = codex_lock_holders(self.target, resume, self.acct) if "active writer" in str(e) else []
                 # 只被自己断线前的旧 app-server 占着：自动结束它再试
                 if hs and self.old_pid and all(h["pid"] == self.old_pid for h in hs):
-                    run_launcher(self.target, "codex-lock", resume, "kill", "0")
+                    run_launcher(self.target, "codex-lock", resume, "kill", "0", acct=self.acct)
                     r = self.srv.request("thread/resume", {"threadId": resume, **params})
                 else:
                     raise
@@ -980,9 +999,1071 @@ def oc_history():
              "mtime": ((s.get("time") or {}).get("updated") or 0) / 1000} for s in r.get("data") or [] if s.get("title")]
 
 
-ENGINES = {"claude": ClaudeSession, "codex": CodexSession, "opencode": OpencodeSession}
-ENGINE_MODES = {"claude": CLAUDE_MODES, "codex": CODEX_MODES, "opencode": OC_MODES}
-DEFAULT_MODE = {"claude": "default", "codex": "auto", "opencode": "default"}
+# ---------------------------------------------------------------- 账户（多账户、自动发现、用量、登录 / 登出）
+#
+# 一个账户 = (engine, 机器, 配置目录)。目录 "" 表示默认账户（不覆盖 ~/.bashrc 里的设置）。
+#   Claude Code：CLAUDE_CONFIG_DIR     Codex：CODEX_HOME     Antigravity：agy --gemini_dir
+# 自动发现：默认目录、~/.claude-* / ~/.codex-* / ~/.gemini-*、Spark 新建的 ~/.local/share/spark/accounts/<engine>/<名字>，
+# 以及手动添加的路径。凭据只在目标机器上读取（用量也在那台机器上查），不经过 Spark。
+
+ACCT_ENGINES = ("claude", "codex", "antigravity")
+ACCT_FILE = os.path.join(STATE, "accounts.json")
+ACCT_ROOT = ".local/share/spark/accounts"  # 相对目标机器的家目录
+acct_lock = threading.Lock()
+
+
+def acct_id(engine, target, d):
+    import hashlib
+    return hashlib.sha1(f"{engine}|{target}|{d or ''}".encode()).hexdigest()[:10]
+
+
+def acct_reg():
+    r = read_json(ACCT_FILE, {})
+    for k, v in (("extra", []), ("labels", {}), ("hidden", []), ("active", {}), ("known", [])):
+        r.setdefault(k, v)
+    return r
+
+
+def acct_save(r):
+    os.makedirs(STATE, exist_ok=True)
+    tmp = ACCT_FILE + f".{threading.get_ident()}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(r, f, indent=1)
+    os.replace(tmp, ACCT_FILE)
+
+
+ACCT_PROBE = r'''
+import base64, glob, json, os, re, shutil, subprocess, sys, time, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+H = os.path.expanduser("~")
+A = json.loads(sys.argv[1])
+ex = os.path.expanduser
+def rj(p):
+    try:
+        with open(p) as f: return json.load(f)
+    except Exception: return None
+def ts(s):
+    try: return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+    except Exception: return None
+def get(url, hdr):
+    r = urllib.request.Request(url, headers={"User-Agent": "spark-agents/1.0", "Accept": "application/json", **hdr})
+    with urllib.request.urlopen(r, timeout=15) as f: return json.load(f)
+def jwt(t):
+    try:
+        p = t.split(".")[1]; p += "=" * (-len(p) % 4)
+        return json.loads(base64.urlsafe_b64decode(p))
+    except Exception: return {}
+def short(p): return "~" + p[len(H):] if p == H or p.startswith(H + "/") else p
+def find(tool):
+    p = shutil.which(tool)
+    if p or tool == "agy": return p
+    pat = ("extensions/anthropic.claude-code-*/resources/native-binary/claude" if tool == "claude"
+           else "extensions/openai.chatgpt-*/bin/linux-*/codex")
+    for r in (H + "/.vscode-server", "/scratch/%s/.vscode-server" % os.environ.get("USER", "")):
+        m = sorted(glob.glob(r + "/" + pat))
+        if m: return m[-1]
+    return None
+bins = {e: find(t) for e, t in (("claude", "claude"), ("codex", "codex"), ("antigravity", "agy"))}
+envdef = {"claude": os.environ.get("CLAUDE_CONFIG_DIR"), "codex": os.environ.get("CODEX_HOME")}
+cands = []
+def add(e, d, default=False):
+    if A.get("only") and [e, d if default else os.path.abspath(ex(d))] != A["only"] and not (default and A["only"] == [e, ""]): return
+    p = os.path.abspath(ex(d))
+    for c in cands:
+        if c["engine"] == e and c["path"] == p: return
+    if not default and not os.path.isdir(p): return
+    cands.append({"engine": e, "dir": "" if default else p, "path": p, "default": default})
+add("claude", envdef["claude"] or "~/.claude", True)
+add("codex", envdef["codex"] or "~/.codex", True)
+add("antigravity", "~/.gemini", True)
+for e, pats in (("claude", ("~/.claude-*", "~/.claude_*")), ("codex", ("~/.codex-*", "~/.codex_*")), ("antigravity", ("~/.gemini-*",))):
+    for pat in pats + ("~/%s/%s/*" % ("''' + ACCT_ROOT + r'''", e),):
+        for d in sorted(glob.glob(ex(pat))):
+            if os.path.isdir(d) and not d.endswith((".json", ".bak", ".tmp")): add(e, d)
+for e, ds in (A.get("extra") or {}).items():
+    for d in ds:
+        if e in bins: add(e, d)
+
+def claude(c):
+    d = c["path"]
+    o = (rj(os.path.join(d, ".credentials.json")) or {}).get("claudeAiOauth") or {}
+    cfg = rj(ex("~/.claude.json") if c["default"] and not envdef["claude"] else os.path.join(d, ".claude.json")) or {}
+    oa = cfg.get("oauthAccount") or {}
+    key = c["default"] and os.environ.get("ANTHROPIC_API_KEY")
+    c.update(loggedIn=bool(o.get("accessToken") or key), email=oa.get("emailAddress"), name=oa.get("displayName") or oa.get("fullName"),
+             org=oa.get("organizationName"), plan=o.get("subscriptionType"), tier=o.get("rateLimitTier"),
+             method="Claude account" if o.get("accessToken") else ("API key" if key else None))
+    if not (A.get("usage") and o.get("accessToken")): return
+    if (o.get("expiresAt") or 0) / 1000 < time.time():
+        c["usage"] = {"error": "Sign-in token expired. Usage shows again after the next chat with this account.", "windows": []}; return
+    u = get("https://api.anthropic.com/api/oauth/usage", {"Authorization": "Bearer " + o["accessToken"], "anthropic-beta": "oauth-2025-04-20"})
+    w = []
+    for l in u.get("limits") or []:
+        sc = ((l.get("scope") or {}).get("model") or {}).get("display_name")
+        t = {"session": "Current session", "weekly_all": "This week"}.get(l.get("kind")) or sc or str(l.get("kind", "")).replace("_", " ").capitalize()
+        w.append({"title": t, "group": l.get("group"), "percent": l.get("percent_precise", l.get("percent")), "resetsAt": ts(l.get("resets_at")),
+                  "severity": l.get("severity"), "detail": ("Model limit" if sc else None)})
+    if not w:
+        for k, t in (("five_hour", "Current session"), ("seven_day", "This week"), ("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet")):
+            v = u.get(k)
+            if v: w.append({"title": t, "group": "session" if k == "five_hour" else "weekly", "percent": v.get("utilization"), "resetsAt": ts(v.get("resets_at"))})
+    x = u.get("extra_usage") or {}
+    cr = None
+    if x:
+        cr = {"enabled": bool(x.get("is_enabled")), "used": x.get("used_credits"), "limit": x.get("monthly_limit"), "currency": x.get("currency")}
+    c["usage"] = {"windows": w, "credits": cr}
+
+def codex(c):
+    d = c["path"]
+    au = rj(os.path.join(d, "auth.json")) or {}
+    t = au.get("tokens") or {}
+    cl = jwt(t.get("id_token") or "")
+    pa = cl.get("https://api.openai.com/auth") or {}
+    key = au.get("OPENAI_API_KEY") or (c["default"] and os.environ.get("OPENAI_API_KEY"))
+    c.update(loggedIn=bool(t.get("access_token") or key), email=cl.get("email"), name=cl.get("name"), plan=pa.get("chatgpt_plan_type"),
+             method="ChatGPT account" if t.get("access_token") else ("API key" if key else None))
+    if not (A.get("usage") and t.get("access_token")): return
+    if (jwt(t["access_token"]).get("exp") or 0) < time.time():
+        c["usage"] = {"error": "Sign-in token expired. Usage shows again after the next chat with this account.", "windows": []}; return
+    u = get("https://chatgpt.com/backend-api/wham/usage", {"Authorization": "Bearer " + t["access_token"], "ChatGPT-Account-Id": t.get("account_id") or ""})
+    c["email"] = c["email"] or u.get("email"); c["plan"] = u.get("plan_type") or c["plan"]
+    w = []
+    def win(v, label=None):
+        if not v: return
+        s = v.get("limit_window_seconds") or 0
+        t = label or ("Current session" if s and s <= 6 * 3600 else "This week" if 6 * 86400 <= s <= 8 * 86400 else ("%d-hour limit" % round(s / 3600) if s < 172800 else "%d-day limit" % round(s / 86400)))
+        w.append({"title": t, "group": "session" if s and s <= 6 * 3600 else "weekly", "percent": v.get("used_percent"), "resetsAt": v.get("reset_at")})
+    rl = u.get("rate_limit") or {}
+    win(rl.get("primary_window")); win(rl.get("secondary_window"))
+    for k, v in (u.get("additional_rate_limits") or {}).items() if isinstance(u.get("additional_rate_limits"), dict) else []:
+        if isinstance(v, dict): win(v.get("primary_window"), k)
+    cr = u.get("credits") or {}
+    c["usage"] = {"windows": w, "limitReached": bool(rl.get("limit_reached")),
+                  "credits": {"balance": cr.get("balance"), "unlimited": cr.get("unlimited"), "has": cr.get("has_credits")} if cr else None}
+
+def agy(c):
+    if not bins["antigravity"]:
+        c.update(loggedIn=False); return
+    args = [bins["antigravity"]] + ([] if c["default"] else ["--gemini_dir=" + c["path"]]) + ["usage"]
+    iso = {} if c["default"] else {"XDG_CONFIG_HOME": os.path.join(c["path"], "xdg"), "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "true"}
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=40, stdin=subprocess.DEVNULL, errors="replace",
+                           env={**os.environ, "TERM": "dumb", "NO_COLOR": "1", "BROWSER": "true", **iso})
+        out = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", r.stdout + r.stderr)
+    except Exception as e:
+        c.update(loggedIn=None, usage={"error": str(e), "windows": []}); return
+    if re.search(r"sign in|not signed|log ?in", out, re.I) and r.returncode:
+        c.update(loggedIn=False); return
+    c["loggedIn"] = r.returncode == 0
+    lines = [l.rstrip() for l in out.splitlines() if l.strip()]
+    m = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", out)
+    if m: c["email"] = m.group(0)
+    m = re.search(r"(?im)^\s*(?:plan|tier|subscription)\s*[:：]\s*(.+)$", out)
+    if m: c["plan"] = m.group(1).strip()
+    c["method"] = "Google account"
+    w = []
+    for l in lines:  # agy usage：制表符分隔「模型组 / 限额 / 剩余百分比 / 重置时间」
+        f = [x.strip() for x in l.split("\t")]
+        if len(f) < 3: continue
+        kind = re.sub(r"\s*remaining\s*", " ", f[1], flags=re.I).strip()
+        pm = re.match(r"(\d+(?:\.\d+)?)\s*%", f[2])
+        r_at = ts(f[3]) if len(f) > 3 else None
+        w.append({"title": f[0], "detail": kind.capitalize(), "group": "session" if re.search(r"hour", kind, re.I) else "weekly",
+                  "percent": (100 - float(pm.group(1))) if pm else None, "disabled": not pm,
+                  "resetsAt": r_at if r_at and r_at > 1e9 else None})
+    for i, l in enumerate(lines if not w else []):
+        pm = re.search(r"(\d+(?:\.\d+)?)\s*%", l)
+        if not pm: continue
+        title = re.split(r"[:：|]|\s{2,}|\d", l.strip(" -•*"))[0].strip() or (lines[i - 1].strip(" -•*:") if i else "Quota")
+        pct = float(pm.group(1))
+        if re.search(r"remain|left|available", l, re.I): pct = 100 - pct
+        rm = re.search(r"reset[s]?\s*(?:in|at|:)?\s*(.+)$", l, re.I) or (re.search(r"reset[s]?\s*(?:in|at|:)?\s*(.+)$", lines[i + 1], re.I) if i + 1 < len(lines) else None)
+        w.append({"title": title[:60], "percent": pct, "resetsText": rm.group(1).strip()[:60] if rm else None})
+    c["usage"] = {"windows": w, "text": lines[:40]}
+
+def run(c):
+    try:
+        {"claude": claude, "codex": codex, "antigravity": agy}[c["engine"]](c)
+    except Exception as e:
+        c.setdefault("usage", {"windows": []})
+        c["usage"]["error"] = (getattr(e, "reason", None) and str(e.reason)) or str(e)[:200]
+    c["usage"] = c.get("usage") and {**c["usage"], "at": time.time()}
+    return c
+with ThreadPoolExecutor(8) as p:
+    out = list(p.map(run, cands))
+for c in out:
+    c["path"] = short(c["path"])
+    c["installed"] = bool(bins[c["engine"]])
+print(json.dumps({"home": H, "installed": {k: bool(v) for k, v in bins.items()}, "accounts": out}))
+'''
+
+_acct_cache = {}   # 机器 -> (time, 结果)
+_acct_dirs = {}    # 账户 id -> (engine, 机器, 目录)
+
+
+def run_probe(target, arg, timeout=90):
+    """在目标机器的登录环境（读 ~/.bashrc，拿到 CODEX_HOME 等设置和 PATH）里运行一段 Python。"""
+    a = json.dumps(arg)
+    if target == "local":
+        cmd = ["bash", "-ic", "exec python3 - " + shlex.quote(a)]
+    else:
+        server(target)
+        cmd = ssh_base(target) + ["bash -ic " + shlex.quote("exec python3 - " + shlex.quote(a))]
+    r = subprocess.run(cmd, input=ACCT_PROBE, capture_output=True, text=True, timeout=timeout, errors="replace",
+                       env={**os.environ, "PATH": LOCAL_PATH})
+    line = next((x for x in reversed(r.stdout.splitlines()) if x.startswith("{")), None)
+    if not line:
+        raise RuntimeError((r.stderr.strip() or "cannot read accounts")[-300:])
+    return json.loads(line)
+
+
+def accounts(target, refresh=False, usage=True):
+    hit = _acct_cache.get(target)
+    if hit and not refresh and time.time() - hit[0] < 90:
+        return hit[1]
+    reg = acct_reg()
+    extra = {e: [x["dir"] for x in reg["extra"] if x["target"] == target and x["engine"] == e] for e in ACCT_ENGINES}
+    d = run_probe(target, {"extra": extra, "usage": usage})
+    out = []
+    for a in d["accounts"]:
+        aid = acct_id(a["engine"], target, a["dir"])
+        _acct_dirs[aid] = (a["engine"], target, a["dir"])
+        if aid in reg["hidden"] and not a.get("loggedIn"):
+            continue
+        managed = f"/{ACCT_ROOT}/{a['engine']}/" in a["dir"]
+        signing = any(j.target == target and j.engine == a["engine"] and j.dir == a["dir"] and j.state in ("starting", "waiting", "verifying")
+                      for j in LoginJob.jobs.values())
+        if managed and not a.get("loggedIn") and aid not in reg["known"] and not signing:
+            continue  # Spark 新建、从没登录成功过的目录（登录被放弃）：不显示
+        if not (a["default"] or a.get("loggedIn") or managed or any(x["dir"] == a["dir"] for x in reg["extra"])):
+            continue  # 没登录的 ~/.claude-xxx 之类：多半不是账户目录
+        a.update(id=aid, target=target, label=reg["labels"].get(aid), managed=managed, hidden=aid in reg["hidden"])
+        if managed and a.get("loggedIn") and aid not in reg["known"]:
+            with acct_lock:
+                r2 = acct_reg(); r2["known"].append(aid); acct_save(r2)
+                reg["known"] = r2["known"]
+        out.append(a)
+    for e in ACCT_ENGINES:  # 当前选用的账户：手动选的，否则第一个已登录的（默认目录优先）
+        mine = [a for a in out if a["engine"] == e]
+        act = reg["active"].get(f"{e}|{target}")
+        if not any(a["id"] == act for a in mine):
+            act = next((a["id"] for a in mine if a.get("loggedIn")), mine[0]["id"] if mine else None)
+        for a in mine:
+            a["active"] = a["id"] == act
+    res = {"target": target, "home": d.get("home"), "installed": d.get("installed"), "accounts": out, "at": time.time()}
+    _acct_cache[target] = (time.time(), res)
+    return res
+
+
+def acct_lookup(aid, engine=None, target=None):
+    if not aid:
+        return ""
+    if aid not in _acct_dirs and target:
+        try:
+            accounts(target, usage=False, refresh=True)
+        except Exception:
+            pass
+    hit = _acct_dirs.get(aid)
+    if not hit or (engine and hit[0] != engine) or (target and hit[1] != target):
+        raise ValueError("unknown account; refresh the account list")
+    return hit[2]
+
+
+def active_acct(engine, target):
+    """没指定账户时用这台机器上这个引擎当前选用的账户。"""
+    hit = _acct_cache.get(target)
+    if hit:
+        a = next((a for a in hit[1]["accounts"] if a["engine"] == engine and a.get("active")), None)
+        return a["dir"] if a else ""
+    act = acct_reg()["active"].get(f"{engine}|{target}")
+    return _acct_dirs.get(act, (None, None, ""))[2] if act else ""
+
+
+def acct_target_home(target):
+    hit = _acct_cache.get(target)
+    return (hit and hit[1].get("home")) or (HOME if target == "local" else remote_home(target))
+
+
+def acct_mkdir(target, d):
+    if target == "local":
+        os.makedirs(d, mode=0o700, exist_ok=True)
+    else:
+        r = subprocess.run(ssh_base(target) + ["mkdir -p -m 700 " + shlex.quote(d)], capture_output=True, text=True, timeout=30)
+        if r.returncode:
+            raise RuntimeError(r.stderr.strip()[-200:] or "mkdir failed")
+
+
+ANSI = re.compile(r"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][\w]|\x1b[=>78DEHM]|\r")
+
+
+class LoginJob:
+    """在伪终端里运行官方的登录命令，读出登录链接（和设备码），需要时把浏览器里得到的授权码写回去。
+      Claude Code：claude auth login（链接 + 粘贴授权码）
+      Codex：codex login --device-auth（链接 + 一次性设备码，不需要粘贴）
+      Antigravity：agy（选择 Google 登录 -> 链接 + 粘贴授权码）"""
+    jobs = {}
+
+    def __init__(self, target, engine, d, label=None):
+        import pty, fcntl, termios, struct
+        self.id = uuid.uuid4().hex[:10]
+        self.target, self.engine, self.dir, self.label = target, engine, d, label
+        self.state, self.url, self.user_code, self.error, self.out = "starting", None, None, None, ""
+        self.needs_code = engine in ("claude", "antigravity")
+        self.created, self.code_sent, self.picked, self.fresh = time.time(), False, False, False
+        tool, args = {"claude": ("claude", ["auth", "login", "--claudeai"]), "codex": ("codex", ["login", "--device-auth"]),
+                      "antigravity": ("agy", [f"--gemini_dir={d}"] if d else [])}[engine]
+        cmd = tool_cmd(target, tool, "~", args, d, tty=True)
+        self.master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 60, 4000, 0, 0))  # 很宽：长链接不折行
+        env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}  # 不在 Spark 的桌面上打开浏览器
+        env.update(PATH=LOCAL_PATH, TERM="xterm-256color", BROWSER="true", COLUMNS="4000")
+        self.proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, env=env, start_new_session=True, close_fds=True)
+        os.close(slave)
+        LoginJob.jobs[self.id] = self
+        threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def write(self, s):
+        try:
+            os.write(self.master, s.encode())
+        except OSError:
+            pass
+
+    def _read(self):
+        while True:
+            try:
+                b = os.read(self.master, 65536)
+            except OSError:
+                break
+            if not b:
+                break
+            self.out = (self.out + ANSI.sub("", b.decode(errors="replace")))[-200000:]
+            self._parse()
+        self.proc.wait()
+
+    def _parse(self):
+        o = self.out
+        if self.engine == "antigravity" and not self.picked and "login method" in o:
+            self.picked = True  # 第一项就是 Google OAuth
+            threading.Timer(0.6, lambda: self.write("\r")).start()
+        if not self.url:
+            pat = {"claude": r"https://(?:claude\.ai|claude\.com|console\.anthropic\.com|platform\.claude\.com)/\S*oauth\S*",
+                   "codex": r"https://auth\.openai\.com/\S+",
+                   "antigravity": r"https://accounts\.google\.com/\S+"}[self.engine]
+            m = re.search(pat, o)
+            if m:
+                self.url = m.group(0).rstrip(".,)")
+        if self.engine == "codex" and not self.user_code:
+            m = re.search(r"\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b", o)
+            if m:
+                self.user_code = m.group(1)
+        if self.state == "starting" and self.url and (self.user_code or self.needs_code):
+            self.state = "waiting"
+
+    def _done(self, ok, err=None):
+        if self.state in ("done", "error", "cancelled"):
+            return
+        self.state, self.error = ("done", None) if ok else ("error", err)
+        if not ok:
+            threading.Thread(target=self.cleanup, daemon=True).start()
+        if ok:
+            _acct_cache.pop(self.target, None)
+            with acct_lock:
+                reg = acct_reg()
+                aid = acct_id(self.engine, self.target, self.dir)
+                if aid in reg["hidden"]:
+                    reg["hidden"].remove(aid)
+                if aid not in reg["known"]:
+                    reg["known"].append(aid)
+                if self.label:
+                    reg["labels"][aid] = self.label
+                if self.dir and f"/{ACCT_ROOT}/" not in self.dir and not any(
+                        x["dir"] == self.dir and x["target"] == self.target and x["engine"] == self.engine for x in reg["extra"]):
+                    reg["extra"].append({"engine": self.engine, "target": self.target, "dir": self.dir})
+                reg["active"][f"{self.engine}|{self.target}"] = aid  # 刚登录的账户设为当前账户
+                acct_save(reg)
+            claude_models.pop((self.target, self.dir), None)
+        self.kill()
+
+    def tail(self):
+        lines = [l for l in self.out.splitlines() if l.strip()]
+        return "\n".join(lines[-6:])[-600:]
+
+    def _logged_in(self):
+        try:
+            d = run_probe(self.target, {"only": [self.engine, self.dir], "usage": False}, timeout=60)
+            return any(a.get("loggedIn") for a in d["accounts"])
+        except Exception:
+            return False
+
+    def _watch(self):
+        end = time.time() + 15 * 60
+        while time.time() < end and self.state not in ("done", "error", "cancelled"):
+            rc = self.proc.poll()
+            if rc is not None:
+                time.sleep(0.3)  # 让最后的输出读完
+                if rc == 0 and self._logged_in():
+                    return self._done(True)
+                return self._done(False, self.tail() or f"login exited with code {rc}")
+            if self.engine == "antigravity" and self.code_sent:
+                if re.search(r"(invalid|failed|error)[^\n]*(code|grant|auth)", self.out[-3000:], re.I):
+                    return self._done(False, self.tail())
+                if time.time() - self.code_sent > 3 and self._logged_in():
+                    return self._done(True)
+                time.sleep(2)
+            else:
+                time.sleep(0.5)
+        if self.state not in ("done", "error", "cancelled"):
+            self._done(False, "timed out")
+
+    def submit(self, code):
+        code = (code or "").strip()
+        if not code or len(code) > 2000 or not re.fullmatch(r"[\w\-.#~/=+%&:]+", code):
+            raise ValueError("invalid code")
+        if self.state not in ("waiting", "verifying"):
+            raise ValueError("this sign-in is not waiting for a code")
+        self.write(code)
+        time.sleep(0.2)
+        self.write("\r")
+        self.code_sent, self.state = time.time(), "verifying"
+
+    def kill(self):
+        try:
+            os.killpg(self.proc.pid, 15)
+        except OSError:
+            pass
+        threading.Timer(2, lambda: os.close(self.master) if self.proc.poll() is not None else None).start()
+
+    def cancel(self):
+        self.state = "cancelled"
+        self.kill()
+        self.cleanup()
+
+    def cleanup(self):
+        """没登录成功：删掉为这次登录新建的账户目录（列表里不留空账户）。"""
+        if not self.fresh or not re.fullmatch(rf"/[\w./ +@-]+/{re.escape(ACCT_ROOT)}/{self.engine}/[\w.-]+", self.dir):
+            return
+        try:
+            self.proc.wait(8)  # 等登录进程退出（它退出前还可能往目录里写东西）
+        except subprocess.TimeoutExpired:
+            pass
+        time.sleep(0.5)
+        if self.target == "local":
+            import shutil
+            shutil.rmtree(self.dir, ignore_errors=True)
+        else:
+            subprocess.run(ssh_base(self.target) + ["rm -rf -- " + shlex.quote(self.dir)], capture_output=True, timeout=60)
+
+    def summary(self):
+        return {"id": self.id, "engine": self.engine, "target": self.target, "dir": self.dir, "state": self.state,
+                "url": self.url, "userCode": self.user_code, "needsCode": self.needs_code, "error": self.error,
+                "account": acct_id(self.engine, self.target, self.dir), "output": self.tail() if self.state != "waiting" else None}
+
+
+def acct_slug(s):
+    s = re.sub(r"[^\w.-]+", "-", (s or "").strip().lower()).strip("-.")[:40]
+    return s or "account-" + uuid.uuid4().hex[:4]
+
+
+def login_start(body):
+    target, engine = body.get("target") or "local", body.get("engine")
+    if engine not in ACCT_ENGINES:
+        raise ValueError("engine must be claude, codex or antigravity")
+    if target != "local":
+        server(target)
+    label = " ".join((body.get("label") or "").split())[:60] or None
+    fresh = False
+    if body.get("account"):  # 重新登录已有账户
+        d = acct_lookup(body["account"], engine, target)
+    elif body.get("dir"):  # 指定路径
+        d = body["dir"].strip()
+        if not re.fullmatch(r"~?/[\w./ +@-]{1,300}", d) or ".." in d:
+            raise ValueError("invalid folder")
+        home = acct_target_home(target)
+        d = home + d[1:] if d.startswith("~") else d
+        acct_mkdir(target, d)
+    elif body.get("useDefault"):
+        d = ""
+    else:  # 新账户：~/.local/share/spark/accounts/<engine>/<名字>
+        d = f"{acct_target_home(target)}/{ACCT_ROOT}/{engine}/{acct_slug(label)}"
+        fresh = not any(a["dir"] == d for a in (_acct_cache.get(target) or (0, {"accounts": []}))[1]["accounts"])
+        acct_mkdir(target, d)
+    for j in list(LoginJob.jobs.values()):  # 同一个账户只保留一个登录过程
+        if (j.target, j.engine, j.dir) == (target, engine, d) and j.state in ("starting", "waiting", "verifying"):
+            j.cancel()
+    j = LoginJob(target, engine, d, label)
+    j.fresh = fresh
+    end = time.time() + 45
+    while time.time() < end and j.state == "starting" and j.proc.poll() is None:
+        time.sleep(0.3)
+    if j.state == "starting":
+        time.sleep(0.5)
+        if j.proc.poll() is not None or not j.url:
+            err = j.tail() or "could not start sign-in"
+            j.cancel()
+            raise RuntimeError(err)
+    return j.summary()
+
+
+def acct_cli(target, engine, d, args, timeout=60):
+    tool = {"claude": "claude", "codex": "codex", "antigravity": "agy"}[engine]
+    if engine == "antigravity" and d:
+        args = [f"--gemini_dir={d}", *args]
+    r = subprocess.run(tool_cmd(target, tool, "~", args, d), capture_output=True, text=True, timeout=timeout,
+                       stdin=subprocess.DEVNULL, errors="replace", env={**os.environ, "PATH": LOCAL_PATH, "BROWSER": "true"})
+    return r.returncode, ANSI.sub("", r.stdout + r.stderr)
+
+
+def logout(body):
+    aid = body.get("account")
+    target = body.get("target") or (_acct_dirs.get(aid) or (None, "local"))[1]
+    engine, target, d = _acct_dirs.get(aid) or (None, target, None)
+    if engine is None:
+        d = acct_lookup(aid, None, target)
+        engine, target, d = _acct_dirs[aid]
+    busy = [s for s in sessions.values() if s.engine == engine and s.target == target and s.acct == d
+            and s.status in ("running", "waiting")]
+    if busy:
+        raise ValueError("a chat is still running with this account; stop it first")
+    if engine == "claude":
+        rc, out = acct_cli(target, engine, d, ["auth", "logout"])
+    elif engine == "codex":
+        for k in [k for k in CodexServer.servers if k == (target, d)]:
+            CodexServer.servers[k].shutdown()
+        rc, out = acct_cli(target, engine, d, ["logout"])
+    else:
+        rc, out = agy_logout(target, d)
+    _acct_cache.pop(target, None)
+    claude_models.pop((target, d), None)
+    if rc:
+        raise RuntimeError(out.strip()[-300:] or "sign out failed")
+    return {"ok": True}
+
+
+def acct_forget(body):
+    """从列表移除：Spark 新建的账户目录直接删除（先登出）；其他目录只是隐藏，不动文件。"""
+    aid = body.get("account")
+    engine, target, d = _acct_dirs.get(aid) or (None, None, None)
+    if not engine:
+        raise ValueError("unknown account; refresh the account list")
+    if any(s.acct == d and s.engine == engine and s.target == target for s in sessions.values()):
+        raise ValueError("close the chats that use this account first")
+    with acct_lock:
+        reg = acct_reg()
+        reg["extra"] = [x for x in reg["extra"] if not (x["engine"] == engine and x["target"] == target and x["dir"] == d)]
+        reg["labels"].pop(aid, None)
+        if f"/{ACCT_ROOT}/{engine}/" in d and body.get("delete", True):
+            try:
+                logout({"account": aid})
+            except Exception:
+                pass
+            if not re.fullmatch(rf"/[\w./ +@-]+/{re.escape(ACCT_ROOT)}/{engine}/[\w.-]+", d):
+                raise ValueError("refusing to delete this folder")
+            if target == "local":
+                import shutil
+                shutil.rmtree(d, ignore_errors=True)
+            else:
+                subprocess.run(ssh_base(target) + ["rm -rf -- " + shlex.quote(d)], capture_output=True, timeout=60)
+        elif aid not in reg["hidden"]:
+            reg["hidden"].append(aid)
+        for k, v in list(reg["active"].items()):
+            if v == aid:
+                reg["active"].pop(k)
+        acct_save(reg)
+    _acct_cache.pop(target, None)
+    return {"ok": True}
+
+
+def acct_update(body):
+    aid = body.get("account")
+    engine, target, d = _acct_dirs.get(aid) or (None, None, None)
+    if not engine:
+        raise ValueError("unknown account; refresh the account list")
+    with acct_lock:
+        reg = acct_reg()
+        if "label" in body:
+            lb = " ".join((body.get("label") or "").split())[:60]
+            if lb:
+                reg["labels"][aid] = lb
+            else:
+                reg["labels"].pop(aid, None)
+        if body.get("use"):
+            reg["active"][f"{engine}|{target}"] = aid
+        acct_save(reg)
+    hit = _acct_cache.get(target)
+    if hit:  # 不必重新探测：直接改缓存
+        for a in hit[1]["accounts"]:
+            if a["id"] == aid and "label" in body:
+                a["label"] = reg["labels"].get(aid)
+            if body.get("use") and a["engine"] == engine:
+                a["active"] = a["id"] == aid
+    return {"ok": True}
+
+
+def acct_add(body):
+    """手动添加一个已有的配置目录（例如另一个 CLAUDE_CONFIG_DIR）。"""
+    target, engine = body.get("target") or "local", body.get("engine")
+    if engine not in ACCT_ENGINES:
+        raise ValueError("bad engine")
+    d = (body.get("dir") or "").strip()
+    if not re.fullmatch(r"~?/[\w./ +@-]{1,300}", d) or ".." in d:
+        raise ValueError("invalid folder")
+    home = acct_target_home(target)
+    d = (home + d[1:] if d.startswith("~") else d).rstrip("/")
+    with acct_lock:
+        reg = acct_reg()
+        if not any(x["dir"] == d and x["target"] == target and x["engine"] == engine for x in reg["extra"]):
+            reg["extra"].append({"engine": engine, "target": target, "dir": d})
+        aid = acct_id(engine, target, d)
+        if aid in reg["hidden"]:
+            reg["hidden"].remove(aid)
+        if body.get("label"):
+            reg["labels"][aid] = " ".join(body["label"].split())[:60]
+        acct_save(reg)
+    return accounts(target, refresh=True)
+
+
+# ---------------------------------------------------------------- Antigravity（agy acp：Agent Client Protocol，stdio JSON-RPC 2.0）
+
+class AcpConn:
+    """一个 `agy acp` 进程。每个对话一个连接（历史列表 / 模型列表用临时连接）。"""
+
+    def __init__(self, target, cwd, acct, on_notify=None, on_request=None, on_exit=None):
+        self.next_id, self.waiters, self.dead, self.err = 0, {}, False, []
+        self.wlock = threading.Lock()
+        self.on_notify, self.on_request, self.on_exit = on_notify, on_request, on_exit
+        args = ["acp"] + ([f"--gemini_dir={acct}"] if acct else [])
+        self.proc = popen(tool_cmd(target, "agy", cwd, args, acct))
+        threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._stderr, daemon=True).start()
+        self.init = self.request("initialize", {"protocolVersion": 1, "clientInfo": {"name": "spark-agents", "title": "Spark Agents", "version": "1.0"},
+                                                "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}},
+                                 timeout=90)
+
+    def _stderr(self):
+        for line in self.proc.stderr:
+            line = ANSI.sub("", line).strip()
+            if line and not re.match(r"^[EWI]\d{4} ", line):  # 跳过 glog 日志行
+                self.err = (self.err + [line])[-8:]
+
+    def _send(self, msg):
+        with self.wlock:
+            try:
+                self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", **msg}) + "\n")
+                self.proc.stdin.flush()
+            except (BrokenPipeError, ValueError, OSError):
+                self.dead = True
+                raise RuntimeError("connection to Antigravity was lost")
+
+    def notify(self, method, params=None):
+        self._send({"method": method, "params": params or {}})
+
+    def request(self, method, params, timeout=120):
+        with self.wlock:
+            self.next_id += 1
+            rid = self.next_id
+        ev = threading.Event()
+        self.waiters[rid] = [ev, None]
+        self._send({"id": rid, "method": method, "params": params})
+        if not ev.wait(timeout):
+            self.waiters.pop(rid, None)
+            raise RuntimeError(f"antigravity {method}: timed out")
+        msg = self.waiters.pop(rid)[1]
+        if "error" in msg:
+            e = msg["error"]
+            raise RuntimeError(e.get("message", str(e)) if isinstance(e, dict) else str(e))
+        return msg.get("result") or {}
+
+    def respond(self, rid, result=None, error=None):
+        self._send({"id": rid, **({"error": error} if error else {"result": result if result is not None else {}})})
+
+    def _read(self):
+        for line in self.proc.stdout:
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if m.get("type") == "spark_error":
+                self.err.append(m.get("message") or "")
+                break
+            if m.get("type") == "spark_pid":
+                continue
+            if "method" in m and "id" in m:
+                try:
+                    if self.on_request:
+                        self.on_request(m)
+                    else:
+                        self.respond(m["id"], error={"code": -32601, "message": "not supported"})
+                except Exception:
+                    pass
+            elif "method" in m:
+                if self.on_notify:
+                    try:
+                        self.on_notify(m)
+                    except Exception:
+                        pass
+            elif "id" in m:
+                w = self.waiters.get(m["id"])
+                if w:
+                    w[1] = m
+                    w[0].set()
+        self.proc.wait()
+        self.dead = True
+        why = "; ".join(self.err[-2:]) or "Antigravity exited"
+        for w in list(self.waiters.values()):
+            w[1] = {"error": {"message": why}}
+            w[0].set()
+        if self.on_exit:
+            self.on_exit(why)
+
+    def close(self):
+        self.on_exit = None
+        try:
+            os.killpg(self.proc.pid, 15)
+        except OSError:
+            pass
+
+
+agy_cache = {}  # (机器, 账户) -> {"models": [...], "modes": [...]}，来自最近一次 session/new
+
+
+def acp_options(r):
+    """session/new 结果里的模式、模型、配置项（新旧两种写法都认）。"""
+    modes = (r.get("modes") or {})
+    models = (r.get("models") or {})
+    cfg = r.get("configOptions") or []
+    out = {"modes": [{"id": m.get("id"), "name": m.get("name") or m.get("id"), "description": m.get("description")}
+                     for m in modes.get("availableModes") or []],
+           "mode": modes.get("currentModeId"),
+           "models": [{"id": m.get("modelId") or m.get("id"), "name": m.get("name") or m.get("modelId"), "description": m.get("description")}
+                      for m in models.get("availableModels") or []],
+           "model": models.get("currentModelId"), "config": cfg}
+    for o in cfg:  # configOptions：category = mode / model / thought_level
+        cat, opts = o.get("category") or o.get("id"), o.get("options") or []
+        flat = []
+        for x in opts:
+            flat += x.get("options") if isinstance(x, dict) and x.get("options") else [x]
+        vals = [{"id": x.get("value") or x.get("id"), "name": x.get("name") or x.get("value"), "description": x.get("description")} for x in flat if isinstance(x, dict)]
+        if cat == "model":  # 新写法优先：模型和思考强度分开选（旧的 models 列表是二者的组合）
+            out["models"], out["model"] = vals, o.get("currentValue")
+        elif cat == "mode" and not out["modes"]:
+            out["modes"], out["mode"] = vals, o.get("currentValue")
+        elif cat in ("thought_level", "effort", "reasoning_effort"):
+            out["efforts"], out["effort"], out["effortOption"] = vals, o.get("currentValue"), o.get("id")
+        if cat == "model":
+            out["modelOption"] = o.get("id")
+        if cat == "mode":
+            out["modeOption"] = o.get("id")
+    return out
+
+
+class AgySession(Session):
+    conn = None
+    closed = False
+    loading = False
+    home = None
+    opts = None
+    turn = 0
+
+    def abs_cwd(self):
+        c = self.cwd or "~"
+        return (self.home or HOME) + c[1:] if c.startswith("~") else c
+
+    def start(self, resume=None, force=False):
+        if self.home is None:
+            self.home = acct_target_home(self.target)
+        if self.conn:
+            self.conn.close()
+        self.conn = AcpConn(self.target, self.cwd, self.acct, self.on_notify, self.on_request, self.on_exit)
+        cwd = self.abs_cwd()
+        try:
+            if resume:
+                self.native_id, self.loading = resume, True
+                try:
+                    r = self.conn.request("session/load", {"sessionId": resume, "cwd": cwd, "mcpServers": []}, timeout=300)
+                finally:
+                    self.loading = False
+            else:
+                r = self.conn.request("session/new", {"cwd": cwd, "mcpServers": []}, timeout=180)
+                self.native_id = r.get("sessionId")
+        except RuntimeError as e:
+            if "auth" in str(e).lower():
+                raise RuntimeError("Antigravity is not signed in on this machine. Sign in from the account menu.")
+            raise
+        self.opts = acp_options(r)
+        agy_cache[(self.target, self.acct)] = {k: self.opts.get(k) for k in ("models", "modes", "efforts")}
+        want_mode = self.mode if self.mode and self.mode != "default" else None
+        if want_mode and want_mode != self.opts.get("mode") and any(m["id"] == want_mode for m in self.opts["modes"]):
+            self._set("mode", want_mode)
+        if self.model and self.model != self.opts.get("model"):
+            try:
+                self._set("model", self.model)
+            except Exception:
+                self.model = self.opts.get("model")
+        if self.effort and self.opts.get("effortOption"):
+            try:
+                self._set("effort", self.effort)
+            except Exception:
+                pass
+        self.mode = self.opts.get("mode") or self.mode
+        self.model = self.opts.get("model") or self.model
+        self.effort = self.opts.get("effort") or self.effort
+        self.emit({"type": "spark_acp_session", "sessionId": self.native_id, "cwd": cwd, **{k: v for k, v in self.opts.items() if k != "config"},
+                   "agent": (self.conn.init.get("agentInfo") or {})})
+        self.set_status("idle")
+
+    def _set(self, what, value):
+        o = self.opts or {}
+        opt = o.get(f"{what}Option")
+        if opt:
+            r = self.conn.request("session/set_config_option", {"sessionId": self.native_id, "configId": opt, "value": value}, timeout=60)
+            if r.get("configOptions"):
+                self.opts.update({k: v for k, v in acp_options({"configOptions": r["configOptions"]}).items() if v})
+        elif what == "mode":
+            self.conn.request("session/set_mode", {"sessionId": self.native_id, "modeId": value}, timeout=60)
+        elif what == "model":
+            self.conn.request("session/set_model", {"sessionId": self.native_id, "modelId": value}, timeout=60)
+        else:
+            raise ValueError(f"Antigravity does not support changing {what}")
+        o[what] = value
+
+    def on_notify(self, m):
+        if m.get("method") != "session/update":
+            return self.emit({"type": "acp_notify", "method": m.get("method"), "params": m.get("params")})
+        u = (m.get("params") or {}).get("update") or {}
+        ev = {"type": "acp", "update": u}
+        if self.loading:
+            ev["spark_history"] = True
+        k = u.get("sessionUpdate")
+        if k == "current_mode_update":
+            self.mode = u.get("currentModeId") or u.get("modeId") or self.mode
+        elif k == "config_option_update" and u.get("configOptions"):
+            o = acp_options({"configOptions": u["configOptions"]})
+            self.opts.update({k2: v for k2, v in o.items() if v}) if self.opts else None
+            self.model, self.mode = o.get("model") or self.model, o.get("mode") or self.mode
+            self.effort = o.get("effort") or self.effort
+        elif k == "session_info_update" and u.get("title") and not self.loading:
+            self.title = " ".join(u["title"].split())[:120]
+            self.emit({"type": "spark_title", "title": self.title})
+        self.emit(ev)
+
+    def on_request(self, m):
+        if m.get("method") == "session/request_permission":
+            rid = str(m["id"])
+            self.pending[rid] = m
+            p = m.get("params") or {}
+            self.emit({"type": "spark_acp_permission", "request_id": rid, "toolCall": p.get("toolCall"), "options": p.get("options") or []})
+            self.set_status("waiting")
+        else:
+            self.conn.respond(m["id"], error={"code": -32601, "message": f"{m.get('method')} is not supported by Spark Agents"})
+
+    def on_exit(self, why):
+        if self.closed:
+            return
+        self.pending.clear()
+        self.set_status("disconnected", why)
+
+    def send(self, text, blocks=None):
+        if not self.conn or self.conn.dead:
+            raise ValueError("disconnected")
+        if not self.title:
+            self.title = " ".join(text.split())[:120]
+        self.emit({"type": "spark_user", "text": text, "time": time.time()})
+        self.turn += 1
+        n = self.turn
+        self.set_status("running")
+
+        def go():
+            try:
+                r = self.conn.request("session/prompt", {"sessionId": self.native_id, "prompt": blocks or [{"type": "text", "text": text}]},
+                                      timeout=24 * 3600)
+                self.emit({"type": "spark_acp_done", "stopReason": r.get("stopReason"), "usage": r.get("usage") or r.get("_meta")})
+            except Exception as e:
+                if self.closed or (self.conn and self.conn.dead):
+                    return
+                self.emit({"type": "spark_acp_done", "stopReason": "error", "error": str(e)[-500:]})
+            for rid in list(self.pending):
+                self.emit({"type": "spark_permission_resolved", "request_id": rid, "decision": "cancel"})
+            self.pending.clear()
+            if n == self.turn:
+                self.set_status("idle")
+        threading.Thread(target=go, daemon=True).start()
+
+    def btw_answer(self, q):
+        """/btw：在临时连接里分叉（fork）当前对话再问，不影响主对话。"""
+        c = AcpConn(self.target, self.cwd, self.acct)
+        sid = None
+        try:
+            parts = []
+            c.on_notify = lambda m: parts.append(((m.get("params") or {}).get("update") or {}))
+            r = c.request("session/fork", {"sessionId": self.native_id, "cwd": self.abs_cwd(), "mcpServers": []}, timeout=120)
+            sid = r.get("sessionId")
+            o = acp_options(r)
+            for what, val in (("model", self.model), ("effort", self.effort)):  # 和主对话用同一个模型
+                if val and o.get(f"{what}Option") and val != o.get(what):
+                    try:
+                        c.request("session/set_config_option", {"sessionId": sid, "configId": o[f"{what}Option"], "value": val}, timeout=30)
+                    except Exception:
+                        pass
+            if any(m["id"] == "plan" for m in o["modes"]):
+                c.request("session/set_mode", {"sessionId": sid, "modeId": "plan"}, timeout=30)
+            parts.clear()
+            c.request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": BTW_PROMPT + q}]}, timeout=600)
+            return "".join(((u.get("content") or {}).get("text") or "") for u in parts if u.get("sessionUpdate") == "agent_message_chunk")
+        finally:
+            c.close()
+            if sid:  # 分叉出来的对话不留在历史里
+                threading.Thread(target=lambda: acct_cli(self.target, "antigravity", self.acct, ["conversations", "clean", "--yes", sid]),
+                                 daemon=True).start()
+
+    def control(self, body):
+        a = body.get("action")
+        if a == "btw":
+            return self.btw(body.get("q") or "")
+        if a == "rename":
+            return self.rename(body.get("title"))
+        if not self.conn or self.conn.dead:
+            raise ValueError("disconnected")
+        if a == "permission":
+            rid = str(body["request_id"])
+            m = self.pending.get(rid)
+            if not m:
+                raise ValueError("this request was already answered")
+            opts = (m.get("params") or {}).get("options") or []
+            oid = body.get("option")
+            if not oid:
+                kind = {"allow": "allow_once", "allow_session": "allow_always", "deny": "reject_once"}.get(body.get("decision"), "reject_once")
+                oid = next((o.get("optionId") for o in opts if o.get("kind") == kind), None) or \
+                    next((o.get("optionId") for o in opts if (o.get("kind") or "").startswith(kind.split("_")[0])), None)
+            if oid:
+                self.conn.respond(m["id"], {"outcome": {"outcome": "selected", "optionId": oid}})
+            else:
+                self.conn.respond(m["id"], {"outcome": {"outcome": "cancelled"}})
+            self.pending.pop(rid, None)
+            self.emit({"type": "spark_permission_resolved", "request_id": rid, "decision": body.get("decision") or oid})
+            self.set_status("waiting" if self.pending else "running")
+        elif a == "interrupt":
+            for rid, m in list(self.pending.items()):
+                self.conn.respond(m["id"], {"outcome": {"outcome": "cancelled"}})
+                self.emit({"type": "spark_permission_resolved", "request_id": rid, "decision": "cancel"})
+            self.pending.clear()
+            self.conn.notify("session/cancel", {"sessionId": self.native_id})
+        elif a == "mode":
+            self._set("mode", body.get("mode"))
+            self.mode = body.get("mode")
+            self.emit({"type": "spark_mode", "mode": self.mode})
+        elif a == "model":
+            self._set("model", body.get("model"))
+            self.model = body.get("model")
+            self.emit({"type": "spark_model", "model": self.model})
+        elif a == "effort":
+            self._set("effort", body.get("effort"))
+            self.effort = body.get("effort")
+            self.emit({"type": "spark_effort", "effort": self.effort})
+        elif a == "compact":
+            self.send("/compact")
+        else:
+            raise ValueError("unknown action")
+
+    def close(self):
+        self.closed = True
+        if self.conn:
+            try:
+                if self.native_id and not self.conn.dead:
+                    self.conn.request("session/close", {"sessionId": self.native_id}, timeout=5)
+            except Exception:
+                pass
+            self.conn.close()
+
+
+def agy_history(target, acct=""):
+    c = AcpConn(target, "~", acct)
+    try:
+        out, cursor = [], None
+        for _ in range(4):
+            r = c.request("session/list", {"cursor": cursor} if cursor else {}, timeout=60)
+            for s in r.get("sessions") or []:
+                t = s.get("updatedAt") or s.get("lastUpdated")
+                out.append({"id": s.get("sessionId"), "cwd": s.get("cwd"), "title": " ".join((s.get("title") or "").split())[:160] or "Untitled",
+                            "mtime": (ts_parse(t) if isinstance(t, str) else (t / 1000 if t and t > 1e11 else t)) or 0})
+            cursor = r.get("nextCursor")
+            if not cursor or len(out) >= 80:
+                break
+        out.sort(key=lambda x: -(x["mtime"] or 0))
+        return out[:80]
+    except RuntimeError as e:
+        if "auth" in str(e).lower():
+            return []
+        raise
+    finally:
+        c.close()
+
+
+def ts_parse(s):
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def agy_delete(target, acct, hid):
+    rc, out = acct_cli(target, "antigravity", acct, ["conversations", "clean", "--yes", hid])
+    if rc:
+        raise ValueError(out.strip()[-200:] or "delete failed")
+
+
+def agy_models(target, acct=""):
+    hit = agy_cache.get((target, acct))
+    if hit and hit.get("models"):
+        return [{**m, "efforts": [e["id"] for e in hit.get("efforts") or []]} for m in hit["models"]]
+    rc, out = acct_cli(target, "antigravity", acct, ["models"], timeout=60)
+    if rc:
+        return []
+    res, seen = [], {}
+    for l in out.splitlines():  # 制表符分隔："gemini-4-neon-high<TAB>Gemini 4 Neon (High)"
+        f = l.strip().split("\t")
+        if len(f) >= 2 and re.fullmatch(r"[\w.:/-]+", f[0]):
+            m = re.match(r"^(.*?)\s*\((low|medium|high|xhigh|max|extra)\)\s*$", f[1].strip(), re.I)
+            eff = {"extra": "xhigh"}.get(m.group(2).lower(), m.group(2).lower()) if m else None
+            base = f[0][:-(len(eff) + 1)] if eff and f[0].endswith("-" + eff) else f[0]
+            if base not in seen:
+                seen[base] = {"id": base, "name": m.group(1) if m else f[1].strip(), "efforts": []}
+                res.append(seen[base])
+            if eff and eff not in seen[base]["efforts"]:
+                seen[base]["efforts"].append(eff)
+    if res:
+        return res
+    for l in out.splitlines():  # 旧格式：形如 "  gemini-x  Gemini X (default)" 或 "- Gemini X (gemini-x)"
+        l = l.strip(" -*•\t")
+        if not l or l.lower().startswith(("fetching", "available", "model")):
+            continue
+        m = re.match(r"^(.+?)\s*\(([\w.:/-]+)\)\s*(\(default\))?$", l) or re.match(r"^([\w.:/-]+)\s{2,}(.+?)$", l)
+        if m:
+            a, b = m.group(1).strip(), m.group(2).strip()
+            mid, name = (b, a) if " " in a or re.match(r"^\(", l) else (a, b)
+            res.append({"id": mid, "name": name, "default": "default" in l.lower()})
+    return res
+
+
+def agy_logout(target, d):
+    c = AcpConn(target, "~", d)
+    try:
+        c.request("logout", {}, timeout=30)
+        return 0, ""
+    except RuntimeError as e:
+        return 1, str(e)
+    finally:
+        c.close()
+
+
+ENGINES = {"claude": ClaudeSession, "codex": CodexSession, "opencode": OpencodeSession, "antigravity": AgySession}
+ENGINE_MODES = {"claude": CLAUDE_MODES, "codex": CODEX_MODES, "opencode": OC_MODES, "antigravity": None}  # Antigravity 的模式由 agy 提供
+DEFAULT_MODE = {"claude": "default", "codex": "auto", "opencode": "default", "antigravity": "default"}
 
 
 LS_DIRS = r"""
@@ -1032,7 +2113,7 @@ def remote_home(target):
 def new_session(body):
     engine, target = body.get("engine"), body.get("target") or "local"
     if engine not in ENGINES:
-        raise ValueError("engine must be claude, codex or opencode")
+        raise ValueError("engine must be claude, codex, opencode or antigravity")
     if engine == "opencode" and (body.get("target") or "local") != "local":
         raise ValueError("opencode runs on this Spark only")
     if target != "local":
@@ -1041,31 +2122,34 @@ def new_session(body):
     if not re.fullmatch(r"~?/?[\w./ +@-]{0,300}", cwd):
         raise ValueError("invalid folder")
     mode = body.get("mode") or DEFAULT_MODE[engine]
-    if mode not in ENGINE_MODES[engine]:
+    if (mode not in ENGINE_MODES[engine]) if ENGINE_MODES[engine] is not None else not re.fullmatch(r"[\w-]{1,40}", mode):
         raise ValueError("invalid mode")
+    acct = acct_lookup(body["account"], engine, target) if body.get("account") else \
+        (active_acct(engine, target) if engine in ACCT_ENGINES else "")
     model = (body.get("model") or "").strip() or None
     if model and not re.fullmatch(r"[\w.:\[\]/-]{1,80}", model):
         raise ValueError("invalid model")
     effort = (body.get("effort") or "").strip() or None
-    if effort and effort not in EFFORTS and not (engine == "opencode" and re.fullmatch(r"[\w-]{1,30}", effort)):
+    if effort and effort not in EFFORTS and not (engine in ("opencode", "antigravity") and re.fullmatch(r"[\w-]{1,30}", effort)):
         raise ValueError("invalid effort")
     resume = body.get("resume") or None
     if resume and not re.fullmatch(r"[\w-]{8,80}", resume):
         raise ValueError("invalid session id")
     if resume:
-        old = next((x for x in sessions.values() if x.native_id == resume and x.target == target), None)
+        old = next((x for x in sessions.values() if x.native_id == resume and x.target == target and x.engine == engine), None)
         if old:  # 已在 Spark Agents 里打开（或断开了）：回到那个对话，必要时重连
             if old.status in ("disconnected", "error"):
                 try:
                     old.revive(force=bool(body.get("force")))
                 except Exception as e:
                     if "active writer" in str(e):
-                        return {"locked": True, "message": str(e), "holders": codex_lock_holders(target, resume), "session": old.id}
+                        return {"locked": True, "message": str(e), "holders": codex_lock_holders(target, resume, old.acct), "session": old.id}
                     raise ValueError(str(e))
             return old.summary()
     if resume and engine == "codex" and body.get("force"):
-        codex_takeover(target, resume)
+        codex_takeover(target, resume, acct)
     s = ENGINES[engine](engine, target, cwd, model, mode, body.get("title") or "", effort)
+    s.acct = acct
     with slock:
         sessions[s.id] = s
     try:
@@ -1074,52 +2158,55 @@ def new_session(body):
         if engine == "codex" and "active writer" in str(e):  # 会话被别的 Codex 进程占着
             with slock:
                 sessions.pop(s.id, None)
-            return {"locked": True, "message": str(e), "holders": codex_lock_holders(target, resume)}
+            return {"locked": True, "message": str(e), "holders": codex_lock_holders(target, resume, acct)}
         s.set_status("error", str(e))
     save_index()
     return s.summary()
 
 
-def run_launcher(target, *args, timeout=60):
+def run_launcher(target, *args, timeout=60, acct=""):
+    st = acct_set("codex", acct)
     if target == "local":
         cmd = ["bash", "-i", LAUNCH, *args]
     else:
         d = sync_helpers(target)
-        cmd = ssh_base(target) + ["bash -i " + " ".join(shlex.quote(x) for x in [f"{d}/agent-launch.sh", *args])]
+        cmd = ssh_base(target) + [(f"SPARK_SET={shlex.quote(st)} " if st else "") + "bash -i " +
+                                  " ".join(shlex.quote(x) for x in [f"{d}/agent-launch.sh", *args])]
     r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
-                       env={**os.environ, "PATH": LOCAL_PATH})
+                       env={**os.environ, "PATH": LOCAL_PATH, **({"SPARK_SET": st} if st else {})})
     line = next((x for x in r.stdout.splitlines() if x.startswith("@@SPARK@@")), None)
     if not line:
         raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or "launcher failed")
     return json.loads(line[len("@@SPARK@@"):])
 
 
-def codex_lock_holders(target, tid):
-    srv = CodexServer.servers.get(target)
+def codex_lock_holders(target, tid, acct=""):
+    srv = CodexServer.servers.get((target, acct))
     own = srv.pid if srv and srv.proc.poll() is None else None
-    hs = run_launcher(target, "codex-lock", tid).get("holders", [])
+    hs = run_launcher(target, "codex-lock", tid, acct=acct).get("holders", [])
     for h in hs:
         h["spark"] = h["pid"] == own  # Spark Agents 自己的 app-server
     return hs
 
 
-def codex_takeover(target, tid):
+def codex_takeover(target, tid, acct=""):
     """强制接管：结束占着这个 Codex 会话的其他进程（只限自己的进程）。如果是自己的 app-server 占着，就重启它。"""
-    srv = CodexServer.servers.get(target)
+    srv = CodexServer.servers.get((target, acct))
     own = srv.pid if srv and srv.proc.poll() is None else None
-    hs = run_launcher(target, "codex-lock", tid).get("holders", [])
+    hs = run_launcher(target, "codex-lock", tid, acct=acct).get("holders", [])
     if own and any(h["pid"] == own for h in hs):
-        busy = [x for x in sessions.values() if x.engine == "codex" and x.target == target and x.status not in ("disconnected", "error")]
+        busy = [x for x in sessions.values() if x.engine == "codex" and x.target == target and x.acct == acct
+                and x.status not in ("disconnected", "error")]
         if busy:
             raise ValueError("Spark Agents itself still holds this conversation; close the other Codex chats on this machine first")
         srv.shutdown()
         own = None  # 已经关掉：它若还没退出，也一并结束
         time.sleep(1)
-    left = run_launcher(target, "codex-lock", tid, "kill", str(own or 0)).get("holders", [])
+    left = run_launcher(target, "codex-lock", tid, "kill", str(own or 0), acct=acct).get("holders", [])
     left = [h for h in left if h["pid"] != own]
     if left:
         raise ValueError(f"could not stop pid {left[0]['pid']}")
-    _hist_cache.pop((target, "codex"), None)
+    _hist_cache.pop((target, "codex", acct), None)
 
 
 def save_index():
@@ -1142,6 +2229,7 @@ def restore_index():
             d["engine"], d.get("target") or "local", d.get("cwd") or "~", d.get("model"), d.get("mode") or
             DEFAULT_MODE[d["engine"]], d.get("title") or "", d.get("effort"))
         s.id, s.native_id, s.created, s.updated = d["id"], d["native_id"], d.get("created", time.time()), d.get("updated", time.time())
+        s.acct = d.get("acct") or ""
         s.status, s.error = "disconnected", None
         sessions[s.id] = s
 
@@ -1149,8 +2237,8 @@ def restore_index():
 _hist_cache = {}
 
 
-def history(target, engine, refresh=False):
-    key = (target, engine)
+def history(target, engine, refresh=False, acct=""):
+    key = (target, engine, acct)
     hit = _hist_cache.get(key)
     if hit and not refresh and time.time() - hit[0] < 30:
         return hit[1]
@@ -1158,11 +2246,13 @@ def history(target, engine, refresh=False):
         out = oc_history() if target == "local" else []
     elif engine == "claude":
         try:
-            out = json.loads(run_hist(target, "list", "80") or "[]")
+            out = json.loads(run_hist(target, "list", "80", acct=acct) or "[]")
         except ValueError:
             out = []
+    elif engine == "antigravity":
+        out = agy_history(target, acct)
     else:
-        r = CodexServer.get(target).request("thread/list", {"limit": 80}, timeout=60)
+        r = CodexServer.get(target, acct).request("thread/list", {"limit": 80}, timeout=60)
         out = [{"id": t["id"], "cwd": next((e.get("cwd") for e in (t.get("environments") or []) if e.get("cwd")), t.get("cwd")),
                 "title": " ".join((t.get("name") or t.get("preview") or "").split())[:160],
                 "mtime": t.get("updatedAt") or t.get("createdAt")} for t in r.get("data") or []]
@@ -1172,7 +2262,7 @@ def history(target, engine, refresh=False):
     return out
 
 
-def delete_history(target, engine, hid):
+def delete_history(target, engine, hid, acct=""):
     if not re.fullmatch(r"[\w-]{8,80}", hid or ""):
         raise ValueError("invalid id")
     if any(s.native_id == hid for s in sessions.values()):
@@ -1180,17 +2270,19 @@ def delete_history(target, engine, hid):
     if engine == "opencode":
         oc_req("DELETE", f"/api/session/{hid}")
     elif engine == "claude":
-        if "deleted" not in run_hist(target, "delete", hid):
+        if "deleted" not in run_hist(target, "delete", hid, acct=acct):
             raise ValueError("not found")
+    elif engine == "antigravity":
+        agy_delete(target, acct, hid)
     else:
-        srv = CodexServer.get(target)
+        srv = CodexServer.get(target, acct)
         srv.threads.pop(hid, None)
         try:
             srv.request("thread/unsubscribe", {"threadId": hid}, timeout=20)
         except Exception:
             pass
         srv.request("thread/delete", {"threadId": hid}, timeout=60)
-    _hist_cache.pop((target, engine), None)
+    _hist_cache.pop((target, engine, acct), None)
     return {"ok": True}
 
 
@@ -1200,10 +2292,10 @@ def claude_model_list(ms):
              "efforts": m.get("supportedEffortLevels") or [] if m.get("supportsEffort") else []} for m in ms]
 
 
-def probe_claude_models(target):
+def probe_claude_models(target, acct=""):
     """启动一次 claude（不发消息）读 initialize 返回的模型列表：名称带版本号，并随账号/版本变化。"""
     p = popen(tool_cmd(target, "claude", "~", ["-p", "--input-format", "stream-json", "--output-format", "stream-json",
-                                               "--verbose", "--permission-prompt-tool", "stdio"]))
+                                               "--verbose", "--permission-prompt-tool", "stdio"], acct))
     try:
         p.stdin.write(json.dumps({"type": "control_request", "request_id": "models",
                                   "request": {"subtype": "initialize", "hooks": None}}) + "\n")
@@ -1224,16 +2316,18 @@ def probe_claude_models(target):
     return None
 
 
-def models(target, engine):
+def models(target, engine, acct=""):
     if engine == "opencode":
         return oc_models() if target == "local" else []
+    if engine == "antigravity":
+        return agy_models(target, acct)
     if engine == "claude":
-        if target not in claude_models:
-            claude_models[target] = probe_claude_models(target) or [
+        if (target, acct) not in claude_models:
+            claude_models[(target, acct)] = probe_claude_models(target, acct) or [
                 {"id": "", "name": "Default"}, {"id": "opus", "name": "Opus"}, {"id": "sonnet", "name": "Sonnet"},
                 {"id": "haiku", "name": "Haiku"}]
-        return claude_models[target]
-    srv = CodexServer.get(target)
+        return claude_models[(target, acct)]
+    srv = CodexServer.get(target, acct)
     if srv.models is None:
         r = srv.request("model/list", {"limit": 50}, timeout=60)
         srv.models = [{"id": m["model"], "name": m.get("displayName") or m["model"], "default": m.get("isDefault"),
@@ -1243,8 +2337,8 @@ def models(target, engine):
     return srv.models
 
 
-def account(target):
-    srv = CodexServer.get(target)
+def account(target, acct=""):
+    srv = CodexServer.get(target, acct)
     return {"account": srv.account, "rateLimits": srv.rate_limits}
 
 
@@ -1312,6 +2406,14 @@ def compact_replay(events, start, engine):
                 pending.setdefault(("tool", d.get("id")), []).append(k)
             elif ty == "session.tool.input.ended":
                 drop.update(pending.pop(("tool", d.get("id")), []))
+    elif engine == "antigravity":  # 上下文用量 / 命令列表只有最后一个有用
+        last = {}
+        for k, e in enumerate(events):
+            u = (e.get("update") or {}).get("sessionUpdate") if e.get("type") == "acp" else None
+            if u in ("usage_update", "available_commands_update"):
+                if u in last:
+                    drop.add(last[u])
+                last[u] = k
     else:
         pending, last_diff = {}, None
         for k, e in enumerate(events):
@@ -1369,19 +2471,34 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/agents/api/sessions":
                 self._json(sorted((s.summary() for s in sessions.values()), key=lambda x: -x["updated"]))
             elif p == "/agents/api/history":
-                self._json(history(q.get("target", "local"), q.get("engine", "claude"), q.get("refresh") == "1"))
+                t, e = q.get("target", "local"), q.get("engine", "claude")
+                self._json(history(t, e, q.get("refresh") == "1", self._acct(q, e, t)))
             elif p == "/agents/api/models":
-                self._json(models(q.get("target", "local"), q.get("engine", "claude")))
+                t, e = q.get("target", "local"), q.get("engine", "claude")
+                self._json(models(t, e, self._acct(q, e, t)))
+            elif p == "/agents/api/accounts":
+                self._json(accounts(q.get("target", "local"), q.get("refresh") == "1"))
+            elif p == "/agents/api/accounts/login":
+                j = LoginJob.jobs.get(q.get("id", ""))
+                self._json(j.summary() if j else {"error": "no such sign-in"}, 200 if j else 404)
             elif p == "/agents/api/dirs":
                 self._json(list_dirs(q.get("target", "local"), q.get("path", "~")))
             elif p == "/agents/api/account":
-                self._json(account(q.get("target", "local")))
+                t = q.get("target", "local")
+                self._json(account(t, self._acct(q, "codex", t)))
             elif m := re.fullmatch(r"/agents/api/sessions/(\w+)/events", p):
                 self.stream(m.group(1), int(q.get("since", "0")))
             else:
                 self.send_error(404)
         except Exception as e:
             self._json({"error": str(e)}, 500)
+
+    @staticmethod
+    def _acct(q, engine, target):
+        """请求里的 account（账户 id）-> 目录；没给就用当前选用的账户。"""
+        if engine not in ACCT_ENGINES:
+            return ""
+        return acct_lookup(q["account"], engine, target) if q.get("account") else active_acct(engine, target)
 
     def stream(self, sid, since):
         """SSE：先发压缩过的历史（见 compact_replay），再实时推送；浏览器支持时整条流 gzip（每次写入都 flush）。"""
@@ -1445,7 +2562,24 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/agents/api/sessions":
                 return self._json(new_session(body))
             if p == "/agents/api/history/delete":
-                return self._json(delete_history(body.get("target") or "local", body.get("engine"), body.get("id")))
+                t, e = body.get("target") or "local", body.get("engine")
+                return self._json(delete_history(t, e, body.get("id"), self._acct(body, e, t)))
+            if p == "/agents/api/accounts/login":
+                return self._json(login_start(body))
+            if p in ("/agents/api/accounts/login/code", "/agents/api/accounts/login/cancel"):
+                j = LoginJob.jobs.get(body.get("id") or "")
+                if not j:
+                    return self._json({"error": "no such sign-in"}, 404)
+                j.submit(body.get("code")) if p.endswith("code") else j.cancel()
+                return self._json(j.summary())
+            if p == "/agents/api/accounts/logout":
+                return self._json(logout(body))
+            if p == "/agents/api/accounts/forget":
+                return self._json(acct_forget(body))
+            if p == "/agents/api/accounts/update":
+                return self._json(acct_update(body))
+            if p == "/agents/api/accounts/add":
+                return self._json(acct_add(body))
             m = re.fullmatch(r"/agents/api/sessions/(\w+)/(send|control|close|revive)", p)
             if not m or m.group(1) not in sessions:
                 return self._json({"error": "no such session"}, 404)
@@ -1455,7 +2589,7 @@ class Handler(BaseHTTPRequestHandler):
                     s.revive(force=bool(body.get("force")))
                 except Exception as e:
                     if s.engine == "codex" and "active writer" in str(e):
-                        return self._json({"locked": True, "message": str(e), "holders": codex_lock_holders(s.target, s.native_id)})
+                        return self._json({"locked": True, "message": str(e), "holders": codex_lock_holders(s.target, s.native_id, s.acct)})
                     raise ValueError(str(e))
             elif m.group(2) == "send":
                 text = (body.get("text") or "").strip()

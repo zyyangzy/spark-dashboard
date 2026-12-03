@@ -13,6 +13,7 @@ find_bin() {  # <claude|codex> [手动指定的路径]
   # VS Code 插件自带的程序（插件更新后路径会变，取版本号最大的）
   local roots="$HOME/.vscode-server $HOME/.vscode-server/.vscode-server /scratch/$USER/.vscode-server /scratch/$USER/.vscode-server/.vscode-server"
   local pat
+  [ "$1" = agy ] && return   # Antigravity CLI 只认 PATH 里的 agy
   if [ "$1" = claude ]; then pat="extensions/anthropic.claude-code-*/resources/native-binary/claude"
   else pat="extensions/openai.chatgpt-*/bin/linux-*/codex"; fi
   for r in $roots; do ls -d $r/$pat 2>/dev/null; done | sort -V | tail -1
@@ -37,7 +38,20 @@ if [ "$1" = status ]; then
   exit 0
 fi
 
-if [ "$1" = exec ]; then  # exec <claude|codex> <cwd> <bin> -- 参数...：给 Spark Agents 界面用（stdio 协议）
+# SPARK_SET="CLAUDE_CONFIG_DIR=/path" 或 "CODEX_HOME=/path"：选用某个账户（在 ~/.bashrc 之后生效，覆盖其中的设置）
+case ${SPARK_SET%%=*} in
+  CLAUDE_CONFIG_DIR|CODEX_HOME) export "${SPARK_SET/#*=\~/${SPARK_SET%%=*}=$HOME}" ;;
+  AGY_HOME)  # Antigravity 的登录令牌默认存在系统钥匙串 / ~/.config/antigravity（整个用户共用）：
+    # 非默认账户改存文件，放在账户自己的 XDG_CONFIG_HOME 里；其余 ~/.config 内容软链接过去，agent 运行的命令不受影响
+    d=${SPARK_SET#AGY_HOME=}; d=${d/#\~/$HOME}; x="$d/xdg"; mkdir -p "$x/antigravity"
+    for f in "${XDG_CONFIG_HOME:-$HOME/.config}"/* "${XDG_CONFIG_HOME:-$HOME/.config}"/.[!.]*; do
+      n=${f##*/}; [ -e "$f" ] && [ "$n" != antigravity ] && [ ! -e "$x/$n" ] && ln -s "$f" "$x/$n"
+    done
+    export XDG_CONFIG_HOME="$x" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true ;;
+esac
+unset SPARK_SET
+
+if [ "$1" = exec ]; then  # exec <claude|codex|agy> <cwd> <bin> -- 参数...：给 Spark Agents 界面用（stdio 协议）
   b=$(find_bin "$2" "$4"); cwd=${3/#\~/$HOME}; shift 5
   [ -n "$b" ] || { echo "{\"type\":\"spark_error\",\"message\":\"not found on $(hostname)\"}"; exit 1; }
   cd "$cwd" 2>/dev/null || { echo "{\"type\":\"spark_error\",\"message\":\"folder not found: $cwd\"}"; exit 1; }
