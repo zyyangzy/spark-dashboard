@@ -422,6 +422,8 @@
   .side-foot { border-top: .5px solid var(--line); }
   .side-foot a { color: var(--accent-ink); }
   .side-foot a:hover { background: var(--hover); color: var(--accent-ink); }
+  .oc-ic { width: 18px; height: 18px; border-radius: 5px; background: #3a3a3c; color: #fff; display: inline-grid; place-items: center; }
+  .oc-ic svg { width: 12px; height: 12px; stroke-width: 2.2; }
   .eng { border-radius: 6px; }
 
   /* 顶栏 */
@@ -592,7 +594,8 @@
     <div class="machines" id="machines"></div>
     <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="q" data-tp="search" autocomplete="off"></div>
     <div class="list" id="list"></div>
-    <div class="side-foot"><a href="/#agents"><svg class="i"><use href="#i-back"/></svg><span data-t="dashboard"></span></a></div>
+    <div class="side-foot"><a href="/#agents"><svg class="i"><use href="#i-back"/></svg><span data-t="dashboard"></span></a>
+      <a href="/open/opencode" target="_blank" style="margin-left:auto" title="opencode — coding agent on local models"><span class="oc-ic"><svg class="i"><use href="#i-term"/></svg></span>opencode</a></div>
   </aside>
 
   <section class="main">

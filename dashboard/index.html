@@ -346,7 +346,24 @@
   .row.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   @media (max-width: 1180px) { .row.c3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 680px) { .row.c3 { grid-template-columns: 1fr; } }
-  .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; margin-bottom: 0; }
+  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .col .grow-card { flex: 1; }
+  .tile small { font-size: 11px; color: var(--muted); margin-top: -4px; }
+  .tile.off .ticon { filter: grayscale(1); opacity: .55; }
+  .ticon { position: relative; }
+  .ticon .badge { position: absolute; right: -3px; bottom: -3px; width: 13px; height: 13px; border-radius: 50%; background: var(--ok-dot); box-shadow: 0 0 0 2.5px var(--card); }
+  .ticon .badge.bad { background: var(--bad); }
+  .grow-row .chev { width: 15px; height: 15px; color: var(--muted); stroke-width: 2.2; }
+  nav.tabs button.alert { position: relative; }
+  nav.tabs button.alert svg { color: var(--bad); }
+  nav.tabs button.alert::after { content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); top: 50%; right: 12px; margin-top: -3.5px; }
+  .appcard { flex-direction: row; gap: 16px; align-items: flex-start; }
+  .appcard h2 { margin: 2px 0 4px; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+  .appcard p { margin: 0 0 14px; font-size: 13px; line-height: 1.5; }
+  .appcard-b { min-width: 0; flex: 1; }
+  .ticon.lg { width: 56px; height: 56px; border-radius: 14px; }
+  .ticon.lg svg { width: 28px; height: 28px; }
   @media (max-width: 1400px) and (min-width: 1181px) { .tiles .ticon { width: 42px; height: 42px; } }
 
   /* ---------- 按钮：胶囊形，填充 / 灰色 / 纯文字三级 ---------- */
@@ -615,6 +632,7 @@
   <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-term" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12 17h7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></symbol>
 </svg>
@@ -684,9 +702,15 @@
       <dl class="kv" id="net-kv"></dl>
       <div id="ts-quick" style="margin-top:12px"></div>
     </div>
+    <div class="col">
     <div class="card">
       <div class="card-h"><h2><svg class="i"><use href="#i-layers"/></svg><span data-i18n="services"></span></h2></div>
-      <ul class="rows" id="services"></ul>
+      <div class="tiles svc" id="services"></div>
+    </div>
+    <div class="card grow-card">
+      <div class="card-h"><h2><svg class="i"><use href="#i-proc"/></svg><span data-i18n="gpuProcs"></span></h2></div>
+      <ul class="rows" id="gpu-apps"></ul>
+    </div>
     </div>
     <div class="card">
       <div class="card-h"><h2><svg class="i"><use href="#i-bolt"/></svg><span data-i18n="quick"></span></h2></div>
@@ -704,7 +728,7 @@
     <div id="ov-remote"></div>
   </div>
 
-  <div class="row c3">
+  <div class="row c2">
     <div class="card">
       <div class="card-h"><h2><svg class="i"><use href="#i-brain"/></svg><span data-i18n="activeModels"></span></h2><span class="grow"></span>
         <button class="b sm ghost" onclick="showTab('models')" data-i18n="manage"></button></div>
@@ -714,10 +738,6 @@
       <div class="card-h"><h2><svg class="i"><use href="#i-box"/></svg><span data-i18n="runningCtrs"></span></h2><span class="grow"></span>
         <button class="b sm ghost" onclick="showTab('docker')" data-i18n="manage"></button></div>
       <ul class="rows" id="ov-containers"></ul>
-    </div>
-    <div class="card">
-      <div class="card-h"><h2><svg class="i"><use href="#i-proc"/></svg><span data-i18n="gpuProcs"></span></h2></div>
-      <ul class="rows" id="gpu-apps"></ul>
     </div>
   </div>
 </section>
@@ -905,13 +925,20 @@
 
 <!-- ================= Claude Code / Codex ================= -->
 <section class="page" id="page-agents">
-  <div class="card" style="margin-bottom:16px">
-    <div class="card-h"><h2 data-i18n="agTitle"></h2><span class="grow"></span>
-      <a class="b primary" href="/agents/" target="_blank" data-i18n="agStudioOpen"></a>
-      <button class="b sm ghost" onclick="loadAgents(true)" data-i18n="refresh"></button></div>
-    <p class="note" style="margin-top:0" data-i18n="agStudioHint"></p>
-    <p class="note" data-i18n="agIntro"></p>
+  <div class="row c2">
+    <div class="card appcard">
+      <span class="ticon lg" style="--c:#0071e3"><svg class="i"><use href="#i-chat"/></svg></span>
+      <div class="appcard-b"><h2>Spark Agents</h2><p class="muted" data-i18n="agStudioHint"></p>
+        <div class="acts" style="justify-content:flex-start"><a class="b primary" href="/agents/" target="_blank"><span data-i18n="agStudioOpen"></span><svg class="i"><use href="#i-ext"/></svg></a></div></div>
+    </div>
+    <div class="card appcard">
+      <span class="ticon lg" style="--c:#3a3a3c"><svg class="i"><use href="#i-term"/></svg></span>
+      <div class="appcard-b"><h2>opencode</h2><p class="muted" data-i18n="ocCardHint"></p>
+        <div class="acts" style="justify-content:flex-start"><button class="b primary" onclick="openOpencode()"><span data-i18n="ocOpen"></span><svg class="i"><use href="#i-ext"/></svg></button>
+          <button class="b ghost" onclick="opencodeInfo()" data-i18n="ocDetails"></button></div></div>
+    </div>
   </div>
+  <p class="note" data-i18n="agIntro" style="margin:-4px 4px 16px"></p>
   <div id="ag-list"></div>
 </section>
 
@@ -1189,7 +1216,7 @@ const I18N = {
     agSessions: "Sessions", agNoSessions: "No sessions running.", agOpen: "Open", agEnd: "End", agAttached: "open in a tab", agDetached: "running in background",
     agConfirmEnd: "End session {0}? Anything still running in it stops.", agClaudeLoginHint: "Claude Code: run it and type /login.",
     agChecking: "Checking…", agAuto: "auto-detected", agManual: "set manually",
-    agStudioOpen: "Open Spark Agents", agStudioHint: "Spark Agents is a full-screen chat app for Claude Code and Codex on this Spark and your servers: streaming replies, tool calls, diffs, approvals, plans and history. The terminal buttons below are a fallback.",
+    agStudioOpen: "Open Spark Agents", ocCardHint: "Open-source coding agent with a web UI, wired to the models running on this Spark (Ollama / vLLM / TensorFold) — no cloud account needed.", ocDetails: "Password & models", running: "Running", agStudioHint: "Full-screen chat for Claude Code and Codex on this Spark and your servers: streaming replies, tool calls, diffs, approvals, plans and history.",
     agResume: "Resume", agTerminal: "Terminal",
     serversTab: "Servers", remoteGpus: "Remote GPUs", gpuAvailable: "Available", gpuMine: "Mine", gpuShared: "Mine + others", gpuBusy: "In use",
     gpuHidden: "in use (process not visible)", srvConnecting: "Connecting…", srvAvail: "{0}/{1} available", srvMine: "{0} mine",
@@ -1333,7 +1360,7 @@ const I18N = {
     agSessions: "会话", agNoSessions: "没有正在运行的会话。", agOpen: "打开", agEnd: "结束", agAttached: "已在网页中打开", agDetached: "后台运行中",
     agConfirmEnd: "结束会话 {0}？其中正在运行的任务会停止。", agClaudeLoginHint: "Claude Code：运行后输入 /login 登录。",
     agChecking: "检测中…", agAuto: "自动检测", agManual: "手动指定",
-    agStudioOpen: "打开 Spark Agents", agStudioHint: "Spark Agents 是 Claude Code 与 Codex 的全屏对话界面，支持本机和已连接的服务器：流式回复、工具调用、文件 diff、权限确认、计划和历史对话。下面的终端按钮作为备用。",
+    agStudioOpen: "打开 Spark Agents", ocCardHint: "开源编程智能体，自带网页界面，直接使用本机运行的模型（Ollama / vLLM / TensorFold），不需要云端账号。", ocDetails: "密码与模型", running: "运行中", agStudioHint: "Claude Code 与 Codex 的全屏对话界面，支持本机和已连接的服务器：流式回复、工具调用、文件 diff、权限确认、计划和历史对话。",
     agResume: "继续对话", agTerminal: "终端",
     serversTab: "服务器", remoteGpus: "远程 GPU", gpuAvailable: "可用", gpuMine: "我的", gpuShared: "我的 + 他人", gpuBusy: "占用中",
     gpuHidden: "占用中（看不到进程）", srvConnecting: "连接中…", srvAvail: "{0}/{1} 可用", srvMine: "{0} 张是我的",
@@ -1678,6 +1705,7 @@ function chart(id, data, max) {
   g.strokeStyle = accent; g.lineWidth = 1.6 * dpr; g.lineJoin = "round"; g.stroke();
 }
 // 统一内存分布：GPU 进程（按容器名）/ 其他已用 / 缓存 / 空闲
+let lastServices = [];
 function renderMemBar(m, apps, ctrs) {
   const G = 2 ** 30, tot = m.total, used = m.used, cache = m.cached || 0;
   const procs = apps.filter(a => a.mem_mib > 0).map(a => {
@@ -1773,32 +1801,34 @@ function rerender() {
 
   // 服务
   const href = { webui: WEBUI, jupyter: "/open/jupyter", code: "/open/code" };
-  put("services", s.services.map(v => {
-    const btn = v.installed === false ? "" : v.open === "opencode" ? `<button class="b sm" onclick="openOpencode()">${t("open")} ${icon("ext")}</button>`
-      : v.open ? `<a class="b sm" href="${href[v.open]}" target="_blank">${t("open")} ${icon("ext")}</a>`
-                       : `<button class="b sm" onclick="showTab('${v.tab}')">${t("manage")}</button>`;
-    return `<li><span><i class="dot ${v.ok ? "on" : "bad"}"></i>${esc(v.name)}${v.ok ? "" : ` <span class="muted small">${v.installed === false ? t("notInstalled") : t("notRunning")}</span>`}</span>${btn}</li>`;
+  // 服务：只放有网页界面的应用（Ollama / Docker 有专门的标签页，状态显示在侧边栏）
+  const APPS = { webui: ["WebUI", "chat", "#0a84ff", WEBUI, "openWebuiSub"], jupyter: ["Jupyter", "book", "#ff9500", "/open/jupyter", "jupyterSub"],
+                 code: ["VS Code", "code", "#5856d6", "/open/code", "codeSub"] };
+  put("services", s.services.filter(v => APPS[v.open]).map(v => {
+    const [label, ic, c, url, tip] = APPS[v.open], off = !v.ok;
+    return `<a class="tile owner-full ${off ? "off" : ""}" href="${url}" target="_blank" title="${off ? esc(v.name) + " — " + (v.installed === false ? t("notInstalled") : t("notRunning")) : t(tip)}">` +
+      `<span class="ticon" style="--c:${c}">${icon(ic)}<i class="badge ${off ? "bad" : ""}" aria-hidden="true"></i></span><span>${label}</span>` +
+      `<small>${off ? (v.installed === false ? t("notInstalled") : t("notRunning")) : t("running")}</small></a>`;
   }).join(""));
+  // 侧边栏：Ollama / Docker 异常时在对应标签上显示红点
+  const svcOk = Object.fromEntries(s.services.map(v => [v.tab || v.open, v.ok]));
+  document.querySelectorAll("#tabs button[data-tab]").forEach(b => b.classList.toggle("alert", svcOk[b.dataset.tab] === false));
+  lastServices = s.services;
 
   // 快捷操作
   const d = s.desktop || {}, ctl = d.control, sc = s.screen || {}, bo = s.boost || {};
   const boDesc = !bo.service ? t("boostNoService") : !bo.on ? t("boostOffDesc", fmt1(bo.pl1_w))
     : bo.action === "hot" ? t("boostHot", fmt1(bo.soc_c)) : t("boostOnDesc", fmt1(bo.pl1_w), fmt1(bo.soc_c));
-  const tile = (cls, tag, attrs, ic, c, label, tip) => `<${tag} class="tile ${cls}" ${attrs} title="${tip}"><span class="ticon" style="--c:${c}">${icon(ic)}</span><span>${label}</span></${tag}>`;
+  const _tile = (cls, tag, attrs, ic, c, label, tip) => `<${tag} class="tile ${cls}" ${attrs} title="${tip}"><span class="ticon" style="--c:${c}">${icon(ic)}</span><span>${label}</span></${tag}>`;
   const row = (attrs, ic, c, title, sub, on) => `<button class="grow-row owner-full" ${attrs} role="switch" aria-checked="${!!on}"><span class="ticon sm" style="--c:${c}">${icon(ic)}</span>` +
     `<span class="gr-txt"><b>${title}</b><small>${sub}</small></span><span class="switch ${on ? "on" : ""}" aria-hidden="true"></span></button>`;
   put("quick", `
-    <div class="tiles">
-      ${tile("owner-full", "a", `href="${WEBUI}" target="_blank"`, "chat", "#0a84ff", "WebUI", t("openWebuiSub"))}
-      ${tile("owner-full", "a", `href="/open/jupyter" target="_blank"`, "book", "#ff9500", "Jupyter", t("jupyterSub"))}
-      ${tile("owner-full", "a", `href="/open/code" target="_blank"`, "code", "#5856d6", "VS Code", t("codeSub"))}
-      ${tile("owner-full", "button", `onclick="openOpencode()"`, "term", "#3a3a3c", "opencode", t("ocSub"))}
-      ${tile("share-only-owner", "button", `onclick="openShare()"`, "globe", "#34c759", t("share"), t("shareSub"))}
-    </div>
     <div class="glist">
       ${row(`onclick="toggleDesktop(${!d.active})" ${ctl ? "" : "disabled"}`, "monitor", "#007aff", t("desktop"), d.active ? t("desktopOn") : t("desktopOff"), d.active)}
       ${row(`onclick="setScreen(${!sc.off})" ${sc.service === false ? "disabled" : ""}`, "sun", "#ff9500", t("screen"), sc.off ? t("screenOffDesc") : t("screenOnDesc"), !sc.off)}
       ${row(`onclick="setBoost(${!bo.on})" ${bo.service ? "" : "disabled"} title="${t("boostTip")}"`, "bolt", "#ff2d55", t("boost"), boDesc, bo.on && bo.service)}
+      <button class="grow-row share-only-owner" onclick="openShare()"><span class="ticon sm" style="--c:#34c759">${icon("globe")}</span>
+        <span class="gr-txt"><b>${t("share")}</b><small>${t("shareSub")}</small></span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
     </div>
     <div class="power-row">
       <button class="b owner-full" onclick="sysAction('reboot')" ${ctl ? "" : "disabled"} title="${t("restartSub")}">${icon("restart")}${t("restart")}</button>
