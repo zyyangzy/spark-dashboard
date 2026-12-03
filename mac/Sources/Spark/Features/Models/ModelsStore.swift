@@ -4,7 +4,9 @@ import SwiftUI
 enum ModelsSheet: Identifiable {
     case ollamaDownload(String)          // 名字（可空，可带 :tag）
     case hfDownload(String)              // Hugging Face 仓库（可空）
-    case vllmDeploy(String)              // 已下载的仓库（可空 = 自己选）
+    case vllmDeploy(String)              // 已下载的仓库（可空 = 自己选）；表单就是部署配方编辑器
+    case vllmRecipe(String)              // 只查看 / 修改配方（主按钮是保存）
+    case vllmRestart(model: String, id: String, name: String)   // 按配方重建运行中的部署（保留端口和模型名）
     case tfDeploy(String)
     case remoteDeploy(engine: String, model: String)   // model 为空 = 通用入口：自己选引擎、填模型
     case hfToken
@@ -15,6 +17,8 @@ enum ModelsSheet: Identifiable {
         case .ollamaDownload(let n): "od-" + n
         case .hfDownload(let n): "hd-" + n
         case .vllmDeploy(let n): "vd-" + n
+        case .vllmRecipe(let n): "vr-" + n
+        case .vllmRestart(_, let id, _): "vx-" + id
         case .tfDeploy(let n): "td-" + n
         case .remoteDeploy(let e, let m): "rd-\(e)-\(m)"
         case .hfToken: "token"
@@ -369,13 +373,32 @@ final class ModelsStore {
         }
     }
 
-    /// 截图 / 调试：open Spark.app --args -modelsSheet deploy
+    /// 能否按配方重建：本机 vLLM 部署，且模型还在本机的 Hugging Face 缓存里
+    func canRestartWithRecipe(_ c: ModelsContainer) -> Bool {
+        c.engine != "tensorfold" && c.model.map { m in vllmLocal.contains { $0.id == m && $0.isComplete } } == true
+    }
+
+    func restartWithRecipe(_ c: ModelsContainer) {
+        guard let m = c.model else { return }
+        sheet = .vllmRestart(model: m, id: c.id, name: c.nameText)
+    }
+
+    /// 截图 / 调试：open Spark.app --args -modelsSheet deploy [-modelsSheetModel org/repo]
+    /// （只打开表单、读取配方，不会部署或保存）
     func openDebugSheet() {
-        guard let s = UserDefaults.standard.string(forKey: "modelsSheet") else { return }
+        let d = UserDefaults.standard
+        guard let s = d.string(forKey: "modelsSheet") else { return }
+        // 截图用：-modelsSheetAppearance dark / light（只影响这次运行）
+        if let a = d.string(forKey: "modelsSheetAppearance") {
+            NSApp.appearance = NSAppearance(named: a == "dark" ? .darkAqua : .aqua)
+        }
+        let pick = d.string(forKey: "modelsSheetModel").flatMap { m in vllmLocal.first { $0.id == m } } ?? vllmLocal.first(where: \.isComplete)
         switch s {
         case "ollama": sheet = .ollamaDownload("qwen3")
         case "hf": sheet = .hfDownload("Qwen/Qwen3-8B")
-        case "deploy": sheet = .vllmDeploy(vllmLocal.first(where: \.isComplete)?.id ?? "")
+        case "deploy": sheet = .vllmDeploy(pick?.id ?? "")
+        case "recipe": sheet = .vllmRecipe(pick?.id ?? "")
+        case "restart": if let c = vllmDeployments.first(where: canRestartWithRecipe) { restartWithRecipe(c) }
         case "tf": sheet = .tfDeploy(tf?.recommended ?? "")
         case "remote": sheet = .remoteDeploy(engine: "vllm", model: "")
         case "token": sheet = .hfToken

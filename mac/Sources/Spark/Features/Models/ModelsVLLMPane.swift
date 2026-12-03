@@ -48,7 +48,10 @@ struct ModelsDeploymentsSection: View {
             ModelsTableBox(rows: rows.count, maxRows: 6, empty: empty) {
                 Table(rows, selection: $selection, sortOrder: $sort) {
                     TableColumn("Model", value: \.modelText) { c in
-                        Text(c.modelText).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(c.modelText)
+                        HStack(spacing: 6) {
+                            Text(c.modelText).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(c.modelText)
+                            if c.lacksTools { noToolsBadge(c) }
+                        }
                     }
                     .width(min: 160, ideal: 260)
                     TableColumn("Container", value: \.nameText) { c in
@@ -85,10 +88,31 @@ struct ModelsDeploymentsSection: View {
         }
     }
 
+    /// 没带工具调用参数启动的聊天模型：Open WebUI 的工具和 opencode 用不了；能按配方重建时点一下就打开配方
+    @ViewBuilder private func noToolsBadge(_ c: ModelsContainer) -> some View {
+        let tip = "Not started with tool calling — Open WebUI tools and opencode won't work" + (c.toolsWhy.map { $0.isEmpty ? "" : " (\($0))" } ?? "")
+        if !tensorFold && store.canRestartWithRecipe(c) {
+            Button { store.restartWithRecipe(c) } label: {
+                Badge(text: "No Tool Calling", tint: .orange)
+            }
+            .buttonStyle(.plain)
+            .help(tip + ". Click to restart it with its recipe.")
+            .accessibilityHint("Restart with Recipe")
+        } else {
+            Badge(text: "No Tool Calling", tint: .orange).help(tip)
+        }
+    }
+
     @ViewBuilder private func menu(_ c: ModelsContainer) -> some View {
         Button("Show Logs") { store.sheet = .logs(.container(id: c.id, name: c.nameText)) }
         if c.port != nil {
             Button("Copy Endpoint") { modelsCopy(c.endpoint) }
+        }
+        if !tensorFold && store.canRestartWithRecipe(c) {
+            Divider()
+            Button("Restart with Recipe…") { store.restartWithRecipe(c) }
+                .help("Recreate this deployment from the model's recipe (same port). The model reloads.")
+            if let m = c.model { Button("Edit Recipe…") { store.sheet = .vllmRecipe(m) } }
         }
         Divider()
         Button("Remove…", role: .destructive) { store.container(c, "remove") }
@@ -117,6 +141,9 @@ struct ModelsLocalSection: View {
                         HStack(spacing: 6) {
                             Text(m.id).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(m.id)
                             if tensorFold && m.id == recommended { Badge(text: "Recommended", tint: .accentColor) }
+                            if !m.isTensorFold && m.hasRecipe {
+                                Badge(text: "Custom Recipe", tint: .accentColor).help("Deploys with this model's saved recipe")
+                            }
                         }
                     }
                     .width(min: 200, ideal: 360)
@@ -133,6 +160,10 @@ struct ModelsLocalSection: View {
                     TableColumn("") { m in
                         HStack(spacing: 6) {
                             if m.isComplete {
+                                if !m.isTensorFold {
+                                    Button("Recipe…") { store.sheet = .vllmRecipe(m.id) }
+                                        .help("View or adjust this model's deployment recipe")
+                                }
                                 Button("Deploy…") { deploy(m) }
                             } else if !m.isDownloading {
                                 Button("Resume") { store.hfDownload(m.id) }
@@ -141,12 +172,13 @@ struct ModelsLocalSection: View {
                         }
                         .controlSize(.small).buttonStyle(.bordered)
                     }
-                    .width(min: 100, ideal: 110, max: 130)
+                    .width(min: 100, ideal: tensorFold ? 110 : 180, max: tensorFold ? 130 : 200)
                     .alignment(.trailing)
                 }
                 .contextMenu(forSelectionType: String.self) { ids in
                     if let m = rows.first(where: { ids.contains($0.id) }) {
                         if m.isComplete { Button("Deploy…") { deploy(m) } }
+                        if m.isComplete && !m.isTensorFold { Button("Edit Recipe…") { store.sheet = .vllmRecipe(m.id) } }
                         if !m.isComplete && !m.isDownloading { Button("Resume Download") { store.hfDownload(m.id) } }
                         Divider()
                         menu(m)

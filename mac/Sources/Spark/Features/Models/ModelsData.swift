@@ -70,8 +70,11 @@ struct ModelsContainer: Decodable, Identifiable {
     var engine: String?
     var model: String?
     var ready: Bool?
+    var toolsOk: Bool?       // vLLM 聊天模型是否带工具调用参数启动；nil = 不适用
+    var toolsWhy: String?
 
     var isRunning: Bool { state == "running" }
+    var lacksTools: Bool { toolsOk == false }
     var port: Int? { ports?.first }
     var endpoint: String { port.map { SparkAPI.localEndpoint($0) + "/v1" } ?? "–" }
     var modelText: String { model ?? name ?? id }
@@ -102,8 +105,10 @@ struct ModelsHFLocal: Decodable, Identifiable {
     var job: String?
     var engine: String?
     var downloading: Bool?
+    var recipe: Bool?        // 有已保存的自定义部署配方
     var modified: Double?
 
+    var hasRecipe: Bool { recipe == true }
     var isComplete: Bool { complete == true }
     var isDownloading: Bool { downloading == true }
     var isTensorFold: Bool { engine == "tensorfold" }
@@ -226,16 +231,39 @@ struct ModelsSuggest: Decodable {
     var online: Bool?
 }
 
-struct ModelsProfile: Decodable {
-    var gpuMem: Double?
-    var maxLen: Int?
-    var extra: String?
-    var env: [String: String]?
-    var notes: [String]?
-    var warn: Warn?
-    var source: String?
+/// GET/POST /api/vllm/recipe：一个已下载模型的部署配方（推荐值、已保存值、生效值）和编辑器需要的说明
+struct ModelsRecipeView: Decodable {
+    var model: String?
     var task: String?
+    var recommended: ModelsRecipe?
+    var saved: ModelsRecipe?
+    var effective: ModelsRecipe?
+    var fixes: [String]?
+    var schema: Schema?
     var plan: Plan?
+    var warn: Warn?
+    var notes: [String]?
+    var source: String?
+
+    var isChat: Bool { task == "chat" }
+
+    struct Schema: Decodable {
+        var maxPos: Int?
+        var hybrid: Bool?
+        var tools: Tools?
+        var reasoning: Reasoning?
+        var thinking: Why?
+        var multimodal: Multimodal?
+        var kvDtypes: [String]?
+        var prefixCaching: Bool?
+        var speculative: Speculative?
+        var gpuMemTextOnly: Double?
+        struct Tools: Decodable { var parsers: [String]?; var recommended: String?; var why: String? }
+        struct Reasoning: Decodable { var parsers: [String]?; var recommended: String? }
+        struct Why: Decodable { var why: String? }
+        struct Multimodal: Decodable { var modalities: [String]?; var limits: Bool? }
+        struct Speculative: Decodable { var config: String?; var why: String? }
+    }
     struct Warn: Decodable { var code: String?; var need: Double?; var avail: Double?; var stop: [String]? }
     struct Plan: Decodable {
         var weightsGb: Double?
@@ -245,8 +273,20 @@ struct ModelsProfile: Decodable {
         var needGb: Double?
         var totalGb: Double?
         var availGb: Double?
+        var mmGb: Double?
+        var mmWeightsGb: Double?
+        var mmOverheadGb: Double?
         var kvTokens: Int?
+        var kvPerToken: Double?
     }
+}
+
+struct ModelsRecipe: Decodable {
+    var gpuMem: Double?
+    var maxLen: Int?
+    var maxNumSeqs: Int?
+    var args: String?
+    var env: [String: String]?
 }
 
 struct ModelsRecommend: Decodable { var args: String? }

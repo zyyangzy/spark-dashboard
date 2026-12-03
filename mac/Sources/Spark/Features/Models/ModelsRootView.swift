@@ -185,7 +185,9 @@ struct ModelsRootView: View {
         switch s {
         case .ollamaDownload(let n): ModelsOllamaDownloadSheet(store: store, initial: n)
         case .hfDownload(let r): ModelsHFDownloadSheet(store: store, initial: r)
-        case .vllmDeploy(let m): ModelsVLLMDeploySheet(store: store, initial: m)
+        case .vllmDeploy(let m): ModelsVLLMDeploySheet(store: store, initial: m, mode: .deploy)
+        case .vllmRecipe(let m): ModelsVLLMDeploySheet(store: store, initial: m, mode: .recipe)
+        case .vllmRestart(let m, let id, let name): ModelsVLLMDeploySheet(store: store, initial: m, mode: .restart(id: id, name: name))
         case .tfDeploy(let m): ModelsTFDeploySheet(store: store, initial: m)
         case .remoteDeploy(let e, let m): ModelsRemoteDeploySheet(store: store, initialEngine: e, initialModel: m)
         case .hfToken: ModelsTokenSheet(store: store)
