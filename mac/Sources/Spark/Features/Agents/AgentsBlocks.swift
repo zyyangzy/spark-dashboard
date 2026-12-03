@@ -1,0 +1,556 @@
+import SwiftUI
+
+// MARK: - 一个块
+
+struct AgentsBlockView: View {
+    let block: Agents.Block
+    let conv: Agents.Conversation
+    var isFirstPending = false
+
+    var body: some View {
+        switch block.kind {
+        case .user: AgentsUserBubble(text: block.text)
+        case .text: AgentsBlockMarkdown(block: block)
+        case .think: AgentsThinkView(block: block)
+        case .tools: AgentsToolGroup(block: block)
+        case .perm: AgentsPermView(block: block, conv: conv, isFirst: isFirstPending)
+        case .err: AgentsErrorBox(text: block.text)
+        case .sys:
+            Text(block.text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+        case .end: AgentsTurnEnd(block: block)
+        case .btw: AgentsBtwView(block: block)
+        case .note: AgentsNoteView(block: block)
+        }
+    }
+}
+
+struct AgentsUserBubble: View {
+    let text: String
+    var body: some View {
+        HStack {
+            Spacer(minLength: 80)
+            Text(Agents.cleanCmdTags(text))
+                .textSelection(.enabled)
+                .lineSpacing(2)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.fill.secondary, in: .rect(cornerRadius: 18, style: .continuous))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 6)
+    }
+}
+
+struct AgentsErrorBox: View {
+    let text: String
+    var body: some View {
+        Label {
+            Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+        }
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.red.opacity(0.08), in: .rect(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.red.opacity(0.25), lineWidth: 0.5))
+    }
+}
+
+struct AgentsTurnEnd: View {
+    let block: Agents.Block
+    var body: some View {
+        let bits = [block.dur.map { AgentsFmt.dur(ms: $0) }, block.cost.flatMap { $0 > 0 ? String(format: "$%.3f", $0) : nil }].compactMap { $0 }
+        if !bits.isEmpty {
+            Text(bits.joined(separator: " · "))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.tertiary)
+        }
+    }
+}
+
+/// 闪烁的"思考中"文字
+struct AgentsShimmerText: View {
+    let text: String
+    @State private var on = false
+    var body: some View {
+        Text(text)
+            .foregroundStyle(.secondary)
+            .opacity(on ? 0.45 : 1)
+            .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: on)
+            .onAppear { on = true }
+    }
+}
+
+struct AgentsThinkView: View {
+    let block: Agents.Block
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.smooth(duration: 0.2)) { block.open.toggle() }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(block.open ? 90 : 0))
+                    if block.live {
+                        AgentsShimmerText(text: String(localized: "Thinking…"))
+                    } else {
+                        Text(block.secs.flatMap { $0 >= 1 ? "Thought for \(Int($0.rounded()))s" : nil } ?? String(localized: "Thought"))
+                    }
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            if block.open {
+                Text(block.text)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(2)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 14)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(.quaternary).frame(width: 2)
+                    }
+            }
+        }
+    }
+}
+
+// MARK: - 工具调用
+
+extension Agents {
+    /// 图标、动词、参数（网页版 TOOLMETA）
+    @MainActor
+    static func toolSummary(_ t: Tool) -> (symbol: String, verb: String, arg: String) {
+        let i = t.input
+        func s(_ k: String) -> String { i[k].str ?? "" }
+        switch t.name {
+        case "Read": return ("doc.text", "Read", s("file_path"))
+        case "Write": return ("doc.badge.plus", "Write", s("file_path"))
+        case "Edit", "MultiEdit": return ("pencil", "Edit", s("file_path"))
+        case "NotebookEdit": return ("pencil", "Edit Notebook", s("notebook_path"))
+        case "Bash": return ("terminal", "Run", s("command"))
+        case "Grep": return ("magnifyingglass", "Search", s("pattern") + (i["path"].str.map { "  in " + $0 } ?? ""))
+        case "Glob": return ("magnifyingglass", "Find Files", s("pattern"))
+        case "LS": return ("folder", "List", s("file_path"))
+        case "WebFetch": return ("globe", "Fetch", s("url"))
+        case "WebSearch", "web": return ("globe", "Web Search", s("query"))
+        case "Task", "Agent": return ("person.2", "Agent", s("description"))
+        case "TodoWrite": return ("checklist", "Update Plan", "\(i["todos"].array.count) items")
+        case "AskUserQuestion": return ("questionmark.bubble", "Question", i["questions"][0]["question"].str ?? "")
+        case "ExitPlanMode": return ("list.bullet.clipboard", "Plan", "")
+        case "cmd": return ("terminal", "Ran", s("command"))
+        case "patch": return ("pencil", "Edited", i["changes"].array.map { AgentsFmt.base($0["path"].str) }.joined(separator: ", "))
+        case "mcp": return ("wrench.and.screwdriver", "Tool", "\(s("server")).\(s("tool"))")
+        default:
+            var nm = t.name
+            if nm.hasPrefix("mcp__") { nm.removeFirst(5) }
+            nm = nm.replacingOccurrences(of: "__", with: ".")
+            let first = i.object.sorted { $0.key < $1.key }.first { $0.value.str != nil }?.value.str ?? ""
+            return ("wrench.and.screwdriver", nm, first)
+        }
+    }
+}
+
+struct AgentsToolGroup: View {
+    let block: Agents.Block
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(block.items) { t in AgentsToolRow(tool: t) }
+        }
+    }
+}
+
+struct AgentsToolRow: View {
+    let tool: Agents.Tool
+    @State private var open = false
+
+    var body: some View {
+        let sum = Agents.toolSummary(tool)
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.smooth(duration: 0.2)) { open.toggle() }
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                        .frame(width: 10)
+                    Image(systemName: sum.symbol)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16)
+                    Text(sum.verb).fontWeight(.medium)
+                    Text(String(sum.arg.prefix { $0 != "\n" }.prefix(220)))
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    trailing
+                }
+                .font(.callout)
+                .padding(.vertical, 4)
+                .padding(.horizontal, 6)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .background(open ? AnyShapeStyle(.fill.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6))
+            if open {
+                AgentsToolBody(tool: tool)
+                    .padding(.leading, 23)
+                    .padding(.bottom, 6)
+            }
+        }
+    }
+
+    @ViewBuilder private var trailing: some View {
+        HStack(spacing: 6) {
+            if tool.background && tool.status == .run {
+                Text("Background").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(.fill.tertiary, in: .capsule)
+            }
+            if tool.status == .run, let t0 = tool.t0 {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    Text(AgentsFmt.dur(ms: max(0, ctx.date.timeIntervalSince(t0)) * 1000))
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.tertiary)
+            } else if let ms = tool.ms {
+                Text(AgentsFmt.dur(ms: ms)).font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+            }
+            switch tool.status {
+            case .run: ProgressView().controlSize(.mini)
+            case .done: Image(systemName: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(.green)
+            case .err: Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(.red)
+            }
+        }
+    }
+}
+
+struct AgentsToolBody: View {
+    let tool: Agents.Tool
+
+    var body: some View {
+        let i = tool.input
+        VStack(alignment: .leading, spacing: 6) {
+            switch tool.name {
+            case "Edit":
+                AgentsDiffView(path: i["file_path"].str ?? "", rows: Agents.lineDiff(i["old_string"].str ?? "", i["new_string"].str ?? ""))
+            case "MultiEdit":
+                ForEach(Array(i["edits"].array.enumerated()), id: \.offset) { _, ed in
+                    AgentsDiffView(path: i["file_path"].str ?? "", rows: Agents.lineDiff(ed["old_string"].str ?? "", ed["new_string"].str ?? ""))
+                }
+            case "Write":
+                AgentsDiffView(path: i["file_path"].str ?? "", rows: (i["content"].str ?? "").components(separatedBy: "\n").prefix(400).map { Agents.DiffRow(kind: "+", text: $0) })
+            case "patch":
+                ForEach(Array(i["changes"].array.enumerated()), id: \.offset) { _, ch in
+                    AgentsDiffView(path: ch["path"].str ?? "", rows: Agents.unifiedRows(ch["diff"].str ?? ""))
+                }
+            case "Bash", "cmd":
+                AgentsOutputBox(text: "$ " + (i["command"].str ?? ""))
+            case "TodoWrite":
+                AgentsTodoList(todos: i["todos"].array.enumerated().map { k, x in
+                    Agents.Todo(id: k, text: x["content"].str ?? "", status: x["status"].str ?? "")
+                })
+            case "Read":
+                EmptyView()
+            default:
+                Text("Input").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                AgentsOutputBox(text: i.serialized(pretty: true), maxChars: 3000)
+            }
+            if !tool.output.isEmpty && tool.name != "TodoWrite" && !(tool.status == .done && ["Edit", "Write", "MultiEdit"].contains(tool.name)) {
+                AgentsOutputBox(text: tool.output, isError: tool.status == .err)
+            }
+            if let e = tool.exit, e != 0 {
+                Text("Exit code \(e)").font(.caption.weight(.medium)).foregroundStyle(.red)
+            }
+        }
+    }
+}
+
+struct AgentsTodoList: View {
+    let todos: [Agents.Todo]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(todos) { t in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: t.done ? "checkmark.circle.fill" : t.doing ? "circle.dotted.circle" : "circle")
+                        .foregroundStyle(t.done ? AnyShapeStyle(.green) : t.doing ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                        .symbolEffect(.pulse, isActive: t.doing)
+                    Text(t.text)
+                        .strikethrough(t.done, color: .secondary)
+                        .foregroundStyle(t.done ? .secondary : .primary)
+                        .fontWeight(t.doing ? .medium : .regular)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.callout)
+            }
+        }
+    }
+}
+
+// MARK: - 权限确认 / 提问
+
+struct AgentsPermView: View {
+    let block: Agents.Block
+    let conv: Agents.Conversation
+    var isFirst: Bool
+    @State private var store = AgentsStore.shared
+
+    var body: some View {
+        if let p = block.perm {
+            if let r = block.resolved {
+                resolvedRow(p, r)
+            } else if p.isQuestion {
+                AgentsAskView(block: block, perm: p)
+            } else if p.isPlan {
+                card(symbol: "list.bullet.clipboard", title: "Plan ready for review") {
+                    AgentsMarkdownView(nodes: Agents.MD.parse(p.input["plan"].str ?? ""))
+                } actions: {
+                    Button("Keep Planning") { store.resolvePerm(block, "deny") }
+                        .keyboardShortcut(isFirst ? .cancelAction : nil)
+                    Button("Approve Plan") { store.resolvePerm(block, "allow") }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(isFirst ? .defaultAction : nil)
+                }
+            } else {
+                let (what, why) = describe(p)
+                card(symbol: "checkmark.shield", title: "\(p.engine.title) wants to \(what)", subtitle: why) {
+                    permBody(p)
+                } actions: {
+                    Button("Deny", role: .destructive) { store.resolvePerm(block, "deny") }
+                        .keyboardShortcut(isFirst ? .cancelAction : nil)
+                    if p.engine != .claude || !p.suggestions.array.isEmpty {
+                        Button("Allow for This Session") { store.resolvePerm(block, "allow_session") }
+                    }
+                    Button("Allow") { store.resolvePerm(block, "allow") }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(isFirst ? .defaultAction : nil)
+                }
+            }
+        }
+    }
+
+    private func describe(_ p: Agents.Perm) -> (String, String) {
+        switch p.engine {
+        case .claude:
+            let t = p.tool ?? "a tool"
+            let what = t == "Bash" ? "run a command" : ["Edit", "MultiEdit", "NotebookEdit"].contains(t) ? "edit a file" : t == "Write" ? "create a file" : "use \(t)"
+            return (what, p.input["description"].str ?? p.desc ?? "")
+        case .opencode:
+            let a = p.action ?? "tool"
+            return (a == "shell" ? "run a command" : (a == "edit" || a == "write") ? "edit a file" : "use \(a)", p.message ?? "")
+        case .codex:
+            let m = p.method ?? ""
+            let what = m.contains("fileChange") || m.contains("applyPatch") ? "change files" : m == "item/permissions/requestApproval" ? "get extra permissions" : "run a command"
+            return (what, p.params["reason"].str ?? "")
+        }
+    }
+
+    @ViewBuilder private func permBody(_ p: Agents.Perm) -> some View {
+        switch p.engine {
+        case .claude:
+            let i = p.input
+            switch p.tool {
+            case "Bash": AgentsOutputBox(text: "$ " + (i["command"].str ?? ""))
+            case "Edit": AgentsDiffView(path: i["file_path"].str ?? "", rows: Agents.lineDiff(i["old_string"].str ?? "", i["new_string"].str ?? ""))
+            case "MultiEdit":
+                ForEach(Array(i["edits"].array.enumerated()), id: \.offset) { _, ed in
+                    AgentsDiffView(path: i["file_path"].str ?? "", rows: Agents.lineDiff(ed["old_string"].str ?? "", ed["new_string"].str ?? ""))
+                }
+            case "Write": AgentsDiffView(path: i["file_path"].str ?? "", rows: (i["content"].str ?? "").components(separatedBy: "\n").prefix(300).map { Agents.DiffRow(kind: "+", text: $0) })
+            default: AgentsOutputBox(text: i.serialized(pretty: true), maxChars: 2500)
+            }
+        case .opencode:
+            let tl = p.toolId.flatMap { conv.tools[$0] }
+            let i = tl?.input ?? .null
+            if tl?.name == "Edit", i["old_string"].str != nil {
+                AgentsDiffView(path: i["file_path"].str ?? "", rows: Agents.lineDiff(i["old_string"].str ?? "", i["new_string"].str ?? ""))
+            } else if tl?.name == "Write", let c = i["content"].str {
+                AgentsDiffView(path: i["file_path"].str ?? "", rows: c.components(separatedBy: "\n").prefix(300).map { Agents.DiffRow(kind: "+", text: $0) })
+            } else {
+                AgentsOutputBox(text: (p.action == "shell" ? "$ " : "") + p.resources.joined(separator: "\n"), maxChars: 2500)
+            }
+        case .codex:
+            let m = p.method ?? ""
+            if m.contains("fileChange") || m.contains("applyPatch") {
+                let changes = p.item["changes"].array
+                if !changes.isEmpty {
+                    ForEach(Array(changes.enumerated()), id: \.offset) { _, ch in
+                        AgentsDiffView(path: ch["path"].str ?? "", rows: Agents.unifiedRows(ch["diff"].str ?? ""))
+                    }
+                } else if !p.params["fileChanges"].isNull {
+                    AgentsOutputBox(text: p.params["fileChanges"].object.keys.sorted().joined(separator: "\n"))
+                }
+            } else if m == "item/permissions/requestApproval" {
+                AgentsOutputBox(text: p.params["permissions"].serialized(pretty: true), maxChars: 2000)
+            } else {
+                let cmd = p.params["command"].isArray ? p.params["command"].array.compactMap(\.str).joined(separator: " ")
+                    : (p.params["command"].str ?? p.item["command"].str ?? "")
+                AgentsOutputBox(text: "$ " + cmd)
+            }
+        }
+    }
+
+    private func resolvedRow(_ p: Agents.Perm, _ r: String) -> some View {
+        let label = ["allow": "Allowed", "allow_session": "Allowed for this session", "deny": "Denied", "cancel": "Cancelled", "answer": "Answered"][r] ?? r.capitalized
+        let ok = r.hasPrefix("allow") || r == "answer"
+        let what = p.isQuestion ? "Question" : p.isPlan ? "Plan" : describe(p).0
+        return Label {
+            Text("\(label) · \(what)").foregroundStyle(.secondary)
+        } icon: {
+            Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill").foregroundStyle(ok ? .green : .red)
+        }
+        .font(.callout)
+    }
+
+    private func card<B: View, A: View>(symbol: String, title: String, subtitle: String = "", @ViewBuilder body: () -> B, @ViewBuilder actions: () -> A) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: symbol)
+                .font(.headline)
+                .foregroundStyle(.primary)
+            if !subtitle.isEmpty {
+                Text(subtitle).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            body()
+            HStack(spacing: 8) {
+                if isFirst {
+                    Text("Return to allow · Esc to deny").font(.caption).foregroundStyle(.tertiary)
+                }
+                Spacer()
+                actions()
+            }
+            .controlSize(.regular)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardBackground()
+        .overlay(RoundedRectangle(cornerRadius: Spark.cardRadius).strokeBorder(.orange.opacity(0.45), lineWidth: 1))
+    }
+}
+
+struct AgentsAskView: View {
+    let block: Agents.Block
+    let perm: Agents.Perm
+    @State private var store = AgentsStore.shared
+    @State private var other: [String: String] = [:]
+
+    var body: some View {
+        let qs = perm.engine == .claude ? perm.input["questions"].array : perm.params["questions"].array
+        VStack(alignment: .leading, spacing: 14) {
+            Label("\(perm.engine.title) has a question", systemImage: "questionmark.bubble")
+                .font(.headline)
+            ForEach(Array(qs.enumerated()), id: \.offset) { _, q in
+                question(q)
+            }
+            HStack {
+                Spacer()
+                Button("Skip") { store.resolvePerm(block, perm.engine == .codex ? "cancel" : "deny") }
+                Button("Submit") {
+                    for (k, v) in other where !v.trimmingCharacters(in: .whitespaces).isEmpty { block.sel[k] = v.trimmingCharacters(in: .whitespaces) }
+                    store.sendAnswers(block)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(block.sel.isEmpty && other.values.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty })
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardBackground()
+        .overlay(RoundedRectangle(cornerRadius: Spark.cardRadius).strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 1))
+    }
+
+    @ViewBuilder private func question(_ q: AgentsJSON) -> some View {
+        let key = perm.engine == .claude ? (q["question"].str ?? "") : (q["id"].string ?? "")
+        let opts = q["options"].array
+        VStack(alignment: .leading, spacing: 8) {
+            if let h = q["header"].str, !h.isEmpty {
+                Text(h.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            Text(q["question"].str ?? "").fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+            ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
+                let label = o["label"].str ?? ""
+                let on = block.sel[key] == label
+                Button {
+                    block.sel[key] = label
+                    other[key] = ""
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: on ? "largecircle.fill.circle" : "circle")
+                            .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(label).foregroundStyle(.primary)
+                            if let d = o["description"].str, !d.isEmpty {
+                                Text(d).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(on ? AnyShapeStyle(Color.accentColor.opacity(0.10)) : AnyShapeStyle(.fill.quaternary), in: .rect(cornerRadius: 8))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+            if opts.isEmpty || q["isOther"].bool == true {
+                let binding = Binding(get: { other[key] ?? "" }, set: { other[key] = $0; if !$0.isEmpty { block.sel[key] = nil } })
+                if q["isSecret"].bool == true {
+                    SecureField("Your answer…", text: binding).textFieldStyle(.roundedBorder)
+                } else {
+                    TextField("Your answer…", text: binding).textFieldStyle(.roundedBorder)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - /btw 与本地说明
+
+struct AgentsBtwView: View {
+    let block: Agents.Block
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("/btw").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                Text(block.question).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            if block.status == "run" {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); AgentsShimmerText(text: String(localized: "Thinking…")) }
+            } else if block.status == "error" {
+                AgentsErrorBox(text: block.text)
+            } else {
+                AgentsBlockMarkdown(block: block)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.fill.quinary, in: .rect(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
+    }
+}
+
+struct AgentsNoteView: View {
+    let block: Agents.Block
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(block.head).font(.caption.weight(.semibold).monospaced()).foregroundStyle(.secondary)
+            AgentsBlockMarkdown(block: block)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.fill.quinary, in: .rect(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
+    }
+}
