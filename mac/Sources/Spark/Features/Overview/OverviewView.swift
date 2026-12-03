@@ -4,7 +4,8 @@ import Charts
 /// 概览：内容层用普通卡片（不用玻璃）；玻璃只在系统的侧边栏和工具栏上。
 struct OverviewView: View {
     @Environment(StatsStore.self) private var store
-    var open: (Page) -> Void
+    @Environment(AppState.self) private var app
+    private func open(_ p: Page) { app.page = p }
 
     private let columns = [GridItem(.adaptive(minimum: 280, maximum: 520), spacing: 16, alignment: .top)]
 
@@ -18,9 +19,9 @@ struct OverviewView: View {
                         CPUCard(stats: s)
                         NetworkCard(stats: s)
                         StorageCard(stats: s)
-                        ServicesCard(stats: s, open: open)
+                        ServicesCard(stats: s, open: { app.page = $0 })
                         ProcessesCard(stats: s)
-                        ContainersCard(stats: s, open: open)
+                        ContainersCard(stats: s, open: { app.page = $0 })
                     }
                 }
                 .padding(20)
@@ -54,84 +55,6 @@ struct OverviewView: View {
         var parts = ["Up " + Fmt.uptime(s.uptime)]
         if let u = s.updates, u > 0 { parts.append("\(u) updates available") }
         return parts.joined(separator: " · ")
-    }
-}
-
-// MARK: - 卡片外壳
-
-struct Card<Content: View, Accessory: View>: View {
-    let title: LocalizedStringKey
-    let symbol: String
-    @ViewBuilder var accessory: Accessory
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .foregroundStyle(.tint)
-                    .font(.body.weight(.medium))
-                    .accessibilityHidden(true)
-                Text(title).font(.headline)
-                Spacer()
-                accessory
-            }
-            content
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: .rect(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
-    }
-}
-
-extension Card where Accessory == EmptyView {
-    init(title: LocalizedStringKey, symbol: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.symbol = symbol
-        self.accessory = EmptyView()
-        self.content = content()
-    }
-}
-
-struct Badge: View {
-    let text: String
-    var body: some View {
-        Text(text)
-            .font(.caption.weight(.medium).monospacedDigit())
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(.quaternary.opacity(0.6), in: .capsule)
-    }
-}
-
-struct BigNumber: View {
-    let value: String
-    let unit: String
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 3) {
-            Text(value).font(.system(size: 34, weight: .semibold, design: .rounded)).monospacedDigit()
-                .contentTransition(.numericText())
-            Text(unit).font(.callout).foregroundStyle(.secondary)
-        }
-    }
-}
-
-struct KV: View {
-    let rows: [(LocalizedStringKey, String)]
-    var body: some View {
-        Grid(alignment: .leading, verticalSpacing: 6) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                GridRow {
-                    Text(r.0).foregroundStyle(.secondary)
-                    Text(r.1).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                        .lineLimit(1).truncationMode(.middle)
-                }
-                .font(.callout)
-            }
-        }
     }
 }
 
@@ -425,16 +348,6 @@ struct ContainersCard: View {
                 }
                 .font(.callout)
             }
-        }
-    }
-}
-
-struct StatusDotStyle: LabelStyle {
-    let color: Color
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            configuration.title.font(.caption.weight(.medium)).foregroundStyle(color)
         }
     }
 }

@@ -1,0 +1,228 @@
+import SwiftUI
+
+// MARK: - Spark 设计系统（所有页面共用，保证一致）
+//
+// 规则（Apple HIG，见 docs/macos-design.md）：
+// • 玻璃只在功能层：系统的侧边栏 / 工具栏 / 弹窗 / 菜单自动获得 Liquid Glass。内容层（卡片、列表、表格）绝不用 .glassEffect。
+// • 视图切换放在工具栏里的系统分段控件（Picker + .segmented），不要自己画圆角矩形的"选项卡"。
+// • 多列数据用 SwiftUI Table（可排序、可调列宽）；单列用 List；设置/表单用 Form(.grouped)。
+// • 每个视图最多一个着色主操作（.borderedProminent / .glassProminent，放在工具栏尾部）。其余按钮单色。
+// • 工具栏里的每个操作也要出现在菜单栏（Commands）里，并尽量配快捷键。
+// • 颜色：蓝 = 可操作（系统强调色）；绿 = 运行中/在线；红 = 破坏性/错误；橙 = 警告。一种颜色一种含义。
+// • 文案：按钮、菜单项、列标题用 Title Case（"Run Container"）；说明文字用句子格式。
+// • 破坏性操作要确认（.confirmationDialog），反馈放在界面里（Toast），不要用 alert 报成功。
+// • 圆角：卡片 16（系统 .rect(cornerRadius:) 连续曲率），图标 tile 用 .rect(cornerRadius: size*0.225)。
+
+enum Spark {
+    static let cardRadius: CGFloat = 16
+    static let gridSpacing: CGFloat = 16
+    static let pagePadding: CGFloat = 20
+}
+
+/// 内容层卡片：普通背景 + 发丝边 + 很淡的阴影（深色模式下只有描边）
+struct Card<Content: View, Accessory: View>: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    @ViewBuilder var accessory: Accessory
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .foregroundStyle(.tint)
+                    .font(.body.weight(.medium))
+                    .frame(width: 18)
+                    .accessibilityHidden(true)
+                Text(title).font(.headline)
+                Spacer(minLength: 8)
+                accessory
+            }
+            content
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardBackground()
+    }
+}
+
+extension Card where Accessory == EmptyView {
+    init(title: LocalizedStringKey, symbol: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.symbol = symbol
+        self.accessory = EmptyView()
+        self.content = content()
+    }
+}
+
+struct CardBackground: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        content
+            .background(.background, in: .rect(cornerRadius: Spark.cardRadius))
+            .overlay(RoundedRectangle(cornerRadius: Spark.cardRadius).strokeBorder(.separator.opacity(scheme == .dark ? 0.9 : 0.5), lineWidth: 0.5))
+            .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.05), radius: 6, y: 2)
+    }
+}
+
+extension View {
+    func cardBackground() -> some View { modifier(CardBackground()) }
+}
+
+/// 小胶囊标签（温度、百分比等次要信息）
+struct Badge: View {
+    let text: String
+    var tint: Color? = nil
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.medium).monospacedDigit())
+            .foregroundStyle(tint ?? .secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background((tint ?? .secondary).opacity(0.12), in: .capsule)
+    }
+}
+
+/// 状态点 + 文字（运行中 / 在线 / 已停止）
+struct StatusLabel: View {
+    enum State { case ok, off, bad, warn, busy }
+    let text: String
+    let state: State
+    var color: Color {
+        switch state {
+        case .ok: .green
+        case .off: .secondary
+        case .bad: .red
+        case .warn: .orange
+        case .busy: .accentColor
+        }
+    }
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)
+            Text(text).foregroundStyle(state == .off ? .secondary : color)
+        }
+        .font(.callout)
+    }
+}
+
+struct StatusDotStyle: LabelStyle {
+    let color: Color
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            configuration.title.font(.caption.weight(.medium)).foregroundStyle(color)
+        }
+    }
+}
+
+/// 大号数字（SF Pro Rounded，像"健身"和"健康"）
+struct BigNumber: View {
+    let value: String
+    let unit: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(value).font(.system(size: 34, weight: .semibold, design: .rounded)).monospacedDigit()
+                .contentTransition(.numericText())
+            Text(unit).font(.callout).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// 两列键值表
+struct KV: View {
+    let rows: [(LocalizedStringKey, String)]
+    var body: some View {
+        Grid(alignment: .leading, verticalSpacing: 6) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                GridRow {
+                    Text(r.0).foregroundStyle(.secondary)
+                    Text(r.1).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                        .lineLimit(1).truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
+                .font(.callout)
+            }
+        }
+    }
+}
+
+/// 应用图标风格的方块（iOS/macOS 图标的圆角比例 ≈ 0.225），白色符号 + 渐变底色
+struct AppTile: View {
+    let symbol: String
+    let color: Color
+    var size: CGFloat = 44
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.46, weight: .medium))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(color.gradient, in: .rect(cornerRadius: size * 0.225, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+            .shadow(color: color.opacity(0.25), radius: 3, y: 1)
+            .accessibilityHidden(true)
+    }
+}
+
+/// 空状态（页面内）
+struct EmptyNote: View {
+    let text: LocalizedStringKey
+    var body: some View {
+        Text(text).font(.callout).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.vertical, 14)
+    }
+}
+
+// MARK: - 界面内反馈（Toast）：操作结果放在界面里，不弹 alert
+
+@MainActor @Observable
+final class Toasts {
+    static let shared = Toasts()
+    struct Item: Identifiable, Equatable { let id = UUID(); let text: String; let isError: Bool }
+    var current: Item?
+
+    func show(_ text: String, error: Bool = false, seconds: Double = 3) {
+        let item = Item(text: text, isError: error)
+        current = item
+        Task { try? await Task.sleep(for: .seconds(seconds)); if current == item { current = nil } }
+    }
+    func error(_ e: Error) { show(e.localizedDescription, error: true, seconds: 6) }
+}
+
+struct ToastOverlay: ViewModifier {
+    @State private var toasts = Toasts.shared
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            if let t = toasts.current {
+                Label(t.text, systemImage: t.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .font(.callout)
+                    .symbolRenderingMode(.multicolor)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .glassEffect(.regular, in: .capsule)   // 浮在内容上的功能层：允许玻璃
+                    .padding(.bottom, 24)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .id(t.id)
+            }
+        }
+        .animation(.smooth(duration: 0.3), value: toasts.current)
+    }
+}
+
+extension View {
+    func toastOverlay() -> some View { modifier(ToastOverlay()) }
+}
+
+/// 执行一个写操作：成功提示 / 失败报错
+@MainActor
+func perform(_ success: String?, _ work: @escaping () async throws -> Void) {
+    Task {
+        do {
+            try await work()
+            if let success { Toasts.shared.show(success) }
+        } catch {
+            Toasts.shared.error(error)
+        }
+    }
+}

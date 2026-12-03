@@ -63,6 +63,12 @@ struct MenuBarPanel: View {
                     NSApp.activate()
                 }
                 .buttonStyle(.glassProminent)
+                Button("New Chat") {
+                    openWindow(id: "main")
+                    AppState.shared.newChat()
+                    NSApp.activate()
+                }
+                .buttonStyle(.glass)
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
                     .buttonStyle(.glass)
