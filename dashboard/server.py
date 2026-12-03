@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Spark Dashboard 后端：DGX Dashboard 的轻量替代。
 # 系统/网络监控 + Ollama / vLLM 模型管理 + Docker 管理，经 Caddy (端口 11000) 统一对外。
-import glob, html, pwd, signal, http.client, json, os, re, shlex, shutil, socket, subprocess, threading, time
-import urllib.request, uuid, xml.etree.ElementTree as ET
+import glob, hashlib, html, pwd, secrets, signal, http.client, json, os, re, shlex, shutil, socket, subprocess, threading, time
+import base64, tempfile, urllib.parse, urllib.request, uuid, xml.etree.ElementTree as ET
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote, urlencode
 
@@ -588,9 +588,15 @@ def docker_run(spec):
 def containers():
     out = []
     for c in docker("GET", "/containers/json?all=1", timeout=5):
+        labels = dict(c.get("Labels") or {})
+        # 手动 docker run 起来的 vLLM 容器没有 spark.* 标签：按镜像 + "vllm serve <模型>" 命令识别
+        if "spark.vllm" not in labels and "spark.engine" not in labels and c["Image"].startswith(VLLM_IMAGE + ":"):
+            m = re.search(r"\bvllm serve (?:--model[ =])?([^\s-]\S*)", c.get("Command") or "")
+            if m:
+                labels.update({"spark.vllm": "1", "spark.model": m.group(1), "spark.external": "1"})
         out.append({"id": c["Id"][:12], "name": c["Names"][0].lstrip("/"), "image": c["Image"],
                     "state": c["State"], "status": c["Status"], "created": c["Created"],
-                    "labels": c.get("Labels") or {},
+                    "labels": labels,
                     "ports": sorted({p["PublicPort"] for p in c.get("Ports", []) if p.get("PublicPort")})})
     return out
 
@@ -1545,6 +1551,160 @@ def remote_run(srv, script, timeout=30):
     return r.returncode, r.stdout, r.stderr.strip()
 
 
+# ---------- Spark Agents 回复里的文件链接：下载本机或远程服务器上的文件（目录打包成 .tar.gz） ----------
+def agent_file(h, q):
+    target, path, cwd = q.get("target") or "local", (q.get("path") or "").strip(), (q.get("cwd") or "~").strip()
+    if not path or "\0" in path or "\0" in cwd:
+        return h._json({"error": "missing path"}, 400)
+    inline = q.get("inline") == "1"
+    if target == "local":
+        p = os.path.expanduser(path)
+        if not os.path.isabs(p):
+            p = os.path.join(os.path.expanduser(cwd), p)
+        p = os.path.realpath(p)
+        if os.path.isdir(p):
+            kind, size = "dir", None
+            cmd = ["tar", "-czf", "-", "-C", os.path.dirname(p) or "/", os.path.basename(p) or "."]
+        elif os.path.isfile(p):
+            kind, size, cmd = "file", os.path.getsize(p), None
+        else:
+            return h._json({"error": f"not found: {path}"}, 404)
+    else:
+        srv = next((x for x in servers() if x["name"] == target), None)
+        if not srv:
+            return h._json({"error": f"unknown server {target}"}, 404)
+        q_ = shlex.quote
+        # ~ 开头的路径交给远程 shell 展开；相对路径相对会话目录
+        rp = ('"$HOME"' + q_(path[1:]) if path.startswith("~") else q_(path))
+        rc = ('"$HOME"' + q_(cwd[1:]) if cwd.startswith("~") else q_(cwd))
+        probe = f'cd {rc} 2>/dev/null || cd; p={rp}; p=$(readlink -f -- "$p") || exit 3; ' \
+                'if [ -d "$p" ]; then echo "dir $p"; elif [ -f "$p" ]; then echo "file $(stat -c %s -- "$p") $p"; else exit 3; fi'
+        try:
+            r = subprocess.run(ssh_cmd(srv, probe), capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            return h._json({"error": f"{target} did not answer"}, 504)
+        if r.returncode or not r.stdout.strip():
+            return h._json({"error": f"not found on {target}: {path}"}, 404)
+        parts = r.stdout.strip().split(" ", 2) if r.stdout.startswith("file ") else r.stdout.strip().split(" ", 1)
+        if parts[0] == "file":
+            kind, size, p = "file", int(parts[1]), parts[2]
+            cmd = ssh_cmd(srv, f"cat -- {q_(p)}")
+        else:
+            kind, size, p = "dir", None, parts[1]
+            cmd = ssh_cmd(srv, f"tar -czf - -C {q_(os.path.dirname(p) or '/')} {q_(os.path.basename(p) or '.')}")
+    name = (os.path.basename(p.rstrip("/")) or "download") + (".tar.gz" if kind == "dir" else "")
+    if q.get("check") == "1":
+        return h._json({"name": name, "size": size, "dir": kind == "dir", "path": p})
+    ctype = "application/gzip" if kind == "dir" else "application/octet-stream"
+    if inline and kind == "file":
+        import mimetypes
+        ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/json", "application/xml", "application/javascript"):
+            ctype = "text/plain; charset=utf-8"  # 文本一律按纯文本显示，不在本站执行 HTML/JS
+    h.send_response(200)
+    h.send_header("Content-Type", ctype)
+    h.send_header("Content-Disposition", f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(name)}")
+    h.send_header("X-Content-Type-Options", "nosniff")
+    h.send_header("Content-Security-Policy", "sandbox")
+    h.send_header("Cache-Control", "no-store")
+    if size is not None:
+        h.send_header("Content-Length", str(size))
+    h.end_headers()
+    proc = None
+    try:
+        if cmd is None:
+            with open(p, "rb") as f:
+                shutil.copyfileobj(f, h.wfile, 1 << 20)
+        else:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            shutil.copyfileobj(proc.stdout, h.wfile, 1 << 20)
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    finally:
+        if proc:
+            proc.kill()
+            proc.wait()
+
+
+# ---------- Spark Agents 拖拽上传：文件临时放到会话所在机器，24 小时后自动删除 ----------
+UPLOAD_TTL_MIN = 24 * 60
+UPLOAD_MAX = 4 << 30
+UPLOAD_LOCAL = os.path.expanduser("~/.cache/spark/uploads")  # 本机 /tmp 是内存盘，放磁盘上
+
+
+def clean_local_uploads():
+    try:
+        now = time.time()
+        for e in os.scandir(UPLOAD_LOCAL):
+            if now - e.stat(follow_symlinks=False).st_mtime > UPLOAD_TTL_MIN * 60:
+                shutil.rmtree(e.path, ignore_errors=True) if e.is_dir(follow_symlinks=False) else os.unlink(e.path)
+    except OSError:
+        pass
+
+
+def _upload_name(raw):
+    raw = raw or ""
+    try:  # 未经百分号编码的 UTF-8 文件名会被按 latin-1 解出来
+        raw = raw.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        pass
+    name = os.path.basename(raw.replace("\\", "/")).strip()
+    name = re.sub(r"[\x00-\x1f]", "_", name)[:180].lstrip("-")
+    return name if name not in ("", ".", "..") else "file"
+
+
+def agent_upload(h, q, length):
+    target, name = q.get("target") or "local", _upload_name(q.get("name"))
+    if length <= 0:
+        return h._json({"error": "empty file"}, 400)
+    if length > UPLOAD_MAX:
+        return h._json({"error": f"file is larger than {UPLOAD_MAX >> 30} GB"}, 413)
+    tok = secrets.token_hex(6)
+
+    def pump(write):
+        left = length
+        while left > 0:
+            chunk = h.rfile.read(min(left, 1 << 20))
+            if not chunk:
+                raise OSError("upload interrupted")
+            write(chunk)
+            left -= len(chunk)
+
+    if target == "local":
+        os.makedirs(UPLOAD_LOCAL, mode=0o700, exist_ok=True)
+        os.chmod(UPLOAD_LOCAL, 0o700)
+        clean_local_uploads()
+        d = os.path.join(UPLOAD_LOCAL, tok)
+        os.mkdir(d, 0o700)
+        dest = os.path.join(d, name)
+        try:
+            with open(dest, "wb") as f:
+                pump(f.write)
+        except OSError as e:
+            shutil.rmtree(d, ignore_errors=True)
+            return h._json({"error": str(e)}, 400)
+    else:
+        srv = next((x for x in servers() if x["name"] == target), None)
+        if not srv:
+            return h._json({"error": f"unknown server {target}"}, 404)
+        qn = shlex.quote(name)
+        script = (f'r="${{TMPDIR:-/tmp}}/spark-uploads-$(id -u)"; umask 077; mkdir -p "$r" && chmod 700 "$r" || exit 1; '
+                  f'find "$r" -mindepth 1 -maxdepth 1 -mmin +{UPLOAD_TTL_MIN} -exec rm -rf {{}} + 2>/dev/null; '
+                  f'd="$r/{tok}"; mkdir "$d" && cat > "$d"/{qn} && printf "%s\\n" "$d"/{qn}')
+        p = subprocess.Popen(ssh_cmd(srv, script), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            pump(p.stdin.write)
+            p.stdin.close()
+            out, err = p.communicate(timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            p.kill()
+            return h._json({"error": f"upload to {target} failed: {e}"}, 502)
+        if p.returncode or not out.strip():
+            return h._json({"error": f"upload to {target} failed: " + err.decode(errors="replace").strip()[-200:]}, 502)
+        dest = out.decode().strip().splitlines()[-1]
+    return h._json({"path": dest, "name": name, "size": length, "target": target})
+
+
 def server_add(body):
     host = (body.get("host") or "").strip()
     user = (body.get("user") or "").strip()
@@ -2110,6 +2270,100 @@ def router_routes():
     return routes
 
 
+# ---------- 视频输入：TensorFold 的原生 CUDA 引擎（至 v1.2.10）对 Flash Next 只收图片，video_url 会被 400 拒绝 ----------
+# 路由器把 video_url 部分在本机用 ffmpeg 抽帧，展开成 Qwen-VL 视频的同一写法：每帧前写 "<t seconds>"，帧作为图片。
+# 只接受 data: URL（不替客户端去抓远程地址，分享链接也走这里）。请求可带 video_fps / video_max_frames 覆盖默认值。
+VIDEO_FPS, VIDEO_MAX_FRAMES, VIDEO_MAX_BYTES, VIDEO_MAX_IMAGES, VIDEO_EDGE = 2.0, 32, 512 << 20, 50, 896
+
+
+class VideoError(Exception):
+    pass
+
+
+def _video_url(part):
+    if not isinstance(part, dict):
+        return None
+    t = part.get("type")
+    if t in ("video_url", "input_video"):
+        v = part.get("video_url") or part.get("input_video") or {}
+        return v.get("url") if isinstance(v, dict) else v
+    if t == "video":
+        v = part.get("video")
+        return v.get("url") if isinstance(v, dict) else v
+    return None
+
+
+def _video_frames(url, fps, max_frames):
+    if not isinstance(url, str) or not url.startswith("data:") or "," not in url:
+        raise VideoError("video_url must be a data: URL (data:video/mp4;base64,...); remote video URLs are not fetched")
+    head, data = url.split(",", 1)
+    try:
+        raw = base64.b64decode(data, validate=False) if ";base64" in head else urllib.parse.unquote_to_bytes(data)
+    except Exception:
+        raise VideoError("video_url: bad base64")
+    if not raw or len(raw) > VIDEO_MAX_BYTES:
+        raise VideoError(f"video is empty or larger than {VIDEO_MAX_BYTES >> 20} MiB")
+    with tempfile.TemporaryDirectory(prefix="spark-video-") as d:
+        src = os.path.join(d, "in")
+        with open(src, "wb") as f:
+            f.write(raw)
+        p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "format=duration:stream=duration",
+                            "-of", "json", src], capture_output=True, text=True, timeout=60)
+        try:
+            info = json.loads(p.stdout or "{}")
+            dur = float((info.get("streams") or [{}])[0].get("duration") or (info.get("format") or {}).get("duration") or 0)
+        except (ValueError, TypeError):
+            dur = 0
+        if p.returncode != 0 or not (info.get("streams") or []):
+            raise VideoError("video could not be decoded (no video stream)")
+        n = max(1, min(max_frames, int(dur * fps) if dur > 0 else max_frames))
+        rate = n / dur if dur > 0 else fps  # 太长的视频改为在全片上均匀取 max_frames 帧
+        e = VIDEO_EDGE
+        vf = f"fps={rate:.6f},scale='if(gte(iw,ih),min({e},iw),-2)':'if(gte(iw,ih),-2,min({e},ih))'"
+        r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", src, "-an", "-vf", vf, "-frames:v", str(n),
+                            "-q:v", "3", os.path.join(d, "f%04d.jpg")], capture_output=True, text=True, timeout=600)
+        files = sorted(x for x in os.listdir(d) if x.endswith(".jpg"))
+        if r.returncode != 0 or not files:
+            raise VideoError("video could not be decoded: " + (r.stderr.strip().splitlines() or ["no frames"])[-1][:200])
+        out = []
+        for i, name in enumerate(files):
+            with open(os.path.join(d, name), "rb") as f:
+                out.append(((i + 0.5) / rate, base64.b64encode(f.read()).decode()))
+        return dur, out
+
+
+def expand_videos(body):
+    """把消息里的视频部分展开成带时间戳的帧图片；返回展开的视频个数。"""
+    msgs = body.get("messages")
+    if not isinstance(msgs, list):
+        return 0
+    fps = float(body.pop("video_fps", None) or VIDEO_FPS)
+    max_frames = int(body.pop("video_max_frames", None) or VIDEO_MAX_FRAMES)
+    parts = [(m, i, p) for m in msgs if isinstance(m, dict) and isinstance(m.get("content"), list) for i, p in enumerate(m["content"])]
+    videos = [x for x in parts if _video_url(x[2]) is not None]
+    if not videos:
+        return 0
+    images = sum(1 for _, _, p in parts if isinstance(p, dict) and p.get("type") in ("image_url", "input_image", "image"))
+    per = max(1, min(max_frames, (VIDEO_MAX_IMAGES - images) // len(videos)))
+    if images + len(videos) > VIDEO_MAX_IMAGES:
+        raise VideoError(f"too many images and videos in one request (at most {VIDEO_MAX_IMAGES} pictures after frame sampling)")
+    repl = {}
+    for m, i, p in videos:
+        dur, frames = _video_frames(_video_url(p), max(0.05, min(fps, 8.0)), per)
+        new = [{"type": "text", "text": f"<video: {dur:.1f} seconds, {len(frames)} frames>"}]
+        for t, b64 in frames:
+            new.append({"type": "text", "text": f"<{t:.1f} seconds>"})
+            new.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + b64}})
+        repl[(id(m), i)] = new
+    for m in msgs:
+        if isinstance(m, dict) and isinstance(m.get("content"), list):
+            c = []
+            for i, p in enumerate(m["content"]):
+                c.extend(repl.get((id(m), i), [p]))
+            m["content"] = c
+    return len(videos)
+
+
 class RouterHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"  # 流式响应直接写到连接关闭
 
@@ -2145,8 +2399,15 @@ class RouterHandler(BaseHTTPRequestHandler):
             target = router_routes().get(body.get("model"))
         if not target:
             return self._send_json({"error": {"message": f"model {body.get('model')!r} is not running"}}, 404)
-        base, real_id, _ = target
+        base, real_id, src = target
         body["model"] = real_id
+        if src.startswith("tensorfold"):
+            try:
+                expand_videos(body)
+            except VideoError as e:
+                return self._send_json({"error": {"message": str(e), "type": "invalid_request_error"}}, 400)
+            except (subprocess.TimeoutExpired, OSError) as e:
+                return self._send_json({"error": {"message": f"video decoding failed: {e}"}}, 400)
         host, port = base.split("//")[1].split(":")
         path = self.path if self.path.startswith("/v1/") else "/v1" + self.path
         conn = http.client.HTTPConnection(host, int(port), timeout=3600)
@@ -2185,6 +2446,190 @@ def screen_state():
     if bl:
         lit = read_file(os.path.join(bl, "brightness"), "0") != "0" and read_file(os.path.join(bl, "bl_power"), "0") == "0"
     return {"off": os.path.exists(SCREEN_FLAG), "lit": lit, "service": run("systemctl", "is-active", "lid-backlight").strip() == "active"}
+
+
+# ---------- 分享链接：Gradio 公网隧道（share_tunnel.py）→ 分享网关（share_gateway.py，用户服务 spark-share）----------
+# 每个链接：权限（view 必选 + chat / manage / full）、有效期（最长 7 天）、可选密码（PBKDF2 加盐哈希），可随时作废。
+# 网关逐个请求检查权限；经网关来的请求带 X-Spark-Share 头，不能访问这里的管理接口。
+
+SHARES_FILE = os.path.join(CONF, "shares.json")
+SHARE_STATE = os.path.join(HOME, ".local/share/spark/shares")
+SHARE_PY = os.path.join(HOME, ".local/share/spark/share-venv/bin/python")
+SHARE_PERMS = ("view", "chat", "manage", "full")
+SHARE_SERVICES = ("webui", "opencode")  # 完全控制链接的附加隧道（这两个不支持子路径）
+share_lock = threading.Lock()
+
+
+def shares():
+    return _read_json(SHARES_FILE, [])
+
+
+def save_shares(lst):
+    os.makedirs(CONF, exist_ok=True)
+    tmp = SHARES_FILE + ".tmp"
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        json.dump(lst, f)
+    os.replace(tmp, SHARES_FILE)
+
+
+def _share_unit(lid, svc=None):
+    return f"spark-share-{lid}" + (f"-{svc}" if svc else "")
+
+
+def _share_url_file(lid, svc=None):
+    return os.path.join(SHARE_STATE, f"{lid}.{svc}.url" if svc else f"{lid}.url")
+
+
+def share_tunnel_active(lid, svc=None):
+    return subprocess.run(["systemctl", "--user", "is-active", _share_unit(lid, svc)], capture_output=True, text=True,
+                          env={**os.environ, **USER_ENV}).stdout.strip() in ("active", "activating")
+
+
+def share_start_tunnel(lid, svc=None):
+    if share_tunnel_active(lid, svc):
+        return
+    try:
+        os.remove(_share_url_file(lid, svc))
+    except OSError:
+        pass
+    subprocess.run(["systemd-run", "--user", "--unit", _share_unit(lid, svc), "--collect", "-q",
+                    "-p", "Restart=on-failure", "-p", "RestartSec=15",
+                    SHARE_PY, os.path.join(HERE, "share_tunnel.py"), lid, *([svc] if svc else [])],
+                   env={**os.environ, **USER_ENV}, capture_output=True, timeout=30)
+
+
+def share_stop_tunnel(lid, svc="all"):
+    for s in ((None, *SHARE_SERVICES) if svc == "all" else (svc,)):
+        if share_tunnel_active(lid, s):
+            subprocess.run(["systemctl", "--user", "stop", _share_unit(lid, s)], env={**os.environ, **USER_ENV},
+                           capture_output=True, timeout=30)
+        try:
+            os.remove(_share_url_file(lid, s))
+        except OSError:
+            pass
+
+
+def share_sync_services(rec):
+    """完全控制的链接给 Open WebUI / opencode 各开一条隧道；没有完全控制就关掉。"""
+    for s in SHARE_SERVICES:
+        if "full" in rec.get("perms", []):
+            share_start_tunnel(rec["id"], s)
+        elif share_tunnel_active(rec["id"], s) or os.path.exists(_share_url_file(rec["id"], s)):
+            share_stop_tunnel(rec["id"], s)
+
+
+def share_view():
+    now, out = time.time(), []
+    for x in shares():
+        url = read_file(os.path.join(SHARE_STATE, f"{x['id']}.url")).strip()
+        stats = _read_json(os.path.join(SHARE_STATE, f"{x['id']}.stats"), {})
+        status = "revoked" if x.get("revoked") else "expired" if now > x["expires"] else "active" if url and share_tunnel_active(x["id"]) else "starting"
+        out.append({"id": x["id"], "name": x.get("name"), "created": x["created"], "expires": x["expires"], "perms": x["perms"],
+                    "password": bool(x.get("pw")), "status": status, "url": url if status == "active" else None,
+                    "visits": stats.get("visits", 0), "last": stats.get("last"), "ips": stats.get("ips", [])[-5:]})
+    return sorted(out, key=lambda x: -x["created"])
+
+
+def share_create(body):
+    if not os.path.exists(SHARE_PY):
+        raise RuntimeError("Gradio is not installed: python3 -m venv ~/.local/share/spark/share-venv && "
+                           "~/.local/share/spark/share-venv/bin/pip install gradio")
+    hours = float(body.get("hours") or 24)
+    if not 0.25 <= hours <= 168:
+        raise RuntimeError("the link can be valid for 15 minutes to 7 days")
+    perms = sorted({"view", *[p for p in body.get("perms") or [] if p in SHARE_PERMS]}, key=SHARE_PERMS.index)
+    name = re.sub(r"[\x00-\x1f<>]", "", (body.get("name") or "").strip())[:60]
+    pw = body.get("password") or ""
+    rec = {"id": secrets.token_hex(6), "name": name, "created": time.time(), "expires": time.time() + hours * 3600,
+           "perms": perms, "pw": None, "revoked": False}
+    if pw:
+        rec["pw"] = _share_pw(pw)
+    with share_lock:
+        save_shares(shares() + [rec])
+    ensure_share_gateway()
+    share_start_tunnel(rec["id"])
+    threading.Thread(target=share_sync_services, args=(rec,), daemon=True).start()
+    for _ in range(40):  # 等隧道拿到公网地址
+        if read_file(os.path.join(SHARE_STATE, f"{rec['id']}.url")).strip():
+            break
+        time.sleep(0.5)
+    return next(x for x in share_view() if x["id"] == rec["id"])
+
+
+def _share_pw(pw):
+    if not 4 <= len(pw) <= 128:
+        raise RuntimeError("password must be 4-128 characters")
+    salt = secrets.token_bytes(16)
+    return {"salt": salt.hex(), "iter": 200000, "hash": hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 200000).hex()}
+
+
+def share_update(body):
+    """修改有效链接：权限、剩余有效期（从现在起，最长 7 天）、密码（保持 / 设置新密码 / 去掉）、名称。
+    网关每个请求都读最新配置，改完立即生效，地址不变；改密码会让已登录的访问者重新输入。"""
+    with share_lock:
+        lst = shares()
+        rec = next((x for x in lst if x["id"] == body.get("id")), None)
+        if not rec or rec.get("revoked") or time.time() > rec["expires"]:
+            raise RuntimeError("this link is no longer active")
+        if body.get("perms") is not None:
+            rec["perms"] = sorted({"view", *[p for p in body["perms"] if p in SHARE_PERMS]}, key=SHARE_PERMS.index)
+        if body.get("hours") is not None:
+            hours = float(body["hours"])
+            if not 0.25 <= hours <= 168:
+                raise RuntimeError("the link can be valid for 15 minutes to 7 days")
+            rec["expires"] = time.time() + hours * 3600
+        mode = body.get("password_mode") or "keep"
+        if mode == "set":
+            rec["pw"] = _share_pw(body.get("password") or "")
+        elif mode == "clear":
+            rec["pw"] = None
+        if body.get("name") is not None:
+            rec["name"] = re.sub(r"[\x00-\x1f<>]", "", body["name"].strip())[:60]
+        save_shares(lst)
+    threading.Thread(target=share_sync_services, args=(dict(rec),), daemon=True).start()
+    return next(x for x in share_view() if x["id"] == rec["id"])
+
+
+def share_revoke(lid, remove=False):
+    with share_lock:
+        lst = shares()
+        rec = next((x for x in lst if x["id"] == lid), None)
+        if not rec:
+            raise RuntimeError("unknown link")
+        rec["revoked"] = True
+        if remove:
+            lst = [x for x in lst if x["id"] != lid]
+        save_shares(lst)
+    share_stop_tunnel(lid)
+    if remove:
+        try:
+            os.remove(os.path.join(SHARE_STATE, f"{lid}.stats"))
+        except OSError:
+            pass
+    return share_view()
+
+
+def ensure_share_gateway():
+    subprocess.run(["systemctl", "--user", "start", "spark-share"], env={**os.environ, **USER_ENV}, capture_output=True, timeout=30)
+
+
+def share_loop():
+    """到期就关隧道；有效链接的隧道不在（如重启后）就重新建立（地址会变）。"""
+    while True:
+        clean_local_uploads()  # 顺便清理超过 24 小时的上传文件
+        try:
+            now = time.time()
+            for x in shares():
+                live = not x.get("revoked") and now < x["expires"]
+                if live:
+                    ensure_share_gateway()
+                    share_start_tunnel(x["id"])
+                    share_sync_services(x)
+                elif share_tunnel_active(x["id"]) or any(share_tunnel_active(x["id"], s) for s in SHARE_SERVICES):
+                    share_stop_tunnel(x["id"])
+        except Exception:
+            pass
+        time.sleep(30)
 
 
 PL1_OFF_FLAG = os.path.join(CONF, "pl1_boost_off")
@@ -2496,6 +2941,7 @@ sampler = Sampler()
 if os.path.exists(SERVERS_FILE):
     write_ssh_config(servers())
 threading.Thread(target=remote_poll_loop, daemon=True).start()
+threading.Thread(target=share_loop, daemon=True).start()
 
 
 # ---------- HTTP ----------
@@ -2538,6 +2984,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if p == "/api/stats":
                 self._json(sampler.data)
+            elif p == "/api/agents/file":
+                agent_file(self, q)  # 分享链接：网关只放行“完全控制”
             elif p == "/api/jobs":
                 self._json(list_jobs())
             elif p == "/api/ollama/models":
@@ -2558,6 +3006,10 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/api/hf/search":
                 query, task = q.get("q", ""), q.get("task", "llm")
                 self._json(cached(("hf", query, task), 300, lambda: hf_search(query, task)))
+            elif p == "/api/share":
+                if self.headers.get("X-Spark-Share"):
+                    return self._json({"error": "not allowed from a shared link"}, 403)
+                self._json(share_view())
             elif p == "/api/agents":
                 self._json(agents_view(refresh=q.get("refresh") == "1"))
             elif p == "/api/servers":
@@ -2647,9 +3099,16 @@ class Handler(BaseHTTPRequestHandler):
         # 自定义请求头挡住跨站请求（其他网页无法不经 CORS 预检就带上它）
         if not self._host_ok():
             return
+        if self.path.startswith("/api/share") and self.headers.get("X-Spark-Share"):
+            return self._json({"error": "not allowed from a shared link"}, 403)
         if self.headers.get("X-Spark") != "1":
             return self.send_error(403)
         length = int(self.headers.get("Content-Length") or 0)
+        if urlparse(self.path).path == "/api/agents/upload":  # 原始文件字节，不是 JSON
+            try:
+                return agent_upload(self, {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}, length)
+            except Exception as e:
+                return self._json({"error": str(e)}, 500)
         body = json.loads(self.rfile.read(length) or b"{}")
         path = urlparse(self.path).path
         try:
@@ -2722,6 +3181,12 @@ class Handler(BaseHTTPRequestHandler):
                     open(SCREEN_FLAG, "w").close()
                 elif os.path.exists(SCREEN_FLAG):
                     os.remove(SCREEN_FLAG)
+            elif path == "/api/share/create":
+                return self._json(share_create(body))
+            elif path == "/api/share/update":
+                return self._json(share_update(body))
+            elif path == "/api/share/revoke":
+                return self._json(share_revoke(body.get("id"), remove=bool(body.get("remove"))))
             elif path == "/api/boost":
                 # 由 root 运行的 spark-pl1d 读取这个开关文件
                 if body.get("on"):

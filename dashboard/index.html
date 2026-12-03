@@ -259,6 +259,25 @@
            width: min(1100px, 94vw); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
   dialog.narrow { width: min(520px, 94vw); }
   dialog::backdrop { background: rgba(0,0,0,.45); }
+  /* 分享 */
+  .share-link { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; background: var(--sunken); }
+  .share-link.off { opacity: .6; }
+  .share-link .row1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .share-link .url { display: flex; gap: 6px; margin: 8px 0 6px; }
+  .share-link .url input { flex: 1; min-width: 0; height: 32px; }
+  .perm-opts { display: grid; gap: 6px; margin: 4px 0 12px; }
+  .perm-opts label { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-weight: 400; }
+  .perm-opts label b { display: block; font-size: 13px; } .perm-opts label small { color: var(--muted); font-size: 12px; }
+  .perm-opts label.danger b { color: var(--bad); }
+  .perm-opts input { width: auto; margin-top: 3px; }
+  .hours { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .hours button.on { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
+  .share-banner { display: none; align-items: center; gap: 10px; padding: 8px 16px; font-size: 13px; background: var(--accent-soft);
+                  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  body.shared .share-banner { display: flex; }
+  body.shared .share-only-owner { display: none !important; }
+  body.shared:not(.sh-full) [data-tab="terminal"], body.shared:not(.sh-full) [data-tab="agents"],
+  body.shared:not(.sh-full) .owner-full { display: none !important; }
   .dlg-h { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
   .dlg-b { padding: 18px; }
   dialog pre { margin: 0; padding: 14px 18px; max-height: 70vh; overflow: auto; font: 12px/1.5 "Ubuntu Mono", ui-monospace, monospace;
@@ -297,6 +316,7 @@
   <symbol id="i-term" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12 17h7"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></symbol>
 </svg>
+<div class="share-banner" id="share-banner"></div>
 <header class="top"><div class="top-in">
   <div class="brand"><span class="logo"></span>Spark <small id="hostname"></small></div>
   <nav class="tabs" id="tabs">
@@ -656,6 +676,23 @@
   <pre id="logs-body"></pre>
 </dialog>
 
+<dialog id="share" class="narrow" style="width:min(640px,96vw)">
+  <div class="dlg-h"><b data-i18n="shareTitle"></b><span class="grow"></span><button class="b sm ghost" onclick="shareDlg.close()" data-i18n="close"></button></div>
+  <div class="dlg-b">
+    <p class="note" style="margin:0 0 14px" data-i18n="shareIntro"></p>
+    <label data-i18n="shareName"></label><input id="share-name" data-i18n-ph="shareNamePh" maxlength="60">
+    <label style="margin-top:12px;display:block" data-i18n="shareValid"></label>
+    <div class="hours" id="share-hours"></div>
+    <label data-i18n="sharePerms"></label>
+    <div class="perm-opts" id="share-perms"></div>
+    <label data-i18n="sharePw"></label><input id="share-pw" type="text" autocomplete="off" data-i18n-ph="sharePwPh">
+    <div id="share-warn" style="margin-top:10px"></div>
+    <div style="margin-top:14px;display:flex;gap:8px;align-items:center"><button class="b primary" id="share-btn" onclick="shareCreate()" data-i18n="shareCreate"></button><span class="note" id="share-msg"></span></div>
+    <h3 style="margin:22px 0 10px;font-size:14px" data-i18n="shareLinks"></h3>
+    <div id="share-list"></div>
+  </div>
+</dialog>
+
 <dialog id="deploy" class="narrow">
   <div class="dlg-h"><b data-i18n="deployTitle"></b><span class="grow"></span><button class="b sm ghost" onclick="deployDlg.close()" data-i18n="close"></button></div>
   <div class="dlg-b">
@@ -811,6 +848,24 @@ const I18N = {
     rdStarted: "Deployment started. Progress shows in the list; when ready it is available at http://127.0.0.1:{0}/v1.",
     rdInstalling: "Installing", rdPending: "Pending", rdConfirmRemove: "Stop and remove this deployment? (Downloaded files stay on the server.)",
     tfRemoteNote: "Remote servers: TensorFold needs a GB10/N1X (aarch64) GPU and Docker, so it can't run on: {0}.", dockerRemoteNote: "Remote Docker is not available on: {0} (no Docker permission). Use the vLLM / Ollama remote deploy instead.",
+    share: "Share", shareSub: "Share this Spark through a temporary public link", shareTitle: "Share this Spark",
+    shareIntro: "Creates a public https link through a Gradio tunnel. Pick what visitors may do, how long the link lives (up to 7 days) and an optional password. You can turn a link off at any time.",
+    shareName: "Name (only you see it)", shareNamePh: "e.g. Lab demo", shareValid: "Valid for", hoursCustom: "hours", sharePerms: "Visitors can",
+    sharePw: "Password (optional, only for this link)", sharePwPh: "Leave empty for no password", shareCreate: "Create link", shareCreating: "Opening the tunnel…",
+    shareCreated: "Link created and copied to the clipboard.", shareStarting: "Link created; the tunnel is still starting.", shareLinks: "Links",
+    shareNone: "No links yet.", shareActive: "Active", shareStartingS: "Starting", shareExpired: "Expired", shareRevoked: "Turned off",
+    shareUnnamed: "Unnamed link", sharePwShort: "Password", shareNoPw: "No password", shareRevoke: "Turn off", shareVisits: "{0} requests",
+    shareExpiresIn: "expires in {0}", shareConfirmRevoke: "Turn this link off now? Anyone using it loses access immediately.",
+    perm_view: "View", perm_viewD: "See the dashboard pages and live status. No actions, terminals, tokens or logs.",
+    perm_chat: "Chat with models", perm_chatD: "A simple chat page and an OpenAI-compatible API for the models that are running.",
+    perm_manage: "Manage models", perm_manageD: "Deploy / stop models, download models, start / stop existing containers. Cannot create containers, power off or change the network.",
+    perm_full: "Full control", perm_fullD: "Same as you: terminals, Claude Code / Codex, JupyterLab, VS Code, Docker, power. Only for people you fully trust.",
+    shareFullWarn: "Full control gives the visitor a shell on this machine. Keep the link short-lived.",
+    shareFullNoPw: "Full control WITHOUT a password lets anyone who sees the link take over this machine. Add a password.",
+    shareNoPwWarn: "Without a password, anyone who gets the link can deploy and stop models.",
+    nHours: "{0} h", nDays: "{0} d", sharedView: "Shared access", shareEdit: "Edit", keepAsIs: "No change",
+    shareValidFromNow: "Valid for (from now)", sharePwLabel: "Password", pwKeep: "Keep", pwChange: "Change", pwAdd: "Add a password", pwRemove: "Remove",
+    sharePwNew: "New password (4+ characters)", shareUpdated: "Link updated — it applies right away (visitors may need to reload).", openChat: "Open chat", shareDenied: "This share link doesn't allow that.",
     termTab: "Terminal", termNew: "New terminal", termEmpty: "No terminal open", termEmptyNote: "Click \"New terminal\" to open a shell on this Spark or one of your servers. Terminals keep running in tmux when you close the tab.",
     termHide: "Hide", termEnd: "End", termBg: "Running in background:", termConfirmEnd: "End terminal {0}? Anything running in it stops.",
     agentsTab: "Agents", agTitle: "Claude Code & Codex",
@@ -937,6 +992,24 @@ const I18N = {
     rdStarted: "已开始部署。进度显示在列表里；就绪后可通过 http://127.0.0.1:{0}/v1 使用。",
     rdInstalling: "安装中", rdPending: "等待中", rdConfirmRemove: "停止并删除这个部署？（服务器上已下载的文件会保留）",
     tfRemoteNote: "远程服务器：TensorFold 需要 GB10/N1X（aarch64）GPU 和 Docker，所以不能在 {0} 上运行。", dockerRemoteNote: "远程 Docker 在 {0} 上不可用（没有 Docker 权限）。请改用 vLLM / Ollama 的远程部署。",
+    share: "分享", shareSub: "通过临时公网链接把这台 Spark 分享给别人", shareTitle: "分享这台 Spark",
+    shareIntro: "通过 Gradio 隧道生成一个公网 https 链接。可以选择对方能做什么、链接有效多久（最长 7 天）以及是否加密码，随时可以让链接失效。",
+    shareName: "名称（只有你能看到）", shareNamePh: "例如：组会演示", shareValid: "有效期", hoursCustom: "小时", sharePerms: "对方可以",
+    sharePw: "访问密码（可选，只对这个链接有效）", sharePwPh: "留空表示不需要密码", shareCreate: "生成链接", shareCreating: "正在建立隧道…",
+    shareCreated: "链接已生成，并已复制到剪贴板。", shareStarting: "链接已生成，隧道还在启动。", shareLinks: "已有链接",
+    shareNone: "还没有链接。", shareActive: "有效", shareStartingS: "启动中", shareExpired: "已过期", shareRevoked: "已失效",
+    shareUnnamed: "未命名链接", sharePwShort: "有密码", shareNoPw: "无密码", shareRevoke: "立即失效", shareVisits: "{0} 次请求",
+    shareExpiresIn: "{0} 后过期", shareConfirmRevoke: "让这个链接立即失效？正在使用的人会马上失去访问。",
+    perm_view: "只读查看", perm_viewD: "浏览面板各页面和实时状态；不能操作，看不到终端、token 和日志。",
+    perm_chat: "模型聊天", perm_chatD: "一个简易聊天页，以及正在运行的模型的 OpenAI 兼容接口。",
+    perm_manage: "模型管理", perm_manageD: "部署 / 停止模型、下载模型、启停已有容器；不能新建容器、关机或改网络。",
+    perm_full: "完全控制", perm_fullD: "与你本人相同：终端、Claude Code / Codex、JupyterLab、VS Code、Docker、电源。只分享给完全信任的人。",
+    shareFullWarn: "完全控制等于把这台机器的 shell 交给对方，请把有效期设短一些。",
+    shareFullNoPw: "不加密码的完全控制，任何看到链接的人都能接管这台机器。请加上密码。",
+    shareNoPwWarn: "不加密码的话，任何拿到链接的人都能部署和停止模型。",
+    nHours: "{0} 小时", nDays: "{0} 天", sharedView: "分享访问", shareEdit: "修改", keepAsIs: "不变",
+    shareValidFromNow: "有效期（从现在起）", sharePwLabel: "密码", pwKeep: "保持不变", pwChange: "改密码", pwAdd: "加密码", pwRemove: "去掉密码",
+    sharePwNew: "新密码（至少 4 个字符）", shareUpdated: "已修改，立即生效（对方刷新页面后界面会更新）。", openChat: "打开聊天", shareDenied: "这个分享链接不允许此操作。",
     termTab: "终端", termNew: "新建终端", termEmpty: "还没有打开终端", termEmptyNote: "点「新建终端」在这台 Spark 或你的服务器上打开一个 shell。关掉网页后终端会在 tmux 里继续运行。",
     termHide: "收起", termEnd: "结束", termBg: "后台运行中：", termConfirmEnd: "结束终端 {0}？其中正在运行的程序会停止。",
     agentsTab: "编程助手", agTitle: "Claude Code 与 Codex",
@@ -1004,6 +1077,7 @@ if (["en", "zh"].includes(qp.get("lang"))) lang = qp.get("lang");
 const t = (k, ...a) => (I18N[lang][k] ?? I18N.en[k] ?? k).replace(/\{(\d)\}/g, (_, i) => a[i]);
 
 function applyI18n() {
+  if (window.SPARK_SHARE) setTimeout(applyShareMode, 0);
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   document.querySelectorAll("[data-i18n]").forEach(el => el.textContent = t(el.dataset.i18n));
   document.querySelectorAll("[data-i18n-html]").forEach(el => el.innerHTML = t(el.dataset.i18nHtml));
@@ -1023,6 +1097,107 @@ const pct = v => v == null ? "–" : Math.round(v) + "<small>%</small>";
 const compact = n => n == null ? "–" : n >= 1e9 ? (n / 1e9).toFixed(1) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(n);
 const date = s => new Date(typeof s === "number" ? s * 1000 : s).toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US", { year: "numeric", month: "short", day: "numeric" });
 const icon = (name, cls = "i") => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
+
+// =============== 分享（Gradio 公网链接）===============
+const SH = window.SPARK_SHARE;  // 经分享链接打开时由分享网关注入：{perms, expires, name}
+function applyShareMode() {
+  if (!SH) return;
+  document.body.classList.add("shared", ...SH.perms.map(p => "sh-" + p));
+  const left = Math.max(0, SH.expires - Date.now() / 1000);
+  $("share-banner").innerHTML = `${icon("globe")}<b>${t("sharedView")}</b><span>${SH.perms.map(p => t("perm_" + p)).join(" · ")}</span>` +
+    `<span class="muted">${t("shareExpiresIn", fmtLeft(left))}</span>` +
+    (SH.perms.includes("chat") ? `<a class="b sm primary" href="/_share/chat">${t("openChat")}</a>` : "");
+}
+const fmtLeft = s => s >= 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h` : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.max(1, Math.floor(s / 60))}m`;
+const shareDlg = document.getElementById("share");
+let shareHours = 24, sharePerms = new Set(["view"]);
+const SHARE_HOURS = [1, 6, 24, 72, 168];
+function openShare() {
+  $("share-name").value = ""; $("share-pw").value = ""; $("share-msg").textContent = "";
+  shareHours = 24; sharePerms = new Set(["view"]); shareRenderForm(); shareDlg.showModal(); loadShares();
+}
+function shareRenderForm() {
+  $("share-hours").innerHTML = SHARE_HOURS.map(h => `<button class="b sm ${h === shareHours ? "on" : ""}" onclick="shareHours=${h};shareRenderForm()">${h < 24 ? t("nHours", h) : t("nDays", h / 24)}</button>`).join("") +
+    `<input type="number" min="0.25" max="168" step="0.25" style="width:110px;height:30px" value="${SHARE_HOURS.includes(shareHours) ? "" : shareHours}" placeholder="${t("hoursCustom")}" onchange="shareHours=Math.min(168,Math.max(0.25,+this.value||24));shareRenderForm()">`;
+  $("share-perms").innerHTML = ["view", "chat", "manage", "full"].map(p => `<label class="${p === "full" ? "danger" : ""}"><input type="checkbox" ${sharePerms.has(p) ? "checked" : ""} ${p === "view" ? "disabled" : ""} onchange="this.checked?sharePerms.add('${p}'):sharePerms.delete('${p}');shareRenderForm()">` +
+    `<span><b>${t("perm_" + p)}</b><small>${t("perm_" + p + "D")}</small></span></label>`).join("");
+  const pw = $("share-pw").value;
+  $("share-warn").innerHTML = sharePerms.has("full") ? `<div class="msg err">${t(pw ? "shareFullWarn" : "shareFullNoPw")}</div>`
+    : !pw && sharePerms.has("manage") ? `<div class="msg info">${t("shareNoPwWarn")}</div>` : "";
+}
+$("share-pw").addEventListener("input", shareRenderForm);
+async function shareCreate() {
+  if (sharePerms.has("full") && !$("share-pw").value && !confirm(t("shareFullNoPw"))) return;
+  const btn = $("share-btn"); btn.disabled = true; $("share-msg").textContent = t("shareCreating");
+  try {
+    const r = await api("/api/share/create", { name: $("share-name").value, hours: shareHours, perms: [...sharePerms], password: $("share-pw").value });
+    $("share-msg").textContent = r.url ? t("shareCreated") : t("shareStarting");
+    if (r.url) navigator.clipboard?.writeText(r.url).catch(() => {});
+    $("share-pw").value = ""; loadShares();
+  } catch (e) { $("share-msg").textContent = t("error") + e.message; }
+  btn.disabled = false;
+}
+let shareEdit = null;  // 正在修改的链接：{id, perms, hours, pwMode, pw}
+function shareStartEdit(id) {
+  const x = (window.shareList || []).find(y => y.id === id); if (!x) return;
+  shareEdit = { id, perms: new Set(x.perms), hours: null, pwMode: "keep", pw: "", hadPw: x.password };
+  loadShares(true);
+}
+function shareEditHtml() {
+  const e = shareEdit;
+  const perms = ["view", "chat", "manage", "full"].map(p => `<label class="${p === "full" ? "danger" : ""}"><input type="checkbox" ${e.perms.has(p) ? "checked" : ""} ${p === "view" ? "disabled" : ""} ` +
+    `onchange="this.checked?shareEdit.perms.add('${p}'):shareEdit.perms.delete('${p}');shareEditWarn()"><span><b>${t("perm_" + p)}</b><small>${t("perm_" + p + "D")}</small></span></label>`).join("");
+  const hours = [[null, t("keepAsIs")], ...SHARE_HOURS.map(h => [h, h < 24 ? t("nHours", h) : t("nDays", h / 24)])].map(([h, l]) =>
+    `<button class="b sm ${e.hours === h ? "on" : ""}" onclick="shareEdit.hours=${h};loadShares(true)">${l}</button>`).join("");
+  const pw = [["keep", t("pwKeep")], ["set", e.hadPw ? t("pwChange") : t("pwAdd")], ...(e.hadPw ? [["clear", t("pwRemove")]] : [])].map(([m, l]) =>
+    `<button class="b sm ${e.pwMode === m ? "on" : ""}" onclick="shareEdit.pwMode='${m}';loadShares(true)">${l}</button>`).join("");
+  return `<div class="share-edit" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
+    <label>${t("sharePerms")}</label><div class="perm-opts">${perms}</div>
+    <label>${t("shareValidFromNow")}</label><div class="hours">${hours}</div>
+    <label>${t("sharePwLabel")}</label><div class="hours">${pw}</div>
+    ${e.pwMode === "set" ? `<input id="share-edit-pw" type="text" autocomplete="off" placeholder="${t("sharePwNew")}" value="${esc(e.pw)}" oninput="shareEdit.pw=this.value;shareEditWarn()" style="margin-bottom:10px">` : ""}
+    <div id="share-edit-warn"></div>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="b primary sm" onclick="shareSaveEdit()">${t("save")}</button><button class="b sm ghost" onclick="shareEdit=null;loadShares(true)">${t("cancel")}</button></div></div>`;
+}
+function shareEditWarn() {
+  const e = shareEdit, el = $("share-edit-warn"); if (!e || !el) return;
+  const willHavePw = e.pwMode === "set" ? !!e.pw : e.pwMode === "clear" ? false : e.hadPw;
+  el.innerHTML = e.perms.has("full") ? `<div class="msg err">${t(willHavePw ? "shareFullWarn" : "shareFullNoPw")}</div>`
+    : !willHavePw && e.perms.has("manage") ? `<div class="msg info">${t("shareNoPwWarn")}</div>` : "";
+}
+async function shareSaveEdit() {
+  const e = shareEdit;
+  const willHavePw = e.pwMode === "set" ? !!e.pw : e.pwMode === "clear" ? false : e.hadPw;
+  if (e.perms.has("full") && !willHavePw && !confirm(t("shareFullNoPw"))) return;
+  try {
+    await api("/api/share/update", { id: e.id, perms: [...e.perms], hours: e.hours, password_mode: e.pwMode, password: e.pw });
+    toast(t("shareUpdated")); shareEdit = null; loadShares(true);
+  } catch (err) { toast(t("error") + err.message, 6000); }
+}
+async function loadShares(useCache) {
+  let list = window.shareList || [];
+  if (!useCache || !list.length) { try { list = await api("/api/share"); } catch { return; } }
+  window.shareList = list;
+  const now = Date.now() / 1000;
+  put("share-list", list.length ? list.map(x => {
+    const live = x.status === "active" || x.status === "starting";
+    const st = { active: ["ok", t("shareActive")], starting: ["warn", t("shareStartingS")], expired: ["", t("shareExpired")], revoked: ["", t("shareRevoked")] }[x.status];
+    return `<div class="share-link ${live ? "" : "off"}"><div class="row1"><b>${esc(x.name || t("shareUnnamed"))}</b><span class="pill ${st[0]}">${st[1]}</span>` +
+      x.perms.map(p => `<span class="chip">${t("perm_" + p)}</span>`).join("") + (x.password ? `<span class="chip">🔒 ${t("sharePwShort")}</span>` : `<span class="chip">${t("shareNoPw")}</span>`) +
+      `<span class="grow"></span>` + (live ? (shareEdit?.id === x.id ? "" : `<button class="b sm" onclick="shareStartEdit('${x.id}')">${t("shareEdit")}</button>`) +
+        `<button class="b sm danger" onclick="shareRevoke('${x.id}')">${t("shareRevoke")}</button>` : `<button class="b sm ghost" onclick="shareRevoke('${x.id}',true)">${t("remove")}</button>`) + `</div>` +
+      (x.url ? `<div class="url"><input class="mono" readonly value="${esc(x.url)}" onclick="this.select()"><button class="b sm" onclick="navigator.clipboard.writeText('${esc(x.url)}');toast(t('copied'))">${t("copy")}</button></div>` : "") +
+      `<div class="note" style="margin:4px 0 0">${live ? t("shareExpiresIn", fmtLeft(x.expires - now)) : ""} · ${t("shareVisits", x.visits)}${x.ips.length ? " · " + esc(x.ips.join(", ")) : ""}</div>` +
+      (shareEdit?.id === x.id && live ? shareEditHtml() : "") + `</div>`;
+  }).join("") : `<div class="note">${t("shareNone")}</div>`);
+}
+async function shareRevoke(id, remove) {
+  if (!remove && !confirm(t("shareConfirmRevoke"))) return;
+  try { await api("/api/share/revoke", { id, remove: !!remove }); } catch (e) { toast(t("error") + e.message); }
+  loadShares();
+}
+setInterval(() => { if (shareDlg.open && !shareEdit) loadShares(); }, 5000);  // 修改时暂停刷新，免得冲掉输入
+shareDlg.addEventListener("close", () => { shareEdit = null; });
 const kv = rows => rows.map(([k, v]) => `<dt>${k}</dt><dd title="${esc(String(v ?? "").replace(/<[^>]+>/g, ""))}">${v ?? "–"}</dd>`).join("");
 const rowsOr = (rows, empty) => rows.length ? rows.join("") : `<li class="empty">${empty}</li>`;
 const trOr = (rows, empty, cols) => rows.length ? rows.join("") : `<tr><td colspan="${cols}" class="empty">${empty}</td></tr>`;
@@ -1034,7 +1209,8 @@ function put(id, html) { if (last[id] !== html) { last[id] = html; $(id).innerHT
 const fwdPort = location.port || (location.protocol === "https:" ? "443" : "80");
 const viaProxy = port => `${location.protocol}//p${port}.localhost:${fwdPort}/`;
 const ON_TAILNET = location.hostname.endsWith(".ts.net");
-const WEBUI = ON_TAILNET ? `https://${location.hostname}:8443/` : `${location.protocol}//webui.localhost:${fwdPort}/`;
+// 经分享链接打开时：Open WebUI / opencode 各有一条单独的隧道，由分享网关跳转（带一次性令牌，不用再输密码）
+const WEBUI = window.SPARK_SHARE ? "/_share/go/webui/" : ON_TAILNET ? `https://${location.hostname}:8443/` : `${location.protocol}//webui.localhost:${fwdPort}/`;
 
 function openUrl(url) {
   const w = window.open(url, "_blank");
@@ -1084,6 +1260,7 @@ async function api(path, body) {
   const opt = body === undefined ? {} : { method: "POST", headers: { "X-Spark": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await fetch(path, opt);
   let data = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (window.SPARK_SHARE && r.status === 403) throw new Error(t("shareDenied"));
   if (data && data.error) throw new Error(data.error);
   if (PRIVACY) data = maskDeep(data);
   return data;
@@ -1262,19 +1439,20 @@ function rerender() {
     : bo.action === "hot" ? t("boostHot", fmt1(bo.soc_c)) : t("boostOnDesc", fmt1(bo.pl1_w), fmt1(bo.soc_c));
   put("quick", `
     <div class="launchers">
-    <a class="action launch" href="${WEBUI}" target="_blank" title="${t("openWebuiSub")}">${icon("chat")}<b>${t("openWebui")}</b></a>
-    <a class="action launch" href="/open/jupyter" target="_blank" title="${t("jupyterSub")}">${icon("book")}<b>${t("jupyter")}</b></a>
-    <a class="action launch" href="/open/code" target="_blank" title="${t("codeSub")}">${icon("code")}<b>VS Code</b></a>
-    <button class="action launch" onclick="openOpencode()" title="${t("ocSub")}">${icon("bolt")}<b>opencode</b></button>
+    <a class="owner-full action launch" href="${WEBUI}" target="_blank" title="${t("openWebuiSub")}">${icon("chat")}<b>${t("openWebui")}</b></a>
+    <a class="owner-full action launch" href="/open/jupyter" target="_blank" title="${t("jupyterSub")}">${icon("book")}<b>${t("jupyter")}</b></a>
+    <a class="owner-full action launch" href="/open/code" target="_blank" title="${t("codeSub")}">${icon("code")}<b>VS Code</b></a>
+    <button class="owner-full action launch" onclick="openOpencode()" title="${t("ocSub")}">${icon("bolt")}<b>opencode</b></button>
+    <button class="action launch share-only-owner" onclick="openShare()" title="${t("shareSub")}">${icon("globe")}<b>${t("share")}</b></button>
     </div>
-    <button class="action toggle" onclick="toggleDesktop(${!d.active})" ${ctl ? "" : "disabled"}>${icon("monitor")}
+    <button class="owner-full action toggle" onclick="toggleDesktop(${!d.active})" ${ctl ? "" : "disabled"}>${icon("monitor")}
       <span class="txt"><b>${t("desktop")}</b><span>${d.active ? t("desktopOn") : t("desktopOff")}</span></span><span class="switch ${d.active ? "on" : ""}"></span></button>
-    <button class="action toggle" onclick="setScreen(${!sc.off})" ${sc.service === false ? "disabled" : ""}>${icon("sun")}
+    <button class="owner-full action toggle" onclick="setScreen(${!sc.off})" ${sc.service === false ? "disabled" : ""}>${icon("sun")}
       <span class="txt"><b>${t("screen")}</b><span>${sc.off ? t("screenOffDesc") : t("screenOnDesc")}</span></span><span class="switch ${sc.off ? "" : "on"}"></span></button>
-    <button class="action toggle" onclick="setBoost(${!bo.on})" ${bo.service ? "" : "disabled"} title="${t("boostTip")}">${icon("bolt")}
+    <button class="owner-full action toggle" onclick="setBoost(${!bo.on})" ${bo.service ? "" : "disabled"} title="${t("boostTip")}">${icon("bolt")}
       <span class="txt"><b>${t("boost")}</b><span>${boDesc}</span></span><span class="switch ${bo.on && bo.service ? "on" : ""}"></span></button>
-    <button class="action" onclick="sysAction('reboot')" ${ctl ? "" : "disabled"}>${icon("restart")}<b>${t("restart")}</b><span>${t("restartSub")}</span></button>
-    <button class="action danger" onclick="sysAction('poweroff')" ${ctl ? "" : "disabled"}>${icon("power")}<b>${t("shutdown")}</b><span>${t("shutdownSub")}</span></button>`);
+    <button class="owner-full action" onclick="sysAction('reboot')" ${ctl ? "" : "disabled"}>${icon("restart")}<b>${t("restart")}</b><span>${t("restartSub")}</span></button>
+    <button class="owner-full action danger" onclick="sysAction('poweroff')" ${ctl ? "" : "disabled"}>${icon("power")}<b>${t("shutdown")}</b><span>${t("shutdownSub")}</span></button>`);
   put("quick-note", ctl ? "" : `${t("needControl")} <code>~/.local/share/spark/install-power-control.sh</code>`);
 
   // 运行中的模型（Ollama + vLLM）
@@ -1843,7 +2021,7 @@ setInterval(() => { if ($("page-network").classList.contains("on")) loadTs(); },
 // =============== opencode ===============
 const ocDlg = $("oc-dlg");
 const OPENCODE_URL = `${location.protocol}//opencode.localhost:${fwdPort}/`;
-function openOpencode() { openUrl("/open/opencode"); }
+function openOpencode() { openUrl(window.SPARK_SHARE ? "/_share/go/opencode" : "/open/opencode"); }
 async function opencodeInfo() {
   let o;
   try { o = await api("/api/opencode"); } catch (e) { toast(t("error") + e.message); return; }

@@ -8,7 +8,7 @@
 浏览器经 SSE 收事件（断线后按序号补发），经 POST 发消息、审批、中断。
 独立于面板后端运行，面板重启不影响进行中的对话。
 """
-import glob, json, os, re, shlex, subprocess, threading, time, uuid
+import glob, json, os, re, shlex, subprocess, threading, time, uuid, zlib
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -156,6 +156,44 @@ class Session:
                 "status": self.status, "native_id": self.native_id, "error": self.error, "pending": len(self.pending)}
 
 
+BTW_PROMPT = ("[Side question asked with /btw while the main task continues. Answer briefly from the conversation so far. "
+              "Do not use tools, run commands or change anything; this exchange is not kept in the conversation.]\n\n")
+
+
+def _btw_run(self, q):
+    bid = uuid.uuid4().hex[:8]
+    self.emit({"type": "spark_btw", "id": bid, "q": q, "status": "run", "time": time.time()})
+
+    def go():
+        try:
+            if not self.native_id:
+                raise ValueError("the conversation has not started yet")
+            ans = self.btw_answer(q)
+            self.emit({"type": "spark_btw", "id": bid, "status": "done", "answer": ans or "(no answer)"})
+        except Exception as e:
+            self.emit({"type": "spark_btw", "id": bid, "status": "error", "error": str(e)[-500:]})
+    threading.Thread(target=go, daemon=True).start()
+    return bid
+
+
+def _rename(self, title):
+    title = " ".join((title or "").split())[:120]
+    if not title:
+        raise ValueError("empty title")
+    self.title = title
+    self.emit({"type": "spark_title", "title": title})
+    if self.engine == "codex" and self.native_id and not self.srv.dead:
+        try:
+            self.srv.request("thread/name/set", {"threadId": self.native_id, "name": title}, timeout=20)
+        except Exception:
+            pass
+    save_index()
+
+
+Session.btw = _btw_run
+Session.rename = _rename
+
+
 class ClaudeSession(Session):
     def start(self, resume=None, force=False):
         args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -250,8 +288,19 @@ class ClaudeSession(Session):
                      "session_id": self.native_id or ""})
         self.set_status("running")
 
+    def btw_answer(self, q):
+        args = ["-p", "--resume", self.native_id, "--fork-session", "--no-session-persistence", "--tools", "",
+                "--output-format", "text", *(["--model", self.model] if self.model else []), BTW_PROMPT + q]
+        r = subprocess.run(tool_cmd(self.target, "claude", self.cwd, args), input="", capture_output=True, text=True,
+                           errors="replace", timeout=300, env={**os.environ, "PATH": LOCAL_PATH, "TERM": "dumb"})
+        if r.returncode:
+            raise RuntimeError((r.stderr or r.stdout).strip()[-400:] or f"exit {r.returncode}")
+        return "\n".join(l for l in r.stdout.splitlines() if not l.startswith('{"type":"spark_')).strip()  # 去掉启动器的 pid 行
+
     def control(self, body):
         a = body.get("action")
+        if a in ("btw", "rename"):
+            return self.btw(body.get("q") or "") if a == "btw" else self.rename(body.get("title"))
         if a == "permission":
             rid = body["request_id"]
             req = self.pending.pop(rid, None)
@@ -304,6 +353,35 @@ class ClaudeSession(Session):
             os.killpg(self.proc.pid, 15)
         except (OSError, AttributeError):
             pass
+
+
+class _BtwSink:
+    """/btw 临时 fork 的通知接收者（挂在 CodexServer.threads 上）。"""
+    closed = False
+
+    def __init__(self):
+        self.text, self.final, self.error, self.done, self.pending = "", None, None, threading.Event(), {}
+
+    def on_message(self, m):
+        meth, p = m.get("method"), m.get("params") or {}
+        if meth == "item/agentMessage/delta":
+            self.text += p.get("delta") or ""
+        elif meth == "item/completed" and (p.get("item") or {}).get("type") == "agentMessage":
+            self.final = (p["item"].get("text") or "")
+        elif meth == "error":
+            self.error = ((p.get("error") or {}).get("message")) or json.dumps(p)[:300]
+        elif meth == "turn/completed":
+            err = (p.get("turn") or {}).get("error")
+            if err and not self.error:
+                self.error = err.get("message") if isinstance(err, dict) else str(err)
+            self.done.set()
+
+    def set_status(self, status, error=None):
+        self.error = self.error or error
+        self.done.set()
+
+    def emit(self, ev):  # 限速通知会广播给所有线程，这里不需要
+        pass
 
 
 class CodexServer:
@@ -531,8 +609,50 @@ class CodexSession(Session):
             self.emit({"type": "spark_error", "message": str(e)})
             self.set_status("idle", str(e))
 
+    def btw_answer(self, q):
+        srv = self.srv
+        if srv.dead:
+            raise ValueError("disconnected — reconnect first")
+        fork = srv.request("thread/fork", {"threadId": self.native_id, "ephemeral": True, "excludeTurns": True, "sandbox": "read-only",
+                                           "approvalPolicy": "never", **({"model": self.model} if self.model else {})}, timeout=60)
+        fid = (fork.get("thread") or {}).get("id")
+        if not fid:
+            raise RuntimeError("codex could not fork the conversation")
+        sink = _BtwSink()
+        srv.threads[fid] = sink
+        try:
+            srv.request("turn/start", {"threadId": fid, "input": [{"type": "text", "text": BTW_PROMPT + q, "text_elements": []}],
+                                       "approvalPolicy": "never", "sandboxPolicy": {"type": "readOnly", "networkAccess": False},
+                                       **({"effort": self.effort} if self.effort else {})}, timeout=60)
+            if not sink.done.wait(300):
+                raise RuntimeError("no answer within 5 minutes")
+        finally:
+            srv.threads.pop(fid, None)
+            try:
+                srv.request("thread/unsubscribe", {"threadId": fid}, timeout=10)
+            except Exception:
+                pass
+        if sink.error and not (sink.final or sink.text):
+            raise RuntimeError(sink.error)
+        return (sink.final or sink.text).strip()
+
     def control(self, body):
         a = body.get("action")
+        if a in ("btw", "rename"):
+            return self.btw(body.get("q") or "") if a == "btw" else self.rename(body.get("title"))
+        if a in ("compact", "review"):
+            if self.srv.dead:
+                raise ValueError("disconnected — reconnect first")
+            if self.status in ("running", "waiting"):
+                raise ValueError("wait for the current turn to finish (or stop it) first")
+            if a == "compact":
+                self.srv.request("thread/compact/start", {"threadId": self.native_id}, timeout=60)
+            else:
+                ins = (body.get("instructions") or "").strip()
+                self.srv.request("review/start", {"threadId": self.native_id, "delivery": "inline",
+                                                  "target": {"type": "custom", "instructions": ins} if ins else {"type": "uncommittedChanges"}}, timeout=60)
+            self.set_status("running")
+            return
         if a == "permission":
             rid = body["request_id"]
             req = self.pending.pop(rid, None) or self.pending.pop(str(rid), None)
@@ -812,6 +932,73 @@ def account(target):
 
 # ---------------------------------------------------------------- HTTP
 
+REPLAY_STR_MAX = 16 << 10  # 历史里单个文本（工具输出、diff、文件内容）超过 16 KB 只留首尾；实时推送不受影响
+CODEX_DELTAS = {"item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta",
+                "item/reasoning/summaryPartAdded", "item/commandExecution/outputDelta", "item/fileChange/outputDelta"}
+DROP_KEYS = {"signature", "base64"}  # 页面不用：思考签名、截图的 base64
+
+
+def _clip(v, key=""):
+    if isinstance(v, str):
+        if key in DROP_KEYS and len(v) > 256:
+            return ""
+        if len(v) > 2048 and (v.startswith("data:") or key == "data"):  # 图片（页面只显示 [image]）
+            return ""
+        if len(v) <= REPLAY_STR_MAX:
+            return v
+        head, tail = v[:REPLAY_STR_MAX * 2 // 3], v[-REPLAY_STR_MAX // 3:]
+        return f"{head}\n\n… [{len(v) - len(head) - len(tail):,} characters omitted when reloading this chat] …\n\n{tail}"
+    if isinstance(v, dict):
+        return {k: _clip(x, k) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_clip(x, key) for x in v]
+    return v
+
+
+def compact_replay(events, start, engine):
+    """重放历史时省掉浏览器不需要的部分，返回 [(原序号, 事件)]。
+    Claude：已结束且已有完整 assistant 消息的那条消息，其 stream_event 增量全部省略（完整消息能重建同样的块）；
+    Codex：已完成条目的增量省略（item/completed 里有全文），turn/diff/updated 只留最后一个（页面只用最新的）。"""
+    # 页面收到 spark_reset 会清空重来（重连后整段对话记录会再发一遍）：之前的事件对显示没有用
+    cut = max((k for k, e in enumerate(events) if e.get("type") == "spark_reset"), default=0)
+    if cut:
+        start, events = start + cut, events[cut:]
+    drop = set()
+    if engine == "claude":
+        cur, per, stopped, full = None, {}, set(), set()
+        for k, e in enumerate(events):
+            ty = e.get("type")
+            if ty == "stream_event":
+                ev = e.get("event") or {}
+                if ev.get("type") == "message_start":
+                    cur = (ev.get("message") or {}).get("id")
+                per.setdefault(cur, []).append(k)
+                if ev.get("type") == "message_stop":
+                    stopped.add(cur)
+            elif ty == "assistant" and not e.get("spark_history"):
+                full.add((e.get("message") or {}).get("id"))
+            elif ty == "spark_reset":
+                cur = None
+        for mid, ks in per.items():
+            if mid and mid in stopped and mid in full:
+                drop.update(ks)
+    else:
+        pending, last_diff = {}, None
+        for k, e in enumerate(events):
+            m, p = e.get("method"), e.get("params") or {}
+            if m in CODEX_DELTAS:
+                pending.setdefault(p.get("itemId"), []).append(k)
+            elif m == "item/completed":
+                drop.update(pending.pop((p.get("item") or {}).get("id"), []))
+            elif m == "turn/diff/updated":
+                if last_diff is not None:
+                    drop.add(last_diff)
+                last_diff = k
+            elif e.get("type") == "spark_reset":
+                pending = {}
+    return [(start + k, _clip(e)) for k, e in enumerate(events) if k not in drop]
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -865,31 +1052,53 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": str(e)}, 500)
 
     def stream(self, sid, since):
+        """SSE：先发压缩过的历史（见 compact_replay），再实时推送；浏览器支持时整条流 gzip（每次写入都 flush）。"""
         s = sessions.get(sid)
         if not s:
             return self._json({"error": "no such session"}, 404)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store, no-transform")
-        self.send_header("Content-Encoding", "identity")  # 不让 Caddy 压缩：压缩器会攒数据，事件就"卡住"
+        gz = zlib.compressobj(6, zlib.DEFLATED, 31) if "gzip" in (self.headers.get("Accept-Encoding") or "") else None
+        # 自己压缩（每次写入 Z_SYNC_FLUSH，事件不会被攒住）；不让 Caddy 再压缩
+        self.send_header("Content-Encoding", "gzip" if gz else "identity")
         self.send_header("X-Accel-Buffering", "no")
         self.end_headers()
-        i = since
-        try:
-            self.wfile.write(f"event: hello\ndata: {json.dumps(s.summary())}\n\n".encode())
+
+        def send(text):
+            data = text.encode()
+            if gz:
+                data = gz.compress(data) + gz.flush(zlib.Z_SYNC_FLUSH)
+            self.wfile.write(data)
             self.wfile.flush()
+
+        with s.cond:
+            n = len(s.events)
+            backlog = s.events[since:n]
+        i = max(0, min(since, n))
+        try:
+            send(f"event: hello\ndata: {json.dumps({**s.summary(), 'n': n, 'since': i})}\n\n")
+            if backlog:  # 历史一次发完：跳过可由完整消息重建的流式增量，超长输出截断
+                out, buf = compact_replay(backlog, i, s.engine), []
+                for k, e in out:
+                    buf.append(f"id: {k + 1}\ndata: {json.dumps(e)}\n\n")
+                    if len(buf) >= 500:
+                        send("".join(buf)); buf = []
+                if not out or out[-1][0] + 1 != n:  # 最后一个被省略：补一个 ping 告诉浏览器追到哪
+                    buf.append(f"event: caught\ndata: {json.dumps({'n': n})}\n\n")
+                send("".join(buf))
+                i = n
             while True:
                 with s.cond:
                     if i >= len(s.events):
                         s.cond.wait(15)
                     batch = s.events[i:]
                 if not batch:  # 保活：用具名事件，浏览器能据此判断连接是否还活着
-                    self.wfile.write(f"event: ping\ndata: {json.dumps({'status': s.status, 'n': len(s.events)})}\n\n".encode())
+                    send(f"event: ping\ndata: {json.dumps({'status': s.status, 'n': len(s.events)})}\n\n")
                 else:
                     out = "".join(f"id: {i + k + 1}\ndata: {json.dumps(e)}\n\n" for k, e in enumerate(batch))
                     i += len(batch)
-                    self.wfile.write(out.encode())
-                self.wfile.flush()
+                    send(out)
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
 

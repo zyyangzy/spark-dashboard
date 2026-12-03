@@ -1,0 +1,9 @@
+[Unit]
+Description=Spark share gateway: Gradio public links -> per-link permission checks -> dashboard (127.0.0.1:11030)
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/.local/share/spark/dashboard/share_gateway.py
+Restart=always
+
+[Install]
+WantedBy=default.target

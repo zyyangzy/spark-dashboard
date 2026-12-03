@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Spark Agents</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous" onload="window.mathReady && mathReady()"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2376b900'/%3E%3Cpath d='M16 7l2.4 6.6L25 16l-6.6 2.4L16 25l-2.4-6.6L7 16l6.6-2.4z' fill='%23fff'/%3E%3C/svg%3E">
 <script>
   try { document.documentElement.dataset.theme = localStorage.getItem("spark-theme") || "dark"; } catch { document.documentElement.dataset.theme = "dark"; }
@@ -306,11 +308,52 @@
 
     .top .tag { display: none; }
   }
+  .md .math-block { display: block; margin: 4px 0 14px; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+  .md .math-block .katex-display { margin: 0; }
+  .md .katex { font-size: 1.08em; }
+  .md .math-raw { font-family: ui-monospace, monospace; font-size: .9em; color: var(--muted); white-space: pre-wrap; }
+  .md a.flink { color: var(--accent); text-decoration: none; border-bottom: 1px dashed currentColor; cursor: pointer; word-break: break-all; }
+  .md a.flink:hover { border-bottom-style: solid; }
+  .md a.flink code { color: inherit; }
+  .md a.flink::after { content: "⤓"; font-size: .85em; margin-left: 3px; opacity: .75; }
+  .more-above { display: block; margin: 0 auto 16px; border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 999px; padding: 5px 14px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .more-above:hover { color: var(--text); border-color: var(--line2, var(--line)); }
+  .atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 0; }
+  .atts:empty { display: none; }
+  .att { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; height: 30px; padding: 0 4px 0 8px; border: 1px solid var(--line); border-radius: 9px;
+         background: var(--sunken); font-size: 12.5px; color: var(--text); position: relative; overflow: hidden; }
+  .att img { width: 22px; height: 22px; object-fit: cover; border-radius: 4px; flex: none; }
+  .att .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .att .sz { color: var(--faint); flex: none; }
+  .att.err { border-color: var(--bad, #e5484d); color: var(--bad, #e5484d); }
+  .att .bar { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); transition: width .2s; }
+  .att button { border: 0; background: none; color: var(--muted); cursor: pointer; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 5px; flex: none; }
+  .att button:hover { background: var(--line); color: var(--text); }
+  .att button .i { width: 12px; height: 12px; }
+  #dropzone { position: fixed; inset: 0; z-index: 90; display: none; place-items: center; background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(2px); pointer-events: none; }
+  #dropzone.on { display: grid; }
+  #dropzone div { border: 2px dashed var(--accent); border-radius: 18px; padding: 34px 48px; font-size: 16px; color: var(--text); background: var(--card); }
+  .composer-wrap { position: relative; }
+  #cmdpop { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% - 10px); width: min(804px, calc(100% - 56px)); max-height: 46vh; overflow-y: auto;
+            background: var(--card); border: 1px solid var(--line-strong, var(--line)); border-radius: 14px; box-shadow: var(--shadow); padding: 6px; z-index: 40; }
+  #cmdpop .ci { display: flex; align-items: baseline; gap: 10px; padding: 7px 10px; border-radius: 9px; cursor: pointer; }
+  #cmdpop .ci.on { background: var(--sunken); }
+  #cmdpop .cn { font-family: ui-monospace, monospace; font-size: 13px; color: var(--text); white-space: nowrap; }
+  #cmdpop .ca { font-family: ui-monospace, monospace; font-size: 12px; color: var(--faint); white-space: nowrap; }
+  #cmdpop .cd { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  #cmdpop .ct { font-size: 10.5px; color: var(--faint); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; flex: none; }
+  .btw { border-left: 3px solid var(--accent); background: var(--sunken); border-radius: 0 12px 12px 0; padding: 10px 14px; margin: 4px 0 16px; }
+  .btw .bq { font-size: 13px; color: var(--muted); margin-bottom: 6px; display: flex; gap: 8px; align-items: center; }
+  .btw .bq b { color: var(--accent); font-family: ui-monospace, monospace; font-weight: 600; }
+  .btw.err .md { color: var(--bad, #e5484d); }
+  .note-blk { border: 1px dashed var(--line); border-radius: 12px; padding: 10px 14px; margin: 4px 0 16px; }
+  .note-blk .nh { font-family: ui-monospace, monospace; font-size: 12px; color: var(--faint); margin-bottom: 6px; }
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute">
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
@@ -395,7 +438,7 @@ const I18N = {
     noChanges: "No file changes in this session yet.", hello: "What should we work on?", helloSub: "Claude Code and Codex, on this Spark or your servers.",
     placeholder: "Ask anything, or describe a task…", placeholderRun: "Send a follow-up — it's queued for the agent…",
     enter: "Enter to send · Shift+Enter for a new line", local: "This Spark", machine: "Machine", agent: "Agent", folder: "Folder", mode: "Mode", model: "Model",
-    effort: "Reasoning", defaultModel: "Default model", working: "Working", thinking: "Thinking", thought: "Thought", running: "Running", waiting: "Needs approval",
+    effort: "Reasoning", defaultModel: "Default model", working: "Working", loadingChat: "Loading chat", earlier: "Show {0} earlier items", thinking: "Thinking", thought: "Thought", running: "Running", waiting: "Needs approval",
     idle: "Ready", ended: "Ended", error: "Error", starting: "Starting", allow: "Allow", allowSession: "Allow for this session", deny: "Deny", allowed: "Allowed",
     allowedSession: "Allowed for this session", denied: "Denied", cancelled: "Cancelled", permTitle: "{0} wants to {1}",
     run_cmd: "run a command", edit_file: "edit a file", write_file: "create a file", use_tool: "use {0}", apply_patch: "change files",
@@ -408,7 +451,7 @@ const I18N = {
     mFull: "Agent (full access)", mFullD: "Edits and runs anything without asking, with network access.",
     confirmDanger: "This mode lets the agent run any command without asking. Continue?",
     cost: "Cost", tokens: "Tokens", context: "Context", session: "Session ID", cwd: "Folder", usage: "Usage limit", resets: "resets {0}",
-    turnDone: "{0}", stopped: "Stopped", resumed: "Resumed earlier conversation", copy: "Copy", copied: "Copied",
+    turnDone: "{0}", stopped: "Stopped", resumed: "Resumed earlier conversation", copy: "Copy", copied: "Copied", needChat: "Start the conversation first (send a message)", unknownCmd: "Unknown command {0} — type / to see the list", noMatch: "No match for “{0}”", cmdDone: "Done", btwAsk: "Side question", copiedLast: "Copied the last reply", nothingToCopy: "No reply to copy yet", renamed: "Renamed", attach: "Attach files (or drag & drop / paste)", dropHere: "Drop files to upload to {0}", attachedLabel: "Attached files (temporary uploads, deleted after 24 h):", uploading: "Wait for uploads to finish", upFailed: "Upload failed: {0}", wrongMachine: "{0} was uploaded to another machine; remove it and upload again", seeAttached: "Please look at the attached files.", dlFile: "Download {0} (Ctrl/⌘-click to preview)", dlFailed: "Cannot download: {0}", dlStart: "Downloading {0}…",
     notFound: "not installed", offline: "offline", ended_note: "This session has ended. Pick it from History to resume it.",
     closeChat: "Close", resumeHint: "Continue this conversation", output: "Output", input: "Input", result: "Result", exit: "exit {0}",
     newAt: "New chat on {0}", in: "in", sessions: "sessions", rate: "{0}% of {1} limit used",
@@ -437,7 +480,7 @@ const I18N = {
     noChanges: "本次对话还没有改动文件。", hello: "今天想做点什么？", helloSub: "在这台 Spark 或你的服务器上使用 Claude Code 与 Codex。",
     placeholder: "问任何问题，或描述一个任务…", placeholderRun: "继续补充——会排队发给助手…",
     enter: "Enter 发送 · Shift+Enter 换行", local: "本机 Spark", machine: "机器", agent: "助手", folder: "目录", mode: "模式", model: "模型",
-    effort: "推理强度", defaultModel: "默认模型", working: "处理中", thinking: "思考中", thought: "思考过程", running: "运行中", waiting: "等待确认",
+    effort: "推理强度", defaultModel: "默认模型", working: "处理中", loadingChat: "正在载入对话", earlier: "显示更早的 {0} 条", thinking: "思考中", thought: "思考过程", running: "运行中", waiting: "等待确认",
     idle: "就绪", ended: "已结束", error: "出错", starting: "启动中", allow: "允许", allowSession: "本次会话都允许", deny: "拒绝", allowed: "已允许",
     allowedSession: "已允许（本次会话）", denied: "已拒绝", cancelled: "已取消", permTitle: "{0} 想要{1}",
     run_cmd: "运行命令", edit_file: "修改文件", write_file: "创建文件", use_tool: "使用 {0}", apply_patch: "修改文件",
@@ -450,7 +493,7 @@ const I18N = {
     mFull: "代理（完全访问）", mFullD: "不询问直接修改和运行任何命令，可访问网络。",
     confirmDanger: "这个模式下助手会不经询问执行任何命令，确定吗？",
     cost: "费用", tokens: "Token", context: "上下文", session: "会话 ID", cwd: "目录", usage: "用量额度", resets: "{0} 重置",
-    turnDone: "{0}", stopped: "已停止", resumed: "已恢复之前的对话", copy: "复制", copied: "已复制",
+    turnDone: "{0}", stopped: "已停止", resumed: "已恢复之前的对话", copy: "复制", copied: "已复制", needChat: "请先发一条消息开始对话", unknownCmd: "未知命令 {0}——输入 / 查看可用命令", noMatch: "没有匹配 “{0}” 的选项", cmdDone: "已完成", btwAsk: "旁支问题", copiedLast: "已复制最后一条回复", nothingToCopy: "还没有可复制的回复", renamed: "已重命名", attach: "添加附件（也可拖拽或粘贴）", dropHere: "松开即上传到 {0}", attachedLabel: "附件（临时上传，24 小时后自动删除）：", uploading: "请等附件上传完成", upFailed: "上传失败：{0}", wrongMachine: "{0} 上传到了另一台机器，请移除后重新上传", seeAttached: "请查看附件。", dlFile: "下载 {0}（Ctrl/⌘ 点击可预览）", dlFailed: "无法下载：{0}", dlStart: "开始下载 {0}…",
     notFound: "未安装", offline: "离线", ended_note: "这个会话已结束。可以从「历史」中选中它继续。",
     closeChat: "关闭", resumeHint: "继续这个对话", output: "输出", input: "输入", result: "结果", exit: "退出码 {0}",
     newAt: "在 {0} 上新建对话", in: "位于", sessions: "个会话", rate: "{1} 额度已用 {0}%",
@@ -501,23 +544,107 @@ const base = p => (p || "").replace(/\/+$/, "").split("/").pop() || p || "~";
 const fmtN = n => n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
 const fmtDur = ms => ms == null ? "" : ms < 1000 ? ms + "ms" : ms < 60000 ? (ms / 1000).toFixed(1) + "s" : Math.floor(ms / 60000) + "m " + Math.round(ms % 60000 / 1000) + "s";
 
+// ======================================================================= 数学公式（KaTeX，CDN 加载；没加载好时先显示源码，加载后补渲染）
+let MATH = [], mdDepth = 0;
+function texHtml(tex, display) {
+  tex = tex.trim();
+  if (window.katex) {
+    try { return katex.renderToString(tex, { displayMode: display, throwOnError: false, strict: "ignore", trust: false, output: "htmlAndMathml" }); } catch {}
+  }
+  return `<span class="math-raw math-pending" data-tex="${esc(tex)}" data-display="${display ? 1 : ""}">${esc(display ? "$$" + tex + "$$" : "$" + tex + "$")}</span>`;
+}
+const mathBlock = tex => `<span class="math-block">${texHtml(tex, true)}</span>`;
+function mathReady() {
+  document.querySelectorAll(".math-pending").forEach(el => {
+    const d = !!el.dataset.display, h = texHtml(el.dataset.tex, d);
+    if (!h.includes("math-pending")) el.outerHTML = h;
+  });
+}
+window.mathReady = mathReady;
+// 代码块之外：把 $$…$$ / \[…\] 换成占位符（独占一行时成为公式块）
+function stashDisplayMath(src) {
+  const lines = src.split("\n"), out = [];
+  let fence = null, chunk = [];
+  const take = () => {
+    if (!chunk.length) return;
+    const codes = [];
+    out.push(chunk.join("\n").replace(/`[^`\n]+`/g, c => `\u0002${codes.push(c) - 1}\u0002`).replace(/(^|[^\\])\$\$([\s\S]+?)\$\$/g, (_, pre, tex) => `${pre}\u0001${MATH.push([tex, true]) - 1}\u0001`)
+      .replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => `\u0001${MATH.push([tex, true]) - 1}\u0001`)
+      .replace(/\u0002(\d+)\u0002/g, (_, i) => codes[i]));
+    chunk = [];
+  };
+  for (const l of lines) {
+    const m = l.match(/^\s*(```+|~~~+)/);
+    if (fence) { out.push(l); if (m && l.trim().startsWith(fence)) fence = null; continue; }
+    if (m) { take(); fence = m[1]; out.push(l); continue; }
+    chunk.push(l);
+  }
+  take();
+  return out.join("\n");
+}
+function stashInlineMath(s) {
+  return s.replace(/\\\((.+?)\\\)/g, (_, tex) => `\u0001${MATH.push([tex, false]) - 1}\u0001`)
+    .replace(/(^|[^\\$\w])\$(?![\s$])([^$\n]+?)(?<![\s\\])\$(?![\d\w$])/g, (all, pre, tex) =>
+      /^\d[\d,.]*$/.test(tex) ? all : `${pre}\u0001${MATH.push([tex, false]) - 1}\u0001`);
+}
+const unstashMath = s => s.replace(/\u0001(\d+)\u0001/g, (_, i) => MATH[i] ? (MATH[i][1] ? mathBlock(MATH[i][0]) : texHtml(MATH[i][0], false)) : "");
+
+// ======================================================================= 文件链接（点击经 /api/agents/file 下载会话所在机器上的文件）
+const FILE_EXT = /\.[A-Za-z0-9]{1,10}$/;
+const cleanPath = p => p.replace(/^file:\/\//, "").replace(/(#L\d+(-L?\d+)?|:\d+(:\d+)?)$/, "");
+function looksLikePath(p, strict) {
+  if (!p || p.length > 400 || /^[a-z][\w+.-]*:\/\/(?!\/)/i.test(p) && !p.startsWith("file://")) return false;
+  if (/^(mailto:|#|javascript:|data:)/i.test(p) || /[\s<>"'`|*?]/.test(p.replace(/ /g, "")) || /\s/.test(p) && strict) return false;
+  const c = cleanPath(p);
+  if (/^(file:\/\/|~\/|\/)/.test(p) || /^\.{1,2}\//.test(c)) return c.length > 1 && (!strict || FILE_EXT.test(c) || c.endsWith("/"));
+  if (FILE_EXT.test(c) && /^[\w.@+-]+(\/[\w.@+-]+)+$/.test(c)) return true;  // src/main.py
+  return !strict && FILE_EXT.test(c) && !/^\d/.test(c);
+}
+const fileLink = (path, label) => `<a class="flink" href="#" data-file="${esc(cleanPath(path))}" title="${esc(t("dlFile", cleanPath(path).split("/").filter(Boolean).pop() || path))}">${label}</a>`;
+
 // ======================================================================= Markdown（够用的小实现）
 function inlineMd(s) {
-  const codes = [];
+  const codes = [], links = [];
+  // [文字](本机/远程路径)：Codex 常用 [app.py](/abs/path/app.py:12)
+  s = s.replace(/\[((?:[^\[\]]|\[[^\]]*\])+)\]\(<?([^)\s>]+(?: [^)\s>]+)*)>?\)/g, (all, text, href) => {
+    if (/^https?:\/\//i.test(href)) return all;
+    if (/^(#|mailto:)/i.test(href)) return `\u0003${links.push(href[0] === "#" ? esc(text) : `<a href="${esc(href)}">${esc(text)}</a>`) - 1}\u0003`;
+    if (!looksLikePath(href, false)) return all;
+    const label = esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+    return `\u0003${links.push(fileLink(href, label)) - 1}\u0003`;
+  });
   s = s.replace(/`([^`\n]+)`/g, (_, c) => (codes.push(c), `\u0000${codes.length - 1}\u0000`));
+  s = stashInlineMath(s);
+  // 正文里的绝对路径（带扩展名），如：已保存到 /scratch/me/out.zip
+  s = s.replace(/(^|[\s(（：:，,"'“])((?:~|file:\/\/)?\/(?:[\w.@+%=-]+\/)*[\w.@+%=-]*[\w-]\.[A-Za-z0-9]{1,10}(?:#L\d+|:\d+(?::\d+)?)?)(?=$|[\s)），。;；:,，!！?？"'”*_])/g,
+    (all, pre, p) => `${pre}\u0003${links.push(fileLink(p, esc(p))) - 1}\u0003`);
   s = esc(s)
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
     .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
     .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>").replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[i])}</code>`);
+  return unstashMath(s.replace(/\u0000(\d+)\u0000/g, (_, i) => looksLikePath(codes[i], true) ? fileLink(codes[i], `<code>${esc(codes[i])}</code>`) : `<code>${esc(codes[i])}</code>`))
+    .replace(/\u0003(\d+)\u0003/g, (_, i) => links[i]);
 }
 function codeBlock(code, langName) {
   return `<div class="codeblk"><div class="ch"><span>${esc(langName || "")}</span><button class="copy" data-copy>${ic("i-copy")}${t("copy")}</button></div>` +
     `<pre><code>${esc(code)}</code></pre></div>`;
 }
+// Claude 命令的输出 / 历史里的命令记录带着 XML 标签：去掉标签只留内容
+function cleanCmdTags(s) {
+  return String(s || "").replace(/<local-command-(?:stdout|stderr)>([\s\S]*?)<\/local-command-(?:stdout|stderr)>/g, "$1")
+    .replace(/<command-name>([\s\S]*?)<\/command-name>\s*(?:<command-message>[\s\S]*?<\/command-message>)?\s*(?:<command-args>([\s\S]*?)<\/command-args>)?/g,
+      (_, n, a) => n.trim() + (a && a.trim() ? " " + a.trim() : ""));
+}
 function md(src) {
-  const lines = String(src || "").replace(/\r/g, "").split("\n");
+  if (mdDepth === 0) { MATH = []; src = cleanCmdTags(src); }
+  mdDepth++;
+  try { return mdInner(src); } finally { mdDepth--; }
+}
+function mdInner(src) {
+  src = String(src || "").replace(/\r/g, "");
+  if (mdDepth === 1) src = stashDisplayMath(src);
+  const lines = src.split("\n");
   let out = "", i = 0;
   const para = [];
   const flush = () => { if (para.length) { out += `<p>${inlineMd(para.join("\n")).replace(/\n/g, "<br>")}</p>`; para.length = 0; } };
@@ -528,9 +655,10 @@ function md(src) {
       flush();
       const fence = m[1], buf = []; i++;
       while (i < lines.length && !lines[i].trim().startsWith(fence)) buf.push(lines[i++]);
-      i++; out += codeBlock(buf.join("\n"), m[2]); continue;
+      i++; out += /^(math|latex|tex|katex)$/i.test(m[2]) ? mathBlock(buf.join("\n")) : codeBlock(buf.join("\n"), m[2]); continue;
     }
     if (!l.trim()) { flush(); i++; continue; }
+    if ((m = l.match(/^\s*\u0001(\d+)\u0001\s*$/)) && MATH[m[1]]?.[1]) { flush(); out += mathBlock(MATH[m[1]][0]); i++; continue; }
     if ((m = l.match(/^(#{1,6})\s+(.*)/))) { flush(); const n = Math.min(m[1].length + 1, 4); out += `<h${n}>${inlineMd(m[2])}</h${n}>`; i++; continue; }
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { flush(); out += "<hr>"; i++; continue; }
     if (/^\s*>/.test(l)) {
@@ -652,7 +780,7 @@ function claudeEvent(c, e) {
   const ty = e.type;
   if (ty === "spark_user") { addBlock(c, { kind: "user", text: e.text }); return; }
   if (ty === "system" && e.subtype === "init") { c.model = e.model; c.info = { ...c.info, session: e.session_id, cwd: e.cwd, mode: e.permissionMode, version: e.claude_code_version }; return; }
-  if (ty === "control_response" && e.response?.response?.commands) { c.cmds = e.response.response.commands; return; }
+  if (ty === "control_response" && e.response?.response?.commands) { c.cmds = e.response.response.commands; (S.claudeCmds ||= {})[c.s.target] = c.cmds; return; }
   if (ty === "rate_limit_event") { c.rate = e.rate_limit_info; return; }
   if (ty === "tool_progress") {
     const tl = c.tools[e.parent_tool_use_id] || c.tools[String(e.tool_use_id || "").replace(/-heartbeat-\d+$/, "")];
@@ -832,6 +960,12 @@ function onEvent(c, e) {
   }
   if (e.type === "spark_status") { c.s.status = e.status; if (e.error) c.s.error = e.error; if (e.status === "error" && e.error) addBlock(c, { kind: "err", text: e.error }); return; }
   if (e.type === "spark_mode") { c.s.mode = e.mode; return; }
+  if (e.type === "spark_btw") {
+    const b = c.byKey["btw" + e.id] || addBlock(c, { kind: "btw", key: "btw" + e.id, q: e.q, status: "run" });
+    if (e.status !== "run") { b.status = e.status; b.text = e.answer || e.error || ""; }
+    touch(b); return;
+  }
+  if (e.type === "spark_title") { c.s.title = e.title; const ss = S.sessions.find(x => x.id === c.s.id); if (ss) ss.title = e.title; S.sideDirty = true; return; }
   if (e.type === "spark_model") { c.s.model = e.model; c.model = e.model || c.model; return; }
   if (e.type === "spark_effort") { c.s.effort = e.effort; return; }
   if (e.spark_history && !c.histMark) { c.histMark = true; }
@@ -939,7 +1073,10 @@ function askHtml(b, qs, engine) {
 }
 function blockHtml(c, b) {
   switch (b.kind) {
-    case "user": return `<div class="u"><div class="bubble">${esc(b.text)}</div></div>`;
+    case "user": return `<div class="u"><div class="bubble">${esc(cleanCmdTags(b.text))}</div></div>`;
+    case "btw": return `<div class="btw ${b.status === "error" ? "err" : ""}"><div class="bq"><b>/btw</b><span>${esc(b.q)}</span></div>` +
+      (b.status === "run" ? `<div class="working" style="margin:0"><span class="spin"></span><span class="shimmer">${t("thinking")}…</span></div>` : `<div class="md">${md(b.text)}</div>`) + `</div>`;
+    case "note": return `<div class="note-blk"><div class="nh">${esc(b.head || "")}</div><div class="md">${md(b.text)}</div></div>`;
     case "text": return `<div class="md ${b.live ? "cursor-host" : ""}">${md(b.text)}${b.live ? '<span class="cursor"></span>' : ""}</div>`;
     case "think": {
       const label = b.live ? `<span class="shimmer">${t("thinking")}</span>` : t("thought") + (b.secs ? ` · ${b.secs.toFixed(0)}s` : "");
@@ -956,21 +1093,55 @@ function blockHtml(c, b) {
   }
   return "";
 }
-let rendered = { id: null, els: [] };
+// 只渲染最后 WIN 个块；往上滚到顶部附近再分批加载更早的（长对话不再一次性塞进页面）
+const WIN = 60, MORE = 60;
+let rendered = { id: null, els: [], vers: [], start: 0 };
+function paintBlock(c, i, el) {
+  const b = c.blocks[i];
+  try { el.innerHTML = blockHtml(c, b); } catch (err) { console.error(err); el.innerHTML = `<div class="err-blk">render error: ${esc(err.message)}</div>`; }
+  rendered.vers[i] = b.v;
+}
+function moreButton(host) {
+  let more = $("more-above");
+  if (rendered.start > 0) {
+    if (!more) { more = document.createElement("button"); more.id = "more-above"; more.className = "more-above"; more.onclick = loadEarlier; host.prepend(more); }
+    more.textContent = t("earlier", rendered.start);
+  } else if (more) more.remove();
+}
+function loadEarlier() {
+  const c = S.conv[S.cur], host = $("conv"), sc = $("scroller");
+  if (!c || !host || !sc || rendered.id !== S.cur || rendered.start <= 0 || c.catchTo) return;
+  const h0 = sc.scrollHeight, top0 = sc.scrollTop, ns = Math.max(0, rendered.start - MORE);
+  const anchor = rendered.els[rendered.start] || null, frag = document.createDocumentFragment();
+  for (let i = ns; i < rendered.start; i++) { const el = document.createElement("div"); el.className = "blk"; rendered.els[i] = el; paintBlock(c, i, el); frag.appendChild(el); }
+  host.insertBefore(frag, anchor);
+  rendered.start = ns;
+  moreButton(host);
+  sc.scrollTop = top0 + (sc.scrollHeight - h0);  // 保持当前看到的位置不动
+}
+document.addEventListener("scroll", e => { if (e.target.id === "scroller" && e.target.scrollTop < 600) loadEarlier(); }, true);
 function renderConv(force) {
   const c = S.conv[S.cur], host = $("conv");
   if (!c || !host) return;
-  const sc = $("scroller"), atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120;
-  if (force || rendered.id !== S.cur) { host.innerHTML = ""; rendered = { id: S.cur, els: [], vers: [] }; }
-  c.blocks.forEach((b, i) => {
-    if (b.kind === "end" && i < c.blocks.length - 1 && false) return;
+  if (c.catchTo) {  // 历史还在传：先不渲染，传完一次性画最后一屏
+    if (!$("catching")) host.innerHTML = `<div id="catching" class="working"><span class="spin"></span><span class="shimmer">${t("loadingChat")}…</span></div>`;
+    rendered = { id: null, els: [], vers: [], start: 0 };
+    return;
+  }
+  const sc = $("scroller");
+  let atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120;
+  const fresh = force || rendered.id !== S.cur;
+  if (fresh) { host.innerHTML = ""; rendered = { id: S.cur, els: [], vers: [], start: Math.max(0, c.blocks.length - WIN) }; atBottom = true; }
+  moreButton(host);
+  for (let i = rendered.start; i < c.blocks.length; i++) {
     let el = rendered.els[i];
     if (!el) { el = document.createElement("div"); el.className = "blk"; host.appendChild(el); rendered.els[i] = el; rendered.vers[i] = -1; }
-    if (rendered.vers[i] !== b.v) {
-      try { el.innerHTML = blockHtml(c, b); } catch (err) { console.error(err); el.innerHTML = `<div class="err-blk">render error: ${esc(err.message)}</div>`; }
-      rendered.vers[i] = b.v;
-    }
-  });
+    if (rendered.vers[i] !== c.blocks[i].v) paintBlock(c, i, el);
+  }
+  if (fresh) {  // 进入对话：直接停在末尾（图片 / 公式稍后撑高页面时再贴一次底）
+    const stick = () => { if ($("scroller") === sc && rendered.id === c.s.id && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 400) sc.scrollTop = sc.scrollHeight; };
+    requestAnimationFrame(stick); setTimeout(stick, 250); setTimeout(stick, 800);
+  }
   // 运行中提示
   let w = $("working");
   let rc = $("reconnecting");
@@ -1069,7 +1240,7 @@ function renderView() {
   if (!c) renderRecent();
 }
 function composerHtml(inConv) {
-  return `<div class="composer-wrap"><div class="composer"><textarea id="input" rows="1"></textarea><div class="cbar" id="cbar"></div></div></div>`;
+  return `<div class="composer-wrap"><div class="composer"><div class="atts" id="atts"></div><textarea id="input" rows="1"></textarea><div class="cbar" id="cbar"></div></div></div>`;
 }
 function curEngine() { const c = S.conv[S.cur]; return c ? c.s.engine : S.engine; }
 function curTarget() { const c = S.conv[S.cur]; return c ? c.s.target : S.target; }
@@ -1096,6 +1267,7 @@ function renderComposerBar() {
     (efforts.length ? pill("effort", ic("i-bot") + `<span>${effort ? t("eff_" + effort) : t("effort")}</span>`) : "") +
     (c ? `<span class="grow"></span><span class="hint">${t("enter")}</span>` : "");
   const running = c && (c.s.status === "running" || c.s.status === "waiting");
+  h += `<button class="pill" data-attach title="${esc(t("attach"))}">${ic("i-clip")}</button>`;
   h += `<button class="send ${running ? "stop" : ""}" id="send-btn" title="${running ? t("stopped") : ""}">${ic(running ? "i-stop" : "i-send")}</button>`;
   const bar = $("cbar");
   if (!bar) return;
@@ -1224,10 +1396,235 @@ async function onPill(kind, el) {
 }
 
 // ======================================================================= 动作
+// ======================================================================= 斜杠命令
+// Spark 自己实现的命令（两个引擎通用，或为某个引擎补上终端版才有的命令）；其余 /xxx 交给 Claude Code 原生处理（技能、自定义命令、/compact /context /usage 等）
+const L = (en, zh) => lang === "zh" ? zh : en;
+const CODEX_INIT = "Generate a file named AGENTS.md that serves as a contributor guide for this repository. Look at the repository structure, build/test commands, code style and conventions, and write concise, accurate instructions for future agents working here. If AGENTS.md already exists, improve it.";
+function needConv() { const c = S.conv[S.cur]; if (!c) { toast(t("needChat")); return null; } return c; }
+async function ctl(c, body) { return api(`/sessions/${c.s.id}/control`, body); }
+function note(c, head, text) { addBlock(c, { kind: "note", head, text }); schedule(); }
+function pickFrom(list, q, keys) {
+  q = q.toLowerCase();
+  return list.find(x => keys(x).some(k => (k || "").toLowerCase() === q)) || list.find(x => keys(x).some(k => (k || "").toLowerCase().includes(q)));
+}
+function lastReply(c) { for (let i = c.blocks.length - 1; i >= 0; i--) if (c.blocks[i].kind === "text" && c.blocks[i].text) return c.blocks[i].text; return ""; }
+function exportMd(c) {
+  const lines = [`# ${c.s.title || "Spark Agents chat"}`, "", `- ${ENG[c.s.engine]} · ${tname(c.s.target)} · ${c.info?.cwd || c.s.cwd}`, `- ${new Date().toLocaleString()}`, ""];
+  for (const b of c.blocks) {
+    if (b.kind === "user") lines.push("## 🧑 User", "", cleanCmdTags(b.text), "");
+    else if (b.kind === "text") lines.push("## 🤖 Assistant", "", cleanCmdTags(b.text), "");
+    else if (b.kind === "btw") lines.push(`> **/btw** ${b.q}`, ">", ...String(b.text || "").split("\n").map(x => "> " + x), "");
+    else if (b.kind === "tools") for (const x of b.items) lines.push("```", `[${x.name || x.codex || "tool"}] ${JSON.stringify(x.input || {}).slice(0, 400)}`, "```", "");
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/markdown" }));
+  a.download = (c.s.title || "chat").replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 60) + ".md"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function openPanel(p) { $("app").classList.add("panel-on"); $("panel-btn")?.classList.add("on"); S.panel = p; renderPanel(); }
+async function setOpt(kind, arg) {
+  const c = S.conv[S.cur], eng = curEngine(), tg = curTarget();
+  if (!arg) { document.querySelector(`[data-pill="${kind}"]`)?.click(); return; }
+  if (kind === "model") {
+    await loadModels(tg, eng);
+    const m = pickFrom(S.models[`${tg}|${eng}`] || [], arg, x => [x.id, x.name, x.resolved]);
+    const v = m ? (m.id || "") : arg;  // 列表里没有也照样传（如完整模型名）
+    if (c) { await ctl(c, { action: "model", model: v }); c.s.model = v; c.model = v || c.model; } else { S.draft.model[eng] = v; saveDraft(); }
+    toast(`${t("model")}: ${m?.name || v}`);
+  } else if (kind === "mode") {
+    const m = pickFrom(MODES[eng], arg, x => [x[0], t(x[1])]);
+    if (!m) return toast(t("noMatch", arg));
+    if (m[3] && !confirm(t("confirmDanger"))) return;
+    if (c) { await ctl(c, { action: "mode", mode: m[0] }); c.s.mode = m[0]; } else { S.draft.mode[eng] = m[0]; saveDraft(); }
+    toast(t(m[1]));
+  } else if (kind === "effort") {
+    const v = ["default", "auto", "none-set"].includes(arg.toLowerCase()) ? "" : arg.toLowerCase();
+    if (c) { await ctl(c, { action: "effort", effort: v }); c.s.effort = v; } else { S.draft.effort[eng] = v; saveDraft(); }
+    toast(v ? t("eff_" + v) : t("effDefault"));
+  }
+  renderComposerBar(); renderPanel();
+}
+// [名字, 别名, 参数提示, 引擎(both/claude/codex), 中英说明, 处理函数(args, text) → 返回 false 表示交给引擎]
+const CMDS = [
+  ["help", ["?", "commands"], "", "both", ["Show all commands", "显示所有命令"], () => {
+    const c = needConv(); const eng = curEngine();
+    const rows = CMDS.filter(x => x[3] === "both" || x[3] === eng).map(x => `| \`/${x[0]}${x[2] ? " " + x[2] : ""}\` | ${L(...x[4])} |`);
+    const nat = eng === "claude" ? (c?.cmds || S.claudeCmds?.[curTarget()] || []).filter(x => !CMDS.some(y => y[0] === x.name)).map(x => `\`/${x.name}\``).join(" ") : "";
+    const txt = `| ${L("Command", "命令")} | ${L("What it does", "作用")} |\n|---|---|\n${rows.join("\n")}` + (nat ? `\n\n**${L("Claude Code commands & skills (passed through)", "Claude Code 原生命令和技能（原样交给 Claude）")}**\n\n${nat}` : "");
+    if (c) note(c, "/help", txt); else toast(t("needChat"));
+  }],
+  ["btw", [], "<question>", "both", ["Ask a side question without interrupting or adding to the conversation", "旁支提问：不打断当前任务，也不写进对话历史"], async a => {
+    const c = needConv(); if (!c) return; if (!a) return toast(L("Usage: /btw <question>", "用法：/btw <问题>"));
+    await ctl(c, { action: "btw", q: a });
+  }],
+  ["clear", ["new", "reset"], "", "both", ["Start a fresh chat with the same machine, folder and settings", "新开一个对话（沿用机器、目录和设置）"], () => {
+    const c = S.conv[S.cur];
+    if (c) { const e = c.s.engine; S.target = c.s.target; S.engine = e; S.draft.cwd = c.info?.cwd || c.s.cwd || "~"; S.draft.model[e] = c.s.model || ""; S.draft.mode[e] = c.s.mode || S.draft.mode[e]; S.draft.effort[e] = c.s.effort || ""; saveDraft(); }
+    newChat();
+  }],
+  ["model", [], "[name]", "both", ["Switch model (no argument: open the list)", "切换模型（不带参数则打开列表）"], a => setOpt("model", a)],
+  ["effort", ["reasoning"], "[low|medium|high|xhigh|max|default]", "both", ["Set reasoning effort", "设置推理强度"], a => setOpt("effort", a)],
+  ["mode", ["permissions", "approvals"], "[mode]", "both", ["Change the permission / approval mode", "切换权限 / 审批模式"], a => setOpt("mode", a)],
+  ["stop", ["interrupt", "cancel"], "", "both", ["Stop the current turn", "停止当前这一轮"], () => interrupt()],
+  ["compact", [], "[instructions]", "both", ["Summarize the conversation to free context", "压缩对话以释放上下文"], async a => {
+    if (curEngine() === "claude") return false;
+    const c = needConv(); if (!c) return; await ctl(c, { action: "compact" }); toast(L("Compacting…", "正在压缩…"));
+  }],
+  ["review", [], "[instructions]", "both", ["Code review of uncommitted changes (or as instructed)", "审查未提交的改动（或按说明审查）"], async (a, raw) => {
+    if (curEngine() === "claude") return "/code-review" + (a ? " " + a : "");
+    const c = needConv(); if (!c) return; await ctl(c, { action: "review", instructions: a });
+  }],
+  ["init", [], "", "codex", ["Create / update AGENTS.md for this repo", "为当前仓库生成 / 更新 AGENTS.md"], () => CODEX_INIT],
+  ["status", [], "", "both", ["Show session status", "显示会话状态"], () => {
+    const c = needConv(); if (!c) return; const s = c.s, ctx = ctxUse(c);
+    const kv = [[L("Agent", "智能体"), ENG[s.engine] + (c.info?.version ? " " + c.info.version : "")], [L("Machine", "机器"), tname(s.target)], [L("Folder", "目录"), c.info?.cwd || s.cwd],
+      [t("model"), c.model || s.model || t("defaultModel")], [t("effort"), s.effort ? t("eff_" + s.effort) : t("effDefault")], [L("Mode", "模式"), t((MODES[s.engine].find(m => m[0] === s.mode) || [, s.mode])[1] || s.mode)],
+      [L("Status", "状态"), t(s.status)], [L("Session", "会话"), c.info?.session || s.native_id || "–"]];
+    if (ctx) kv.push([t("context"), `${fmtN(ctx.used)} / ${fmtN(ctx.max)} (${(ctx.used / ctx.max * 100).toFixed(1)}%)`]);
+    note(c, "/status", kv.map(([k, v]) => `- **${k}**: ${String(v).replace(/[*_]/g, "\\$&")}`).join("\n"));
+  }],
+  ["cost", [], "", "both", ["Token usage (and cost) of this session", "本会话的 token 用量（和费用）"], () => {
+    const c = needConv(); if (!c) return; const u = c.usage || {}, tu = c.tokenUsage?.total;
+    const rows = c.s.engine === "codex" && tu ? [[L("Input", "输入"), fmtN(tu.inputTokens)], [L("Cached input", "缓存输入"), fmtN(tu.cachedInputTokens)], [L("Output", "输出"), fmtN(tu.outputTokens)], [L("Reasoning", "推理"), fmtN(tu.reasoningOutputTokens)]]
+      : [[L("Cost", "费用"), u.cost != null ? "$" + u.cost.toFixed(3) : "–"], [L("Last turn input", "上一轮输入"), fmtN(u.in)], [L("Last turn output", "上一轮输出"), fmtN(u.out)], [L("Cache read", "缓存读取"), fmtN(u.cacheR)], [L("Cache write", "缓存写入"), fmtN(u.cacheW)]];
+    note(c, "/cost", rows.map(([k, v]) => `- **${k}**: ${v}`).join("\n"));
+  }],
+  ["context", [], "", "codex", ["Context window usage", "上下文占用"], () => {
+    const c = needConv(); if (!c) return; const x = ctxUse(c);
+    note(c, "/context", x ? `**${fmtN(x.used)} / ${fmtN(x.max)}** (${(x.used / x.max * 100).toFixed(1)}%)` : L("No usage reported yet.", "还没有用量数据。"));
+  }],
+  ["rename", ["title"], "<title>", "both", ["Rename this chat", "重命名对话"], async a => {
+    const c = needConv(); if (!c) return; if (!a) return toast(L("Usage: /rename <title>", "用法：/rename <标题>"));
+    await ctl(c, { action: "rename", title: a }); c.s.title = a; toast(t("renamed")); render();
+  }],
+  ["export", ["save"], "", "both", ["Download this chat as Markdown", "把对话下载为 Markdown"], () => { const c = needConv(); if (c) exportMd(c); }],
+  ["copy", [], "", "both", ["Copy the last reply", "复制最后一条回复"], () => {
+    const c = needConv(); if (!c) return; const r = lastReply(c);
+    if (!r) return toast(t("nothingToCopy")); navigator.clipboard?.writeText(cleanCmdTags(r)).then(() => toast(t("copiedLast")), () => toast("clipboard blocked"));
+  }],
+  ["diff", ["changes", "files"], "", "both", ["Show changed files", "查看改动的文件"], () => openPanel("changes")],
+  ["todos", ["plan", "tasks"], "", "both", ["Show the plan / to-do list", "查看计划 / 待办"], () => openPanel("plan")],
+  ["info", [], "", "both", ["Open the session info panel", "打开会话信息面板"], () => openPanel("info")],
+  ["resume", ["history"], "", "both", ["Find an earlier conversation", "查找之前的对话"], () => { $("app").classList.add("side-on"); setTimeout(() => $("q")?.focus(), 50); }],
+  ["attach", ["upload"], "", "both", ["Attach files", "添加附件"], () => pickFiles()],
+  ["exit", ["quit", "close"], "", "both", ["Close this chat", "关闭当前对话"], () => { const c = needConv(); if (c) closeSession(c.s.id); }],
+];
+const findCmd = n => CMDS.find(x => x[0] === n || x[1].includes(n));
+// 返回 true：已在本地处理；字符串：改成发送这段文字；false：原样发给引擎
+async function runCommand(text) {
+  const m = text.match(/^\/([\w:.-]+)(?:\s+([\s\S]*))?$/);
+  if (!m) return false;
+  const eng = curEngine(), cmd = findCmd(m[1].toLowerCase());
+  if (cmd && (cmd[3] === "both" || cmd[3] === eng)) {
+    try { const r = await cmd[5]((m[2] || "").trim(), text); return r === false ? false : typeof r === "string" ? r : true; }
+    catch (e) { toast(e.message, 5000); return true; }
+  }
+  if (eng === "claude") return false;  // 技能、自定义命令、/compact /context /usage …由 Claude Code 自己处理
+  toast(t("unknownCmd", "/" + m[1]), 4000); return true;
+}
+// 输入 / 时的补全列表
+let cmdSel = 0, cmdItems = [];
+function cmdList(q) {
+  const eng = curEngine(), c = S.conv[S.cur];
+  const own = CMDS.filter(x => x[3] === "both" || x[3] === eng).map(x => ({ name: x[0], alias: x[1], arg: x[2], desc: L(...x[4]), tag: "Spark" }));
+  const nat = eng === "claude" ? (c?.cmds || S.claudeCmds?.[curTarget()] || []).filter(x => !own.some(y => y.name === x.name))
+    .map(x => ({ name: x.name, alias: [], arg: x.argumentHint || "", desc: (x.description || "").replace(x.descriptionEnding || "", ""), tag: "Claude" })) : [];
+  const all = [...own, ...nat]; q = q.toLowerCase();
+  const score = x => x.name.startsWith(q) ? 0 : x.alias.some(a => a.startsWith(q)) ? 1 : x.name.includes(q) ? 2 : x.desc.toLowerCase().includes(q) ? 3 : 9;
+  let hit = all.map(x => [score(x), x]).filter(([s]) => s < 9);
+  if (hit.some(([s]) => s < 3)) hit = hit.filter(([s]) => s < 3);  // 名字能匹配上就不再按说明文字匹配
+  return hit.sort((a, b) => a[0] - b[0]).map(([, x]) => x).slice(0, 40);
+}
+function renderCmdPop() {
+  const inp = $("input"); let pop = $("cmdpop");
+  const m = inp && inp.value.match(/^\/([\w:.-]*)$/);
+  cmdItems = m ? cmdList(m[1]) : [];
+  if (!cmdItems.length) { pop?.remove(); return; }
+  if (!pop) { pop = document.createElement("div"); pop.id = "cmdpop"; inp.closest(".composer-wrap").appendChild(pop); }
+  cmdSel = Math.min(cmdSel, cmdItems.length - 1);
+  pop.innerHTML = cmdItems.map((x, i) => `<div class="ci ${i === cmdSel ? "on" : ""}" data-ci="${i}"><span class="cn">/${esc(x.name)}</span>${x.arg ? `<span class="ca">${esc(x.arg)}</span>` : ""}<span class="cd">${esc(x.desc)}</span><span class="ct">${x.tag}</span></div>`).join("");
+  pop.querySelector(".ci.on")?.scrollIntoView({ block: "nearest" });
+}
+function pickCmd(i, run) {
+  const x = cmdItems[i], inp = $("input"); if (!x) return;
+  inp.value = "/" + x.name + (x.arg ? " " : ""); $("cmdpop")?.remove(); cmdItems = []; autosize(); inp.focus();
+  if (run && !x.arg) sendMsg();
+}
+function cmdKey(e) {
+  if (!cmdItems.length || !$("cmdpop")) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopImmediatePropagation(); cmdSel = (cmdSel + (e.key === "ArrowDown" ? 1 : -1) + cmdItems.length) % cmdItems.length; renderCmdPop(); }
+  else if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.isComposing)) { e.preventDefault(); e.stopImmediatePropagation(); pickCmd(cmdSel, e.key === "Enter"); }
+  else if (e.key === "Escape") { e.preventDefault(); $("cmdpop")?.remove(); cmdItems = []; }
+}
+
+// ======================================================================= 附件：上传到会话所在机器的临时目录（24 小时后删除），发送时把路径附在消息后
+S.atts = [];
+const fmtSize = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB";
+function renderAtts() {
+  const box = $("atts"); if (!box) return;
+  box.innerHTML = S.atts.map((a, i) => `<span class="att ${a.err ? "err" : ""}" title="${esc(a.err || a.path || a.name)}">` +
+    (a.thumb ? `<img src="${a.thumb}" alt="">` : ic("i-file")) + `<span class="nm">${esc(a.name)}</span>` +
+    `<span class="sz">${a.err ? "!" : a.path ? fmtSize(a.size) : Math.round(a.pct * 100) + "%"}</span>` +
+    `<button data-unattach="${i}" title="✕">${ic("i-x")}</button>${!a.path && !a.err ? `<span class="bar" style="width:${a.pct * 100}%"></span>` : ""}</span>`).join("");
+}
+function addFiles(files) {
+  const target = curTarget() || "local";
+  for (const f of files) {
+    const a = { name: f.name || "pasted.png", size: f.size, pct: 0, target, path: null, err: null, thumb: null };
+    if (/^image\//.test(f.type) && f.size < 20e6) a.thumb = URL.createObjectURL(f);
+    S.atts.push(a);
+    const x = new XMLHttpRequest(); a.xhr = x;
+    x.open("POST", `/api/agents/upload?${new URLSearchParams({ target, name: a.name })}`);
+    x.setRequestHeader("X-Spark", "1"); x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = e => { if (e.lengthComputable) { a.pct = e.loaded / e.total; renderAtts(); } };
+    x.onload = () => {
+      let d = {}; try { d = JSON.parse(x.responseText); } catch {}
+      if (x.status === 200 && d.path) { a.path = d.path; a.name = d.name; } else { a.err = d.error || x.statusText || "HTTP " + x.status; toast(t("upFailed", a.err), 5000); }
+      renderAtts();
+    };
+    x.onerror = () => { a.err = "network error"; toast(t("upFailed", a.name), 5000); renderAtts(); };
+    x.send(f);
+  }
+  renderAtts(); $("input")?.focus();
+}
+function unattach(i) { const a = S.atts[i]; if (!a) return; if (!a.path && !a.err) a.xhr?.abort(); if (a.thumb) URL.revokeObjectURL(a.thumb); S.atts.splice(i, 1); renderAtts(); }
+function pickFiles() { const f = document.createElement("input"); f.type = "file"; f.multiple = true; f.onchange = () => addFiles([...f.files]); f.click(); }
+// 拖拽：整个页面都可以放；粘贴：输入框里粘贴图片 / 文件
+let dragDepth = 0;
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes("Files");
+function dropzone(on) {
+  let z = $("dropzone");
+  if (!z) { z = document.createElement("div"); z.id = "dropzone"; z.innerHTML = "<div></div>"; document.body.appendChild(z); }
+  z.firstChild.textContent = t("dropHere", tname(curTarget() || "local"));
+  z.classList.toggle("on", on);
+}
+document.addEventListener("dragenter", e => { if (!hasFiles(e) || !$("input")) return; e.preventDefault(); dragDepth++; dropzone(true); });
+document.addEventListener("dragover", e => { if (!hasFiles(e) || !$("input")) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+document.addEventListener("dragleave", e => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; dropzone(false); } });
+document.addEventListener("drop", e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; dropzone(false); if ($("input") && e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
+document.addEventListener("paste", e => {
+  if (e.target?.id !== "input") return;
+  const files = [...(e.clipboardData?.files || [])];
+  if (!files.length) return;
+  e.preventDefault();
+  addFiles(files.map((f, k) => f.name && f.name !== "image.png" ? f : new File([f], `pasted-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}${k ? "-" + k : ""}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`, { type: f.type })));
+});
 async function sendMsg() {
-  const inp = $("input"), text = inp.value.trim();
+  const inp = $("input");
+  let typed = inp.value.trim();
+  $("cmdpop")?.remove(); cmdItems = [];
+  if (typed.startsWith("/") && !S.atts.length) {
+    const r = await runCommand(typed);
+    if (r === true) { inp.value = ""; autosize(); return; }
+    if (typeof r === "string") typed = r;
+  }
   const c = S.conv[S.cur];
-  if (!text) { if (c && (c.s.status === "running" || c.s.status === "waiting")) interrupt(); return; }
+  const atts = S.atts.filter(a => !a.err);
+  if (atts.some(a => !a.path)) return toast(t("uploading"));
+  const wrong = atts.find(a => a.target !== (curTarget() || "local"));
+  if (wrong) return toast(t("wrongMachine", wrong.name), 5000);
+  if (!typed && !atts.length) { if (c && (c.s.status === "running" || c.s.status === "waiting")) interrupt(); return; }
+  const text = atts.length ? `${typed || t("seeAttached")}\n\n${t("attachedLabel")}\n${atts.map(a => `- ${a.path}`).join("\n")}` : typed;
+  const kept = S.atts; S.atts = []; renderAtts();
   inp.value = ""; autosize();
   try {
     if (!c) {
@@ -1238,7 +1635,7 @@ async function sendMsg() {
       await waitReady(s.id);
       await api(`/sessions/${s.id}/send`, { text });
     } else await api(`/sessions/${c.s.id}/send`, { text });
-  } catch (e) { toast(e.message, 5000); inp.value = text; autosize(); }
+  } catch (e) { toast(e.message, 5000); inp.value = typed; autosize(); S.atts = kept; renderAtts(); }
 }
 async function waitReady(id) {
   for (let i = 0; i < 300; i++) {
@@ -1331,7 +1728,15 @@ function connect(id) {
   const c = S.conv[id];
   const es = new EventSource(`/agents/api/sessions/${id}/events?since=${c.events}`);
   streams[id] = es; es.seen = Date.now();
-  es.addEventListener("hello", ev => { es.seen = Date.now(); Object.assign(c.s, JSON.parse(ev.data)); maybeRevive(c); schedule(); });
+  es.addEventListener("hello", ev => {
+    es.seen = Date.now();
+    const d = JSON.parse(ev.data), n = d.n; delete d.n; delete d.since;
+    Object.assign(c.s, d);
+    if (n > c.events + 200) c.catchTo = n;  // 历史较多：传完再画
+    maybeRevive(c); schedule();
+  });
+  const caughtUp = () => { if (c.catchTo && c.events >= c.catchTo) { c.catchTo = 0; if (S.cur === id) { rendered.id = null; schedule(); } } };
+  es.addEventListener("caught", ev => { es.seen = Date.now(); const n = JSON.parse(ev.data).n; if (n > c.events) c.events = n; caughtUp(); });
   es.addEventListener("ping", ev => {
     es.seen = Date.now();
     const d = JSON.parse(ev.data);
@@ -1344,12 +1749,13 @@ function connect(id) {
     if (n && n <= c.events) return;
     c.events = n || c.events + 1;
     try { onEvent(c, JSON.parse(ev.data)); } catch (err) { console.error(err); }
+    caughtUp();
     S.panelDirty = true;
     if (S.cur === id) schedule();
     const ss = S.sessions.find(x => x.id === id); if (ss) { ss.status = c.s.status; ss.title = c.s.title || ss.title; }
   };
   es.onerror = () => {
-    drop(id);
+    drop(id); c.catchTo = 0;
     setTimeout(() => { if (S.conv[id] && S.cur === id && S.sessions.some(x => x.id === id)) connect(id); }, 1500);
   };
 }
@@ -1407,15 +1813,34 @@ async function loadModels(tg = curTarget(), eng = curEngine()) {
 function autosize() { const el = $("input"); if (!el) return; el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, innerHeight * 0.4) + "px"; }
 function bindComposer() {
   const inp = $("input");
+  renderAtts();
+  inp.addEventListener("keydown", cmdKey);  // 先于回车发送
+  inp.addEventListener("input", () => { cmdSel = 0; renderCmdPop(); });
+  inp.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== inp) { $("cmdpop")?.remove(); cmdItems = []; } }, 150));
   inp.addEventListener("input", autosize);
   inp.addEventListener("keydown", e => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendMsg(); }
   });
   autosize();
 }
+function downloadFile(path, preview) {
+  const s = S.sessions.find(y => y.id === S.cur), c = S.conv[S.cur];
+  const qs = new URLSearchParams({ target: s?.target || S.target || "local", cwd: c?.info?.cwd || s?.cwd || "~", path });
+  const url = "/api/agents/file?" + qs, name = path.split("/").filter(Boolean).pop() || path;
+  if (preview) return window.open(url + "&inline=1", "_blank", "noopener");
+  fetch(url + "&check=1").then(r => r.json().then(d => [r.ok, d])).then(([ok, d]) => {
+    if (!ok) return toast(t("dlFailed", d.error || name), 5000);
+    toast(t("dlStart", d.name + (d.size != null ? ` (${d.size < 1024 ? d.size + " B" : d.size < 1048576 ? (d.size / 1024).toFixed(1) + " KB" : d.size < 1073741824 ? (d.size / 1048576).toFixed(1) + " MB" : (d.size / 1073741824).toFixed(2) + " GB"})` : "")));
+    const a = document.createElement("a"); a.href = url; a.download = d.name; document.body.appendChild(a); a.click(); a.remove();
+  }).catch(e => toast(t("dlFailed", e.message), 5000));
+}
 document.addEventListener("click", e => {
   const el = e.target;
   let x;
+  if ((x = el.closest("[data-ci]"))) { e.preventDefault(); return pickCmd(Number(x.dataset.ci), true); }
+  if ((x = el.closest("[data-attach]"))) return pickFiles();
+  if ((x = el.closest("[data-unattach]"))) { e.stopPropagation(); return unattach(Number(x.dataset.unattach)); }
+  if ((x = el.closest("a[data-file]"))) { e.preventDefault(); return downloadFile(x.dataset.file, e.ctrlKey || e.metaKey); }
   if ((x = el.closest("[data-pill]"))) { e.stopPropagation(); if (x.querySelector(".pop")) return closePops(); return onPill(x.dataset.pill, x); }
   if (!el.closest(".pop")) closePops();
   if ((x = el.closest("#send-btn"))) return sendMsg();
