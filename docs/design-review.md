@@ -1,70 +1,82 @@
-# Design review: Spark Dashboard (Apple HIG pass)
+# Design review: Spark Dashboard — Apple design language (v3)
 
 Reviewed with the [apple-design skill](https://github.com/dickwu/apple-design-skill) against Apple's Human
-Interface Guidelines. The dashboard is a web app (plain HTML/CSS/JS) used from desktop browsers and phones,
-so the review applies Apple's principles and foundations (accessibility, color, typography, layout,
-writing) and the desktop/mobile navigation conventions, translated to the web.
+Interface Guidelines. Spark Dashboard is a web app (plain HTML/CSS/JS) used from desktop browsers and phones,
+so this applies Apple's design principles and foundations (accessibility, color, typography, layout, writing),
+plus the macOS/iOS navigation and component conventions translated to the web.
 
-The pre-redesign UI is tagged `ui-v1-before-apple`. To roll back: `git checkout ui-v1-before-apple -- dashboard/`.
+Rollback points: `ui-v1-before-apple` (original), `ui-v2-apple` (first HIG pass), `ui-v3-apple` (this pass).
+`git checkout <tag> -- dashboard/` restores a version.
 
 ## Summary
 
-Before: a capable control panel with a clear job (watch and drive one GPU box) but a generic look — near-black
-with an acid-green accent, many ad-hoc font sizes, top tabs that overflow on phones, and several contrast
-failures. Rating before: **Needs work**. After: **Good**. The thesis is now explicit — *"who is using my
-120 GB right now"* — carried by one signature element, the unified-memory bar.
+The UI now uses Apple's design language end to end: system neutrals (`#f5f5f7` / `#000`, `#1c1c1e` cards),
+system blue for interaction, green only for status, capsule buttons, filled inputs, iOS switches and segmented
+controls, translucent sidebar / tab bar / menus, sheet-style dialogs and short spring-eased motion.
+Rating: **Good**. Thesis: *"what is this machine doing, and who holds its 120 GB"*, told by the
+unified-memory bar.
 
-## Critical (fixed)
+## Design system
 
-- **Primary buttons failed contrast.** White on `#76b900` is 2.41:1. Now `#0b0d09` on `#76b900` = 8.1:1.
-  `accessibility.md › Color and effects`, `color.md › Best practices` ("sufficient contrast").
-- **Secondary text failed contrast.** Light `--faint #9aa196` was 2.65:1 on white, dark `#636a5f` 3.14:1,
-  light warn 3.46:1. New tokens: light muted 6.1:1, faint 5.0:1, warn 5.4:1, red 5.7:1; dark muted 6.9:1,
-  faint 5.3:1. `accessibility.md` (4.5:1 for text up to 17 pt).
-- **No keyboard focus indication.** Added `:focus-visible` rings everywhere. `accessibility.md › Interactions`.
-- **Icon-only buttons had no accessible names.** Added `aria-label` (language, panel, chats, send, close,
-  end-terminal, remove-job). `accessibility.md › VoiceOver`.
-- **No answer for Reduce Motion / Increase Contrast.** Added `prefers-reduced-motion`, `prefers-contrast: more`
-  and `prefers-reduced-transparency`. `accessibility.md › Motion`, `color.md › Accessibility`.
+| Token | Light | Dark | Note |
+| --- | --- | --- | --- |
+| Background / card | `#f5f5f7` / `#ffffff` | `#000000` / `#1c1c1e` | iOS grouped backgrounds |
+| Text / secondary | `#1d1d1f` / `#636368` | `#f5f5f7` / `#a1a1a6` | secondary ≥ 4.46:1 on every fill it sits on |
+| Accent (interactive) | fill `#0071e3`, text `#0066cc` | fill `#0071e3`, text `#409cff` | white on fill 4.7:1 |
+| Status | green `#1e7b34`, red `#d70015`, orange `#c93400` | `#30d158`, `#ff453a`, `#ff9f0a` | all ≥ 4.5:1 as text |
+| Radius | cards 18, controls 10, buttons capsule, dialogs 20–22 | | |
+| Shadow | 0.5 px hairline + soft two-layer drop | hairline ring only | `dark-mode.md`: no heavy shadows in dark |
+| Type | 11 / 12 / 13 body / 15 / 17 / 22 / 26–34 | | system font; numerals in SF Pro Rounded (`ui-rounded`) |
+| Motion | 0.2–0.42 s, `cubic-bezier(.32,.72,0,1)` | | disabled under Reduce Motion |
 
-## Improvements (done)
+Brand: NVIDIA-style green stays only in the app mark (logo); `branding.md` — brand defers to content and
+lives in a few defining moments.
 
-- **High — Appearance follows the system.** Removed the in-app light/dark toggle; pages follow
-  `prefers-color-scheme` and update live. `dark-mode.md › Best practices`: "Avoid offering an app-specific
-  appearance setting." (`?theme=light|dark` remains for debugging.)
-- **High — Navigation.** Top segmented tabs overflowed on phones (Servers cut off). Now: sidebar on wide
-  windows, icon rail on medium widths, and a bottom tab bar on phones with five tabs (Overview, Models,
-  Docker, Agents, Terminal) plus More for Network and Servers. `sidebars.md › Best practices`,
-  `tab-bars.md › Best practices` ("Use a tab bar to support navigation, not to provide actions").
-- **High — Segmented control misuse.** "Run container" was a segment next to views. It is now a prominent
-  toolbar button. `segmented-controls.md` (segments switch views, they don't perform actions).
-- **Medium — Destructive buttons were loud on every row.** Remove/Delete in tables are neutral until hover
-  and still confirm before acting. `buttons.md › Style`, `feedback.md`.
-- **Medium — Type scale.** 21 distinct sizes collapsed to 11 / 12 / 13 (body) / 15 / 17 / 22 / 28 on the
-  system font stack (`-apple-system`, SF Pro, `system-ui`…), mono on `ui-monospace`/SF Mono. Phones use
-  15 px body text and 32–36 px tall controls. `typography.md › Best practices`, `layout.md`.
-- **Medium — Large page title** per section in the toolbar area, as in macOS/iOS large titles.
-- **Medium — Tables on phones** become stacked rows instead of side-scrolling grids. `layout.md`
-  ("same functions at any size").
-- **Medium — GPU process rows** lead with the container name people recognize, not `VLLM::EngineCore`.
-  `writing.md` ("names come from what people recognize").
+## Critical — none open
+
+Fixed in this and the previous pass: primary buttons failing contrast; secondary text under 4.5:1 (re-checked
+here on translucent fills: light secondary on selected rows was 3.97:1, now 4.67:1); missing focus rings;
+unlabeled icon-only controls; no Reduce Motion / Increase Contrast / Reduce Transparency handling
+(`accessibility.md`, `color.md › Best practices`).
+
+## Improvements made in this pass
+
+- **High — Components rebuilt to Apple conventions.** Capsule buttons in three levels (filled, gray, plain),
+  press feedback by scaling to 0.96; filled text fields with a focus ring; custom select chevrons; iOS switches
+  (`role="switch"`, `aria-checked`); segmented controls with a raised selected segment
+  (`buttons.md › Style`, `toggles.md`, `segmented-controls.md`, `text-fields.md`).
+- **High — Quick actions redesigned.** The long stack of bordered blocks is now an app-icon row (WebUI,
+  Jupyter, VS Code, opencode, Share), an inset grouped list of three switches, and a Restart / Shut Down button
+  pair. Shut Down still confirms (`lists-and-tables.md`, `alerts.md` — destructive actions confirm).
+- **High — Network card.** Current Down / Up rates are shown as large numbers above a compact 64 px sparkline,
+  and the overview grid was rebalanced (Network · Services · Quick actions; then Remote GPUs; then Models ·
+  Containers · GPU processes), so no card is stretched into empty space (`layout.md` — group related items,
+  use space for content).
+- **Medium — Materials.** Translucent blur only on the floating functional layer: sidebar, toolbar header,
+  phone tab bar, the More menu and pop-up menus. Never on content (`materials.md`, `liquid-glass.md`).
+- **Medium — Dialogs as sheets.** No border, large radius, blurred dim backdrop; on phones they become
+  bottom sheets that slide up (`sheets.md`, `modality.md`).
+- **Medium — Menus.** Agents pop-up menus use the macOS highlight style: the hovered row fills with the accent
+  color (`menus.md`).
+- **Medium — Chat.** Message-style blue bubbles for the user's messages, a floating rounded composer, a
+  circular send button, and code and diff blocks with hairline rings instead of borders.
+- **Medium — Lists and tables.** Inset hairline separators, row hover highlight, and quiet column headers.
+  On phones, tables become stacked rows.
+- **Low — Phone header (Agents).** The chat title now takes the free width, and the context meter is hidden
+  on compact width.
 
 ## Craft notes
 
-- **Signature element:** the Memory card now shows a segmented bar of the unified 120 GB — each GPU model
-  (by container name), other apps, cache, free — with a legend. It answers the question this machine is
-  actually about, and it is the only place the accent is spent at full strength besides primary actions.
-  `branding.md` (brand color saved for primary actions and status).
-- **Template risk:** the green accent stays because it is rooted in the product (NVIDIA hardware), but it is
-  now a status/action color instead of a decoration, and neutrals carry a slight warm-green tint.
-- **Remaining:** the Network card's sparkline is still sparse when idle; the Quick actions card is long.
-  Consider a compact list for launchers.
+- Signature: the segmented unified-memory bar (per-model GPU memory → other apps → cache → free).
+- Numbers use SF Pro Rounded (`ui-rounded`), like Apple's Health and Activity apps. Everything else uses
+  the plain system font.
+- Color discipline: blue means "you can press this", green means "running/online", red means
+  "destructive/busy". Each color has one meaning (`color.md` — one color, one meaning).
 
-## What works
+## Remaining / judgment calls
 
-Clear information grouping, honest live status, confirmations on destructive actions, bilingual UI.
-
-## Platform notes
-
-Web app: Liquid Glass is not applicable; the only translucent material is the floating bar layer
-(toolbar / phone tab bar), never content. `materials.md`.
+- The phone tab bar has 5 tabs + More. `tab-bars.md` discourages a More tab. Network and Servers are used
+  least on phones, so they sit in More rather than adding a sixth tab.
+- Interface copy uses sentence case (e.g. "Run container") consistently. Apple's title-style capitalization
+  for buttons was not adopted, to keep the Chinese/English copy simple (`writing.md` — be consistent).
+- Terminal panes keep a fixed dark surface on purpose, because terminal content expects it.
