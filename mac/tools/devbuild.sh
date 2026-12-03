@@ -21,7 +21,7 @@ for f in $FEATS; do
   cp -R "$ROOT/Sources/Spark/$f/." "$TMP/mac/Sources/Spark/$f/"
 done
 EXE="Spark-$NAME"
-sed -i "s|<string>Spark</string>\(</dict>\)*|&|; s|<key>CFBundleExecutable</key><string>Spark</string>|<key>CFBundleExecutable</key><string>$EXE</string>|; s|<string>dev.spark.mac</string>|<string>dev.spark.mac.$NAME</string>|; s|<key>CFBundleName</key><string>Spark</string>|<key>CFBundleName</key><string>$EXE</string>|" "$TMP/mac/Info.plist"
+sed -i "s|<string>Spark</string>\(</dict>\)*|&|; s|<key>CFBundleExecutable</key><string>Spark</string>|<key>CFBundleExecutable</key><string>$EXE</string>|; s|<string>dev.spark.mac</string>|<string>dev.spark.mac.$NAME</string>|; s|<key>CFBundleName</key><string>Spark</string>|<key>CFBundleName</key><string>$EXE</string>|; s|<key>CFBundleDisplayName</key><string>Spark</string>|<key>CFBundleDisplayName</key><string>$EXE</string>|" "$TMP/mac/Info.plist"
 DIR="Projects/SparkMac-$NAME"
 ssh mac "mkdir -p $DIR"
 rsync -a --delete --exclude .build --exclude build "$TMP/mac/" "mac:$DIR/"
