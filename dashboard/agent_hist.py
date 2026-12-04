@@ -13,12 +13,13 @@
   agent_hist.py report-write <项目目录>    stdin 是合并整理生成的报告：写 PROJECT_REPORT.md（见 report_write）
   agent_hist.py report-where <项目目录>    报告会写到哪个文件：{"path"}
   agent_hist.py report-read <项目目录>     读 Spark 生成的报告：{"path", "text", "mtime"}，没有时 path 为 null
+  agent_hist.py context-write <项目目录> <名字>   stdin -> <项目>/.spark/context/<名字>.md（拆分合并时给助手的上下文；不覆盖已有文件）
 """
 import glob, json, os, re, shutil, subprocess, sys, time
 
 _set = os.environ.get("SPARK_SET", "")  # 选用的账户（见 agent-launch.sh）
-if _set.startswith("CLAUDE_CONFIG_DIR="):
-    os.environ["CLAUDE_CONFIG_DIR"] = os.path.expanduser(_set.split("=", 1)[1])
+if _set.startswith(("CLAUDE_CONFIG_DIR=", "CODEX_HOME=")):
+    os.environ[_set.split("=", 1)[0]] = os.path.expanduser(_set.split("=", 1)[1])
 ROOT = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "projects")
 
 
@@ -438,6 +439,22 @@ def main():
     elif cmd == "report-write":
         try:
             print(json.dumps(report_write(sys.argv[2], sys.stdin.read())))
+        except (OSError, ValueError) as e:
+            print(json.dumps({"error": str(e)}))
+    elif cmd == "context-write":  # context-write <项目目录> <名字>：stdin 写到 <项目>/.spark/context/<名字>.md（重名加 -2、-3…，从不覆盖）
+        try:
+            d = os.path.expanduser(sys.argv[2])
+            name = re.sub(r"[^\w.-]+", "-", sys.argv[3]).strip(".-")[:60] or "topic"
+            if not os.path.isdir(d):
+                raise FileNotFoundError("project folder not found")
+            cdir = os.path.join(d, ".spark", "context")
+            os.makedirs(cdir, exist_ok=True)
+            path, k = os.path.join(cdir, name + ".md"), 1
+            while os.path.exists(path):
+                k += 1
+                path = os.path.join(cdir, f"{name}-{k}.md")
+            atomic_write(path, sys.stdin.read(), 0o644)
+            print(json.dumps({"path": path}))
         except (OSError, ValueError) as e:
             print(json.dumps({"error": str(e)}))
     elif cmd == "report-where":

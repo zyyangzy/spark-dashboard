@@ -13,6 +13,7 @@
 """
 import base64, glob, json, os, posixpath, re, shlex, subprocess, sys, threading, time, uuid, zlib
 import urllib.error, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -64,16 +65,33 @@ def bin_override(target, tool):
     return (read_json(os.path.join(CONF, "agents.json"), {}).get(target) or {}).get(tool, "")
 
 
+_unreach = {}  # 机器 -> (时间, 错误)：ssh 连不上
+_synced = {}  # 机器 -> (时间, 本地脚本的 mtime)：10 分钟内脚本没变就不再同步（每次打开对话省两次 ssh）
+
+
 def sync_helpers(target):
     """把启动器和历史脚本同步到远程 <base>/agents/（经 ControlMaster，很快）。"""
     d = f"{server(target)['base']}/agents"
+    stamp = tuple(os.path.getmtime(x) for x in (LAUNCH, HIST))
+    bad = _unreach.get(target)
+    if bad and time.time() - bad[0] < 30:  # 刚连不上的机器：30 秒内直接报错（每次重试要等 10 秒超时）
+        raise RuntimeError(bad[1])
+    hit = _synced.get(target)
+    if hit and hit[1] == stamp and time.time() - hit[0] < 600:
+        return d
     for src in (LAUNCH, HIST):
         with open(src, "rb") as f:
             r = subprocess.run(ssh_base(target) + [f"mkdir -p {shlex.quote(d)} && cat > {shlex.quote(d)}/"
                                                     f"{os.path.basename(src)} && chmod 700 {shlex.quote(d)}/{os.path.basename(src)}"],
                                stdin=f, capture_output=True, timeout=60)
         if r.returncode:
-            raise RuntimeError(f"cannot reach {target}: " + r.stderr.decode(errors="replace").strip()[-200:])
+            _synced.pop(target, None)
+            msg = f"cannot reach {target}: " + r.stderr.decode(errors="replace").strip()[-200:]
+            if r.returncode == 255:  # ssh 本身失败（网络 / 认证），不是远程命令出错
+                _unreach[target] = (time.time(), msg)
+            raise RuntimeError(msg)
+    _synced[target] = (time.time(), stamp)
+    _unreach.pop(target, None)
     return d
 
 
@@ -98,6 +116,31 @@ def tool_cmd(target, tool, cwd, args, acct="", tty=False):
     return ssh_base(target) + ["-tt" if tty else "-T", pre + "bash -i " + " ".join(shlex.quote(x) for x in [f"{d}/agent-launch.sh", *run])]
 
 
+_renv = {}  # 远程机器 -> (时间, {"py": python3 的路径, "vars": ~/.bashrc 里设的账户目录变量})
+
+
+def remote_env(target):
+    """远程登录环境里的 python3 和 CLAUDE_CONFIG_DIR / CODEX_HOME（bash -i 读 ~/.bashrc 很慢，有的机器要近 2 秒）：
+    每台机器取一次（1 小时），之后 agent_hist.py 直接用这个 python3 运行。取不到返回 None（照旧用 bash -ic）。"""
+    hit = _renv.get(target)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    probe = 'printf "@@SPARK_ENV@@%s\\t%s\\t%s\\t%s\\n" "$(command -v python3)" "${CLAUDE_CONFIG_DIR:-}" "${CODEX_HOME:-}" "$(command -v gzip)"'
+    try:
+        r = subprocess.run(ssh_base(target) + ["bash -ic " + shlex.quote(probe)], capture_output=True, text=True, errors="replace",
+                           timeout=60, stdin=subprocess.DEVNULL)
+        line = next((x for x in r.stdout.splitlines() if x.startswith("@@SPARK_ENV@@")), None)
+    except (OSError, subprocess.SubprocessError):
+        line = None
+    if not line:
+        return None
+    py, cdir, xdir, gz = (line[len("@@SPARK_ENV@@"):].split("\t") + ["", "", "", ""])[:4]
+    env = {"py": py.strip() or "python3", "vars": {k: v for k, v in (("CLAUDE_CONFIG_DIR", cdir), ("CODEX_HOME", xdir)) if v.strip()},
+           "gzip": bool(gz.strip())}
+    _renv[target] = (time.time(), env)
+    return env
+
+
 def run_hist(target, *args, timeout=60, acct="", tool="claude", input=None):
     """在目标机器上运行 agent_hist.py（tool 决定 acct 是 CLAUDE_CONFIG_DIR 还是 CODEX_HOME）；input 经 stdin 传入。"""
     st = acct_set(tool, acct)
@@ -105,8 +148,21 @@ def run_hist(target, *args, timeout=60, acct="", tool="claude", input=None):
         cmd = ["python3", "-I", HIST, *args]
     else:
         d = sync_helpers(target)
-        cmd = ssh_base(target) + [(f"SPARK_SET={shlex.quote(st)} " if st else "") + "bash -ic " +
-                                  shlex.quote("python3 " + " ".join(shlex.quote(x) for x in [f"{d}/agent_hist.py", *args]))]
+        run = " ".join(shlex.quote(x) for x in [f"{d}/agent_hist.py", *args])
+        env = remote_env(target)
+        if env:  # 不经 bash -i：用登录环境里记下的 python3 和账户目录变量；读对话记录（可能几 MB）时压缩传回
+            pre = " ".join(f"{k}={shlex.quote(v)}" for k, v in env["vars"].items())
+            gz = env.get("gzip") and args and args[0] == "read"
+            cmd = ssh_base(target) + [f"env {pre} " + (f"SPARK_SET={shlex.quote(st)} " if st else "") + f"{shlex.quote(env['py'])} {run}"
+                                      + (" | gzip -1" if gz else "")]
+            if gz:
+                r = subprocess.run(cmd, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL, env={**os.environ, "PATH": LOCAL_PATH})
+                try:
+                    return zlib.decompress(r.stdout, 31).decode(errors="replace") if r.stdout else ""
+                except zlib.error:
+                    return ""
+        else:
+            cmd = ssh_base(target) + [(f"SPARK_SET={shlex.quote(st)} " if st else "") + "bash -ic " + shlex.quote("python3 " + run)]
     r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout, input=input,
                        stdin=None if input is not None else subprocess.DEVNULL,
                        env={**os.environ, "PATH": LOCAL_PATH, **({"SPARK_SET": st} if st else {})})
@@ -725,7 +781,10 @@ class CodexSession(Session):
         srv = getattr(self, "srv", None)
         if not srv or srv.dead:
             return
-        srv.threads.pop(self.native_id, None)
+        if srv.threads.get(self.native_id) is self:
+            srv.threads.pop(self.native_id, None)
+        if any(x is not self and x.engine == "codex" and x.native_id == self.native_id and x.target == self.target for x in list(sessions.values())):
+            return  # 关闭期间又打开了同一个对话：不退订（会把新会话也退掉）
         try:
             srv.request("thread/unsubscribe", {"threadId": self.native_id}, timeout=10)
         except Exception:
@@ -2168,17 +2227,26 @@ def new_session(body):
         cwd = "~" if resume else new_unfiled_dir(target)
     s = ENGINES[engine](engine, target, cwd, model, mode, body.get("title") or "", effort)
     s.acct = acct
+    s.native_id = resume  # 先记下：连点两次回到同一个会话；启动失败也能用 revive 重试
     with slock:
         sessions[s.id] = s
-    try:
-        s.start(resume)
-    except Exception as e:
-        if engine == "codex" and "active writer" in str(e):  # 会话被别的 Codex 进程占着
-            with slock:
-                sessions.pop(s.id, None)
-            return {"locked": True, "message": str(e), "holders": codex_lock_holders(target, resume, acct)}
-        s.set_status("error", str(e))
-    save_index()
+
+    def boot():  # 在后台启动（读历史 / 连 SSH / 起 app-server 可能要几秒）：请求马上返回，页面先显示对话框架，历史经 SSE 到达
+        try:
+            s.start(resume)
+        except Exception as e:
+            if engine == "codex" and resume and "active writer" in str(e):  # 会话被别的 Codex 进程占着：页面弹出接管确认
+                try:
+                    hs = codex_lock_holders(target, resume, acct)
+                except Exception:
+                    hs = []
+                s.emit({"type": "spark_locked", "message": str(e), "holders": hs})
+            s.set_status("error", str(e))
+        try:
+            save_index()
+        except Exception:
+            pass
+    threading.Thread(target=boot, daemon=True).start()
     return s.summary()
 
 
@@ -2259,6 +2327,18 @@ HIST_LIMIT = 200   # 每个引擎 / 账户最多列出的对话数（归档要�
 HIST_TTL = 30
 
 
+def remember_closed(s):
+    """刚关掉的会话：历史缓存里还没有它（新对话 / 列表还没刷新）就先补一条，侧栏不用 refresh=1 也能马上显示。"""
+    if not s.native_id:
+        return
+    hit = _hist_cache.get((s.target, s.engine, s.acct))
+    if hit and not any(h.get("id") == s.native_id for h in hit[1]):
+        hit[1].insert(0, {"id": s.native_id, "cwd": s.cwd, "title": s.title or "", "mtime": s.updated})
+
+
+_hist_fail = {}    # (机器, 引擎, 账户目录) -> 上次失败的时间：共享项目的侧栏 60 秒内不再等它
+
+
 def history(target, engine, refresh=False, acct=""):
     """各引擎自己的历史对话 [{id, cwd, title, mtime[, size]}]。缓存 30 秒；过期后先返回旧的，后台刷新（侧栏轮询不必等 ssh）。"""
     key = (target, engine, acct)
@@ -2276,7 +2356,13 @@ def history(target, engine, refresh=False, acct=""):
                     _hist_busy.discard(key)
             threading.Thread(target=bg, daemon=True).start()
         return hit[1]
-    return _hist_fetch(key, refresh)
+    try:
+        out = _hist_fetch(key, refresh)
+    except Exception:
+        _hist_fail[key] = time.time()
+        raise
+    _hist_fail.pop(key, None)
+    return out
 
 
 def _hist_fetch(key, refresh):
@@ -2451,7 +2537,7 @@ def chats_for(target, engine, acct, hist, home, meta, any_acct=False):
              "title": m.get("title") or (s.title if s else "") or (h or {}).get("title") or "", "cwd": cwd or None,
              "mtime": mtime, "active": active, "status": s.status if s else None, "unfiled": unf, "archived": archived,
              "movable": engine != "antigravity" and bool(hid), "_acct": a}
-        for k in ("reason", "merged_into", "merged_from", "thread"):
+        for k in ("reason", "merged_into", "merged_from", "thread", "joined", "context"):
             if m.get(k):
                 c[k] = m[k]
         if (h or {}).get("archived"):
@@ -2779,20 +2865,25 @@ def with_extra(spec, extra):
     return (f"{REQ_TITLE}\n{extra}\n\n---\n\n" if extra else "") + spec
 
 
-SHARED_WAIT = 8   # 共享项目：其他助手 / 账户的历史没缓存时最多等这么多秒（之后先用 Spark 里打开的，后台继续取）
+SHARED_WAIT = 1.5   # 共享项目：其他助手 / 账户的历史没缓存时最多等这么多秒（之后先用 Spark 里打开的，后台继续取）
 
 
 def shared_rows(target, engine, acct, home, meta, shared):
     """共享项目里这台机器上其他助手和账户的对话（当前助手当前账户的已经在列表里），不管选了哪个助手列表都一样。"""
     scope = [ea for ea in archive_scope(target) if ea != (engine, acct) and not (ea[0] == "opencode" and target != "local")]
     res = {}
+    for ea in scope:  # 已缓存的直接用；最近失败过的（没装 / 连不上）不等
+        hit = _hist_cache.get((target, *ea))
+        if hit:
+            res[ea] = history(target, ea[0], False, ea[1])
+    late = [ea for ea in scope if ea not in res and time.time() - _hist_fail.get((target, *ea), 0) > 60]
 
     def one(ea):
         try:
             res[ea] = history(target, ea[0], False, ea[1])
         except Exception:
             pass
-    ts = [threading.Thread(target=one, args=(ea,), daemon=True) for ea in scope]
+    ts = [threading.Thread(target=one, args=(ea,), daemon=True) for ea in late]
     [t.start() for t in ts]
     end = time.time() + SHARED_WAIT
     for t in ts:
@@ -2822,8 +2913,8 @@ def thread_rows(chats, engine):
             continue
         ms = sorted(by[x], key=lambda c: -c["mtime"])
         rep = next((c for c in ms if c["engine"] == engine), ms[0])
-        engs = []
-        for c in ms:
+        engs = []  # 图标的顺序：起点的助手在前，之后按加入的先后（后加入的叠在上面）
+        for c in sorted(ms, key=lambda c: (c.get("joined") or 0, c["mtime"])):
             if c["engine"] not in engs:
                 engs.append(c["engine"])
         rows.append({**rep, "title": ms[0]["title"] or rep["title"], "mtime": ms[0]["mtime"], "active": any(c["active"] for c in ms),
@@ -2857,8 +2948,22 @@ class Job:
     def save(self):
         with self.slock:
             self.data["updated"] = time.time()
-            if self.persist:
-                write_json(os.path.join(JOBS_DIR, self.id + ".json"), self.data)
+            if not self.persist:
+                return
+            for _ in range(20):  # 并行的步骤可能正在往里加字段：序列化失败就稍后重试
+                try:
+                    txt = json.dumps(self.data, indent=1)
+                    break
+                except RuntimeError:
+                    time.sleep(0.02)
+            else:
+                return
+            path = os.path.join(JOBS_DIR, self.id + ".json")
+            os.makedirs(JOBS_DIR, exist_ok=True)
+            tmp = f"{path}.{threading.get_ident()}.tmp"
+            with open(tmp, "w") as f:
+                f.write(txt)
+            os.replace(tmp, path)
 
     def log(self, msg):
         self.data["log"] = (self.data["log"] + [{"t": time.time(), "msg": str(msg)[:400]}])[-60:]
@@ -2882,15 +2987,24 @@ class Job:
             raise JobCancelled()
 
     def public(self):
-        d = {k: v for k, v in self.data.items() if k not in ("params", "synth")}
-        d["chats"] = [{k: v for k, v in c.items() if k not in ("summary", "acct")} for c in self.data.get("chats") or []]
-        d["goals"] = [{k: v for k, v in g.items() if k != "summary_markdown"} for g in self.data.get("goals") or []] or None
-        d["supersede"] = [{k: v for k, v in x.items() if k != "acct"} for x in self.data.get("supersede") or []]
-        pl = self.data.get("plan")
-        d["plan"] = {"title": pl.get("title"), "parts": [{k: v for k, v in x.items() if k != "section"} for x in pl.get("parts") or []]} if pl else None
-        pp = self.data.get("params") or {}
+        """给页面的任务状态：去掉摘要、笔记、正文和账户目录（这些只在服务器上用）。"""
+        with self.slock:
+            data = json.loads(json.dumps(self.data))
+        d = {k: v for k, v in data.items() if k not in ("params", "synth")}
+        heavy = ("summary", "acct", "agent", "human")
+        d["chats"] = [{**{k: v for k, v in c.items() if k not in heavy + ("segments", "members")},
+                       "members": [{k: v for k, v in m.items() if k != "acct"} for m in c.get("members") or []] or None,
+                       "segments": [{k: v for k, v in x.items() if k not in heavy} for x in c.get("segments") or []] or None}
+                      for c in data.get("chats") or []]
+        d["goals"] = [{k: v for k, v in g.items() if k != "summary_markdown"} for g in data.get("goals") or []] or None
+        d["supersede"] = [{k: v for k, v in x.items() if k != "acct"} for x in data.get("supersede") or []]
+        pl = data.get("plan")
+        d["plan"] = {"title": pl.get("title"), "parts": [{k: v for k, v in x.items() if k != "section"} for x in pl.get("parts") or []],
+                     "topics": [{k: v for k, v in x.items() if k not in ("agent", "human")} for x in pl.get("topics") or []]} if pl else None
+        pp = data.get("params") or {}
         d["params"] = {"path": pp.get("path"), "name": pp.get("name"), "cwd": pp.get("cwd"), "instructions": pp.get("instructions") or "",
-                       "redo": bool(pp.get("redo")), "include": pp.get("include") or [],
+                       "redo": bool(pp.get("redo")), "include": pp.get("include") or [], "mode": pp.get("mode") or "merge",
+                       "count": pp.get("count") or {"mode": "auto"}, "source": pp.get("source") or "",
                        **{k: {x: y for x, y in (pp.get(k) or {}).items() if x != "acct"} for k in ("worker", "src", "to") if pp.get(k)}}
         return d
 
@@ -3180,13 +3294,41 @@ def export_turns(target, engine, acct, hid, skip_sync=False):
     return turns
 
 
+_turns_cache = {}  # (机器, 引擎, 账户目录, 对话 id) -> (修改时间, 轮次)：共享话题每次打开都要导出所有成员，没变的不再导出
+
+
+def chat_stamp(target, engine, acct, hid):
+    """对话的最后修改时间（Spark 里打开着的用会话的更新时间，否则用已缓存的历史列表）；不知道返回 None（不用缓存）。"""
+    s = next((x for x in list(sessions.values()) if x.native_id == hid and x.engine == engine and x.target == target), None)
+    if s:
+        return ("live", s.updated, len(s.events))
+    hit = _hist_cache.get((target, engine, acct))
+    h = next((x for x in hit[1] if x.get("id") == hid), None) if hit else None
+    return ("hist", h.get("mtime"), h.get("size")) if h and h.get("mtime") else None
+
+
+def export_turns_cached(target, engine, acct, hid):
+    key, st = (target, engine, acct, hid), chat_stamp(target, engine, acct, hid)
+    hit = _turns_cache.get(key)
+    if st and hit and hit[0] == st:
+        return hit[1]
+    turns = export_turns(target, engine, acct, hid)
+    if st:
+        _turns_cache[key] = (st, turns)
+        while len(_turns_cache) > 64:
+            _turns_cache.pop(next(iter(_turns_cache)))
+    return turns
+
+
 def render_turns(turns, per_turn=6000):
+    """轮次 -> 文字（共享话题合在一起的轮次标出是哪个助手回答的）。"""
     out = []
     for i, t in enumerate(turns):
         if t["u"]:
             out.append(f"### User\n{_clip_text(t['u'], per_turn)}")
         if t["a"]:
-            out.append(f"### Assistant\n{_clip_text(chr(10).join(t['a']), per_turn)}")
+            who = f" ({ENGINE_NAME.get(t['who'], t['who'])})" if t.get("who") else ""
+            out.append(f"### Assistant{who}\n{_clip_text(chr(10).join(t['a']), per_turn)}")
     return "\n\n".join(out)
 
 
@@ -3327,60 +3469,45 @@ def text_summary(target, worker, turns, title, cwd, check=lambda: None, spec=SUM
                     f"{spec}\nAnswer with the summary only.\n\n" + "\n\n---\n\n".join(sums))
 
 
-def summarize_chat(target, chat, worker, check=lambda: None, extra=""):
-    """返回 (摘要, 方式)。和工作助手是同一个助手时先试官方 fork + 压缩；失败或其他助手的对话：导出文字再摘要。"""
-    if chat["engine"] == worker["engine"]:
-        try:
-            return official_summary(target, chat["engine"], chat["acct"], chat["id"], chat.get("cwd"), worker.get("model"), with_extra(SUMMARY_SPEC, extra))
-        except Exception as e:
-            err = str(e)[-200:]
-        else:
-            err = None
-    else:
-        err = None
-    check()
-    turns = export_turns(target, chat["engine"], chat["acct"], chat["id"])
-    s = text_summary(target, worker, turns, chat.get("title") or "", chat.get("cwd"), check, with_extra(SUMMARY_SPEC, extra))
-    return s, "transcript export + summary" + (f" (official failed: {err})" if err else "")
-
-
-# ---- 合并整理（Feature 1）：逐个压缩 -> 相关性筛选 -> 按报告的部分分组 -> 分段写报告 -> 每个部分建一个对话
-#      -> 写 PROJECT_REPORT.md 和 CHATS.md -> 归档原对话（与项目无关的对话不合并、不归档）
+# ---- 拆分合并（Split & Merge）：逐个压缩（官方方式优先）-> 每个对话按话题拆成段落（轮次范围）-> 筛掉与项目无关的段落
+#      -> 每个段落提取两份笔记（给助手的细节 / 给人看的论文式内容）-> 按话题聚类（数量可控）-> 自检（对照用户要求和数量，必要时修正）
+#      -> 每个话题写两份：助手上下文（项目里的 .spark/context/<名字>.md + 新对话里隐藏的开场消息）和报告章节（新对话里可见的文档卡片）
+#      -> 每个话题建一个对话 -> PROJECT_REPORT.md / CHATS.md -> 原对话归档（可恢复）。单个对话的"拆分"走同一条流水线（不跨对话、不写报告）。
 
 REPORT_TAG = "<!-- spark-report"
 REPORT_FILE = "PROJECT_REPORT.md"
-PROMPT_BUDGET = 110000   # 每次请工作助手时放进去的对话材料最多这么多字符（长的分批）
-SEED_MAX = 60000         # 合并后对话的第一条消息里，报告段落最多这么多字符
+CONTEXT_DIR = ".spark/context"
+PROMPT_BUDGET = 110000   # 每次请工作助手时放进去的材料最多这么多字符（多的分批）
+SEED_MAX = 60000         # 新对话开场消息里的助手上下文最多这么多字符（完整的在文件里）
+POOL = 3                 # 同时进行的压缩 / 拆分 / 提取请求数
+MAX_TOPICS = 20
+HUMAN_OPEN, HUMAN_CLOSE = "<!-- spark:human -->", "<!-- /spark:human -->"
+AGENT_OPEN, AGENT_CLOSE = "<!-- spark:agent", "<!-- /spark:agent -->"
+NOTES_AGENT, NOTES_HUMAN = "=== AGENT NOTES ===", "=== REPORT NOTES ==="
 LANG_NAME = {"zh": "Simplified Chinese (简体中文)", "en": "English"}
 CATEGORIES = ("method", "experiment", "data", "analysis", "writing", "environment", "deployment", "tooling", "cleanup", "qa", "other")
-PART_KINDS = ("method", "experiments", "data", "other")
+TOPIC_KINDS = ("method", "experiments", "data", "analysis", "other")
+MERGE_SPEC = ("Write a complete, detailed summary of this conversation in Markdown, organised by TOPIC in the order the topics came up "
+              "(### per topic). For every topic give both (a) the reasoning: the problem and motivation, approaches considered, the design "
+              "that was settled and why (equations in LaTeX), results with exact numbers and what they mean; and (b) the technical record: "
+              "exact file paths, scripts and commands, parameters and hyper-parameters with values, data locations, run / experiment IDs. "
+              "End with ## Dead ends and ## Open questions. Keep exact names and numbers. Do not invent anything.")
 HEADS = {
-    "en": {"method": "Method", "experiments": "Experiments", "data": "Data and other project work", "findings": "Key findings",
-           "dead": "Dead ends: what did not work", "next": "Open questions and next steps", "appendix": "Appendix: chat index",
-           "merged": "Merged chats", "originals": "Original chats", "excluded": "Chats left out (not about the project)",
-           "part": "Part", "chat": "Chat", "agent": "Agent", "date": "Date", "reason": "Reason", "in": "Merged into", "n": "Chats",
-           "meta": "{date} · {n} chats merged · {x} left out · generated by Spark Agents", "other_part": "Other project work",
-           "none": "_None recorded._", "failed": "could not be summarised", "forced": "included by you",
-           "note": "Numbers are copied from the chat summaries. Anything marked uncertain should be checked in the original chats (restorable from the Archive)."},
-    "zh": {"method": "方法", "experiments": "实验", "data": "数据与其他项目工作", "findings": "关键发现",
-           "dead": "未成功的尝试", "next": "开放问题与下一步", "appendix": "附录：对话索引",
-           "merged": "合并后的对话", "originals": "原对话", "excluded": "未合并的对话（与项目无关）",
-           "part": "部分", "chat": "对话", "agent": "助手", "date": "日期", "reason": "原因", "in": "归入", "n": "对话数",
-           "meta": "{date} · 合并了 {n} 个对话 · {x} 个未纳入 · 由 Spark Agents 生成", "other_part": "其他项目工作",
-           "none": "_没有记录。_", "failed": "无法摘要", "forced": "你选择保留",
-           "note": "数字摘自各对话的摘要；标为不确定的内容请以原对话为准（可从归档恢复）。"},
-}
-KIND_RULES = {
-    "method": ("Organise by component: one ### subsection per component with what it does and why, the exact formulation "
-               "(objective, loss, architecture or algorithm; formulas in LaTeX), key implementation details (files, important "
-               "hyper-parameters) and how it evolved (versions, what replaced what and why)."),
-    "experiments": ("Give every experiment its own ### subsection with exactly these parts: **Setting** — a Markdown table of "
-                    "data/split, model/variant, key hyper-parameters and metrics; **Results** — a Markdown table with the exact numbers "
-                    "from the chats (one row per run or variant, baselines included); **Conclusion** — one to three sentences on what "
-                    "the result shows. Merge repeated runs of the same experiment, keep the final or most reliable numbers and note "
-                    "superseded ones."),
-    "data": "Organise by topic with ### subsections; keep exact facts (paths, counts, formats, filters).",
-    "other": "Organise by topic with ### subsections; keep exact facts.",
+    "en": {"intro": "Introduction", "conclusion": "Conclusion", "future": "Open questions and next steps", "abstract": "Abstract",
+           "appendix": "Appendix: chat index", "topics": "Topic chats", "originals": "Original chats", "excluded": "Left out (not about the project)",
+           "topic": "Topic", "chat": "Chat", "agent": "Agent", "date": "Date", "reason": "Reason", "in": "Merged into", "n": "Parts",
+           "context": "Agent context", "part": "Part",
+           "meta": "{date} · {n} chat(s) merged into {t} topic(s) · {x} part(s) left out · generated by Spark Agents", "other_topic": "Other project work", "left": "left out",
+           "none": "_None recorded._", "failed": "could not be read",
+           "note": "Numbers come from the chats. Anything marked uncertain should be checked in the original chats (restorable from the Archive). "
+                   "The detailed working context of each topic (paths, commands, parameters) is in .spark/context/."},
+    "zh": {"intro": "引言", "conclusion": "结论", "future": "开放问题与下一步", "abstract": "摘要",
+           "appendix": "附录：对话索引", "topics": "话题对话", "originals": "原对话", "excluded": "未纳入（与项目无关）",
+           "topic": "话题", "chat": "对话", "agent": "助手", "date": "日期", "reason": "原因", "in": "归入", "n": "段落数",
+           "context": "助手上下文", "part": "段落",
+           "meta": "{date} · {n} 个对话合并为 {t} 个话题 · {x} 个段落未纳入 · 由 Spark Agents 生成", "other_topic": "其他项目工作", "left": "未纳入",
+           "none": "_没有记录。_", "failed": "无法读取",
+           "note": "数字来自原对话；标为不确定的内容请以原对话为准（可从归档恢复）。每个话题的详细工作上下文（路径、命令、参数）在 .spark/context/ 里。"},
 }
 
 
@@ -3389,18 +3516,11 @@ def req_block(extra):
     extra = (extra or "").strip()
     return f"{REQ_TITLE}\n{extra}\n\n---\n\n" if extra else ""
 
-
 def dominant_lang(texts):
     """对话主要用的语言：中文字符明显多就是 zh，否则 en。"""
     cjk = sum(len(re.findall(r"[㐀-鿿]", t or "")) for t in texts)
     words = sum(len(re.findall(r"[A-Za-z]{2,}", t or "")) for t in texts)
     return "zh" if cjk > words * 0.5 else "en"
-
-
-def _chat_block(c, n):
-    return (f"<chat id=\"{c['sid']}\" title={json.dumps(c['title'] or '', ensure_ascii=False)} agent=\"{ENGINE_NAME.get(c['engine'], c['engine'])}\" "
-            f"date=\"{c['date']}\">\n{_clip_text(c['summary'], n)}\n</chat>")
-
 
 def pack(items, budget=PROMPT_BUDGET, cap=None, floor=1500):
     """按字数预算把对话分批：每个最多 cap 个字符（默认 预算/个数，不少于 floor）。返回 [[(对话, 字数)]]。"""
@@ -3419,12 +3539,10 @@ def pack(items, budget=PROMPT_BUDGET, cap=None, floor=1500):
         batches.append(cur)
     return batches
 
-
 def strip_fence(t):
     """回答整个包在 ```markdown … ``` 里时去掉外层。"""
     m = re.fullmatch(r"\s*```(?:markdown|md)?\s*\n(.*)\n```\s*", t or "", re.S)
     return (m.group(1) if m else t or "").strip()
-
 
 def ask_json(target, worker, cwd, prompt, validate, check, what):
     """请工作助手回答 JSON 并检查；坏的重试一次。"""
@@ -3439,7 +3557,6 @@ def ask_json(target, worker, cwd, prompt, validate, check, what):
             err = str(e)[:200]
     raise ValueError(f"the agent did not return valid JSON for {what} ({err})")
 
-
 def parse_json_reply(text):
     """从模型回答里取出 JSON 对象（容忍代码块包裹和前后多余文字）。"""
     t = (text or "").strip()
@@ -3451,27 +3568,6 @@ def parse_json_reply(text):
         raise ValueError("no JSON object in the reply")
     return json.loads(t[a:b + 1])
 
-
-# -- 第 1 步之后：相关性筛选
-
-FILTER_PROMPT = """{req}You are preparing a research report for the project "{project}". Below are summaries of {n} chats from the project's folder.
-Decide for each chat whether it is PROJECT CONTENT (the project's research question, method, models under study, data, code, experiments, results, analysis or writing) or UNRELATED to the project itself.
-By default these are UNRELATED: setting up machines or environments; deploying, serving or switching LLMs and coding agents that are used as tools (not studied by the project); installing or upgrading software; editor, IDE or agent configuration; sign-in, API key, proxy or quota fixes; disk cleanup and storage housekeeping; generic questions that are not about this project. A chat that mixes real project work with such chores counts as project content.
-The user requirements above, if any, take priority over these defaults.
-
-Answer with STRICT JSON only (no prose, no code fence), exactly this shape:
-{{"chats": [{{"id": "c1", "relevant": true, "category": "experiment", "reason": "one short sentence"}}]}}
-category is one of: {cats}. Include every id exactly once and use only these ids: {ids}. Write the reasons in {lang}.
-
-{chats}"""
-
-
-def filter_prompt(items, project, extra="", lang="en", cap=4000):
-    return FILTER_PROMPT.format(req=req_block(extra), project=project, n=len(items), cats=", ".join(CATEGORIES),
-                                ids=", ".join(c["sid"] for c in items), lang=LANG_NAME.get(lang, "English"),
-                                chats="\n\n".join(_chat_block(c, cap) for c in items))
-
-
 def _bool(v):
     if isinstance(v, bool):
         return v
@@ -3482,210 +3578,8 @@ def _bool(v):
         return False
     raise ValueError("relevant must be true or false")
 
-
-def validate_filter(obj, ids):
-    """-> ({id: {relevant, category, reason}}, 漏掉的 id)。不认识的 id 忽略；一个有效的都没有算无效。"""
-    if not isinstance(obj, dict) or not isinstance(obj.get("chats"), list):
-        raise ValueError("missing chats")
-    ids, out = list(ids), {}
-    for x in obj["chats"]:
-        if not isinstance(x, dict) or x.get("id") not in ids or x["id"] in out:
-            continue
-        cat = str(x.get("category") or "").strip().lower()
-        out[x["id"]] = {"relevant": _bool(x.get("relevant")), "category": cat if cat in CATEGORIES else "other",
-                        "reason": " ".join(str(x.get("reason") or "").split())[:300]}
-    if not out:
-        raise ValueError("no valid chat ids")
-    return out, [i for i in ids if i not in out]
-
-
-def filter_chats(target, worker, cwd, project, items, check=lambda: None, extra="", lang="en"):
-    """items: [{sid, title, engine, date, summary}] -> {sid: {relevant, category, reason}}；助手漏掉的算相关（保守）。"""
-    cap = max(1500, min(6000, PROMPT_BUDGET // max(1, len(items))))
-    out = {}
-    for batch in pack(items, PROMPT_BUDGET, cap=cap):
-        its = [it for it, _ in batch]
-        res, missing = ask_json(target, worker, cwd, filter_prompt(its, project, extra, lang, cap),
-                                lambda o, its=its: validate_filter(o, [c["sid"] for c in its]), check, "the relevance filter")
-        out.update(res)
-        for m in missing:
-            out[m] = {"relevant": True, "category": "other", "reason": "not classified by the agent (kept)"}
-    return out
-
-
-# -- 按报告的部分分组
-
-PLAN_PROMPT = """{req}You are planning a research report for the project "{project}" from the summaries of {n} chats below.
-Organise the report into a few PARTS (usually 2 to 6) by report section, not one part per chat:
-- one part per component of the method or approach (kind "method"), each collecting every chat that worked on that component;
-- exactly ONE part for all experiments together (kind "experiments"), however many chats ran them;
-- optionally one part for data or analysis work that is project content (kind "data").
-A chat may appear in several parts (for example it built a component and also ran an experiment with it).
-The user requirements above, if any, take priority over this layout.
-
-Answer with STRICT JSON only (no prose, no code fence), exactly this shape:
-{{"title": "report title", "overview": "one paragraph: what the project studies, the approach, and where it stands",
- "parts": [{{"title": "part title", "kind": "method", "chat_ids": ["c1", "c3"], "scope": "what this part must cover"}}]}}
-kind is one of: method, experiments, data, other. Every chat id must appear in at least one part; use only these ids: {ids}.
-Write titles and text in {lang} unless the user requirements say otherwise.
-
-{chats}"""
-
-
-def plan_prompt(items, project, extra="", lang="en", cap=3000):
-    return PLAN_PROMPT.format(req=req_block(extra), project=project, n=len(items), ids=", ".join(c["sid"] for c in items),
-                              lang=LANG_NAME.get(lang, "English"), chats="\n\n".join(_chat_block(c, cap) for c in items))
-
-
-def validate_plan(obj, ids):
-    """检查报告大纲：parts 非空、每个有标题和合法的 chat_ids、最多 10 个。返回 (大纲, 漏掉的 id)。"""
-    if not isinstance(obj, dict) or not isinstance(obj.get("parts"), list) or not obj["parts"]:
-        raise ValueError("missing parts")
-    ids = list(ids)
-    parts, used = [], set()
-    for x in obj["parts"]:
-        if not isinstance(x, dict):
-            raise ValueError("part is not an object")
-        title = " ".join(str(x.get("title") or "").split())[:120]
-        cids = x.get("chat_ids")
-        if not title or not isinstance(cids, list) or not cids:
-            raise ValueError("part without title or chats")
-        bad = [c for c in cids if c not in ids]
-        if bad:
-            raise ValueError(f"unknown chat ids {bad[:3]}")
-        kind = str(x.get("kind") or "").strip().lower()
-        kind = kind if kind in PART_KINDS else "experiments" if kind.startswith("experiment") else "other"
-        cids = list(dict.fromkeys(cids))
-        used.update(cids)
-        parts.append({"title": title, "kind": kind, "chat_ids": cids, "scope": " ".join(str(x.get("scope") or "").split())[:600]})
-    if len(parts) > 10:
-        raise ValueError("too many parts (use at most 6)")
-    title = " ".join(str(obj.get("title") or "").split())[:160]
-    ov = obj.get("overview")
-    return {"title": title, "overview": ov.strip()[:4000] if isinstance(ov, str) else "", "parts": parts}, [i for i in ids if i not in used]
-
-
-def plan_report(target, worker, cwd, project, items, check=lambda: None, extra="", lang="en"):
-    cap = max(600, min(5000, PROMPT_BUDGET // max(1, len(items))))
-    ids = [c["sid"] for c in items]
-    plan, missing = ask_json(target, worker, cwd, plan_prompt(items, project, extra, lang, cap),
-                             lambda o: validate_plan(o, ids), check, "the report outline")
-    if missing:  # 助手漏掉的对话：放进"其他"部分，不丢
-        plan["parts"].append({"title": HEADS[lang]["other_part"], "kind": "other", "chat_ids": missing, "scope": ""})
-    return plan
-
-
-# -- 分段写报告
-
-SECTION_PROMPT = """{req}You are writing one section of a research report for the project "{project}". Write in {lang} unless the user requirements say otherwise.
-Section: "{title}" (kind: {kind}).{scope}
-Use ONLY facts from the chat summaries below. Never invent numbers, settings or results, and copy numbers exactly. If a number or claim is uncertain, or the chats disagree, say so explicitly. Leave out environment setup, deployment, tooling and housekeeping unless the user requirements ask for them.
-{rules}
-Format: Markdown. {head} Use ### for subsections. Formulas in LaTeX: inline $...$, display $$...$$ on their own lines. Tables as Markdown tables (| a | b |).
-Answer with the section text only.{batch}
-
-{chats}"""
-
-
-def section_prompt(part, items, project, extra="", lang="en", cap=40000, batch=None):
-    """batch = (第几批, 共几批, 前几批已写的小节标题)：材料太多时一个部分分几次写。"""
-    first = not batch or batch[0] == 1
-    note = ""
-    if batch:
-        k, n, done = batch
-        note = (f"\nThis is batch {k} of {n} of the material for this section: write only the subsections for the material below."
-                + (f" Subsections already written from earlier batches (do not repeat them): {'; '.join(done)}." if done else ""))
-    return SECTION_PROMPT.format(req=req_block(extra), project=project, lang=LANG_NAME.get(lang, "English"), title=part["title"],
-                                 kind=part["kind"], scope=f" It must cover: {part['scope']}" if part.get("scope") else "",
-                                 rules=KIND_RULES.get(part["kind"], KIND_RULES["other"]),
-                                 head=f'Start with the heading "## {part["title"]}".' if first else "Do NOT write the ## section heading.",
-                                 batch=note, chats="\n\n".join(_chat_block(c, cap) for c in items))
-
-
-def write_section(target, worker, cwd, project, part, items, check=lambda: None, extra="", lang="en"):
-    batches = pack(items, PROMPT_BUDGET, cap=40000)
-    out, done = [], []
-    for k, b in enumerate(batches, 1):
-        check()
-        its = [it for it, _ in b]
-        txt = strip_fence(llm_once(target, worker["engine"], worker["acct"], cwd, worker.get("model"),
-                                   section_prompt(part, its, project, extra, lang, max(n for _, n in b),
-                                                  (k, len(batches), done) if len(batches) > 1 else None)))
-        if k == 1 and not re.match(r"\s*##\s", txt):
-            txt = f"## {part['title']}\n\n{txt}"
-        out.append(txt.strip())
-        done += re.findall(r"(?m)^###\s+(.+?)\s*$", txt)
-    return "\n\n".join(out)
-
-
-SYNTH_PROMPT = """{req}Below are the drafted sections of a research report for the project "{project}", followed by notes on dead ends and open questions taken from the chats.
-Write the remaining parts of the report. Use only facts from this material and never invent numbers. Write in {lang} unless the user requirements say otherwise.
-Answer with STRICT JSON only (no prose, no code fence), exactly this shape:
-{{"title": "report title", "overview": "one paragraph: what the project studies, the approach, and where it stands",
- "key_findings": ["finding, with its supporting number"], "dead_ends": ["what was tried and why it did not work"], "next_steps": ["open question or next step"]}}
-
-<sections>
-{sections}
-</sections>
-
-<notes>
-{notes}
-</notes>"""
-
-
-def md_sections(md, pattern):
-    """Markdown 里标题匹配 pattern 的段落正文（到下一个同级或更高的标题为止）。"""
-    out, cur, lvl = [], None, 0
-    for line in (md or "").splitlines():
-        h = re.match(r"\s*(#{1,6})\s*(.+?)\s*$", line)
-        if h:
-            if cur is not None and len(h.group(1)) <= lvl:
-                out.append("\n".join(cur).strip())
-                cur = None
-            if cur is None and re.search(pattern, h.group(2), re.I):
-                cur, lvl = [], len(h.group(1))
-                continue
-        if cur is not None:
-            cur.append(line)
-    if cur is not None:
-        out.append("\n".join(cur).strip())
-    return "\n".join(x for x in out if x)
-
-
-NOTE_HEADS = r"dead end|did not work|didn't work|failed|not work|open question|next step|走不通|失败|未成功|无效|开放问题|待解决|下一步|后续"
-
-
-def synth_prompt(sections, notes, project, extra="", lang="en"):
-    return SYNTH_PROMPT.format(req=req_block(extra), project=project, lang=LANG_NAME.get(lang, "English"),
-                               sections=_clip_text(sections, 80000), notes=_clip_text(notes, 25000) or "(none)")
-
-
-def validate_synth(obj):
-    if not isinstance(obj, dict):
-        raise ValueError("not an object")
-    out = {}
-    for k in ("title", "overview"):
-        v = obj.get(k)
-        if v is not None and not isinstance(v, str):
-            raise ValueError(f"{k} must be a string")
-        out[k] = (v or "").strip()
-    for k in ("key_findings", "dead_ends", "next_steps"):
-        v = obj.get(k) or []
-        if isinstance(v, str):
-            v = [v]
-        if not isinstance(v, list):
-            raise ValueError(f"{k} must be a list")
-        out[k] = [str(x).strip() for x in v if str(x).strip()][:40]
-    if not out["overview"] and not out["key_findings"]:
-        raise ValueError("empty answer")
-    return out
-
-
-# -- 组装报告（纯函数）
-
 def md_cell(s):
     return " ".join(str(s or "").split()).replace("|", "\\|")
-
 
 def shift_headings(md, by):
     """代码块之外的标题降 by 级（最多 ######）。"""
@@ -3705,75 +3599,611 @@ def shift_headings(md, by):
         out.append("#" * min(6, len(h.group(1)) + by) + h.group(2) if h else line)
     return "\n".join(out)
 
-
 def drop_heading(md):
     return re.sub(r"^\s*#{1,6}\s+[^\n]*\n?", "", md or "", count=1).strip()
 
-
 def chat_link(engine, hid, title):
     return f"[{md_cell(title) or hid}](/agents/#c={engine}:{hid})"
-
 
 def _bullets(items):
     return ["- " + x.replace("\n", "\n  ") for x in items]
 
 
-def assemble_report(r):
-    """r: {job, date, lang, title, overview, parts: [{title, kind, section, chat: {engine, id}, originals: [key]}],
-    synth: {key_findings, dead_ends, next_steps}, chats: [{key, engine, id, title, date, relevant, reason, category, failed}]}
-    -> Markdown。结构：标题 + 概述；方法（按部分）；实验（全部放在一起）；数据与其他；关键发现；未成功的尝试；开放问题；附录：对话索引。"""
-    H = HEADS.get(r.get("lang"), HEADS["en"])
-    parts, chats = r.get("parts") or [], r.get("chats") or []
-    used = [c for c in chats if c.get("relevant", True) and not c.get("failed")]
-    left = [c for c in chats if c.get("relevant") is False or c.get("failed")]
-    out = [f"{REPORT_TAG} generated by Spark Agents (merge job {r.get('job', '')}). Re-running Merge & Compact rewrites this file; "
-           f"the previous version is kept in .spark/reports/ -->", "", f"# {r.get('title') or 'Project report'}", "",
-           "> " + H["meta"].format(date=r.get("date", ""), n=len(used), x=len(left)), ""]
-    if (r.get("overview") or "").strip():
-        out += [r["overview"].strip(), ""]
-    num = 0
-    for kind, head in (("method", H["method"]), ("experiments", H["experiments"]), ("data", H["data"])):
-        ps = [p for p in parts if (p["kind"] if p["kind"] in ("method", "experiments") else "data") == kind and (p.get("section") or "").strip()]
-        if not ps:
+
+def _one_line(s, n):
+    s = " ".join(str(s or "").split())
+    return s if len(s) <= n else s[:max(1, n - 1)] + "…"
+
+
+def lang_name(lang):
+    return LANG_NAME.get(lang, "English")
+
+
+# -- 数量要求（自动 / 范围 / 精确）
+
+def count_spec(raw):
+    """请求里的数量要求 -> {"mode": "auto"} / {"mode": "range", "min", "max"} / {"mode": "exact", "n"}。"""
+    raw = raw if isinstance(raw, dict) else {}
+    m = raw.get("mode") or "auto"
+    try:
+        if m == "auto":
+            return {"mode": "auto"}
+        if m == "exact":
+            n = int(raw.get("n"))
+            if 1 <= n <= MAX_TOPICS:
+                return {"mode": "exact", "n": n}
+        elif m == "range":
+            lo, hi = int(raw.get("min")), int(raw.get("max"))
+            if 1 <= lo <= hi <= MAX_TOPICS:
+                return {"mode": "range", "min": lo, "max": hi}
+    except (TypeError, ValueError):
+        pass
+    raise ValueError(f"the number of chats must be Auto, a range or an exact number between 1 and {MAX_TOPICS}")
+
+
+def count_bounds(spec, n_items):
+    """-> (最少, 最多)：用户的要求，但不能多于段落数（一个段落不会再分）。"""
+    if spec["mode"] == "exact":
+        lo = hi = spec["n"]
+    elif spec["mode"] == "range":
+        lo, hi = spec["min"], spec["max"]
+    else:
+        lo, hi = 1, MAX_TOPICS
+    hi = max(1, min(hi, n_items))
+    return max(1, min(lo, hi)), hi
+
+
+def count_text(spec, n_items):
+    lo, hi = count_bounds(spec, n_items)
+    if spec["mode"] == "auto":
+        return f"Choose the number of topics yourself (at most {hi}): one per genuinely distinct topic, and no more."
+    if lo == hi:
+        return f"Produce EXACTLY {lo} topic{'s' if lo != 1 else ''}. This is a hard requirement from the user."
+    return f"Produce between {lo} and {hi} topics (inclusive). This is a hard requirement from the user."
+
+
+def count_label(spec):
+    if spec["mode"] == "exact":
+        return str(spec["n"])
+    if spec["mode"] == "range":
+        return f"{spec['min']}–{spec['max']}"
+    return "auto"
+
+
+# -- 第 2 步：按话题拆分（轮次范围）
+
+def turn_outline(turns, budget=50000):
+    """编号的轮次提纲：每轮用户消息的开头 + 助手最后一段文字的开头 + 工具调用数；轮次多时每轮更短。"""
+    per = max(160, min(1200, budget // max(1, len(turns))))
+    out = []
+    for i, t in enumerate(turns, 1):
+        tk = t.get("tk") or []
+        texts = [x for j, x in enumerate(t.get("a") or []) if not (j < len(tk) and tk[j])]
+        tools = sum(1 for x in tk if x)
+        who = f" ({ENGINE_NAME.get(t['who'], t['who'])})" if t.get("who") else ""
+        out.append(f"[{i}] User: {_one_line(t.get('u'), per * 2 // 3)}\n    Assistant{who}{f' [{tools} tool calls]' if tools else ''}: "
+                   f"{_one_line(texts[-1] if texts else '', per // 3)}")
+    return "\n".join(out)
+
+
+SPLIT_PROMPT = """{req}You are splitting one chat of the project "{project}" into TOPIC SEGMENTS. A segment is a run of consecutive turns about one topic (one method component, one line of experiments, one dataset, one analysis, one bug, one piece of writing, one environment or tooling chore, …).
+- Split only where the topic really changes; a short chat about one thing is ONE segment. Small talk and acknowledgements belong to the neighbouring segment.
+- The segments are consecutive turn ranges that together cover turns 1 to {n} exactly once, in order.
+- If a topic comes back later in the chat, give the later segment the same title (segments with the same topic are joined later).{limit}
+Answer with STRICT JSON only (no prose, no code fence), exactly this shape:
+{{"segments": [{{"title": "short topic title", "turns": [1, 7], "summary": "3-6 sentences: what was worked on, what was decided and why, results with exact numbers"}}]}}
+Write titles and summaries in {lang} unless the user requirements say otherwise.
+
+Chat title: {title}
+Agent: {agents}
+
+<summary of the whole chat>
+{summary}
+</summary>
+
+<turns>
+{outline}
+</turns>"""
+
+
+def split_prompt(chat, turns, project, extra="", lang="en", limit=""):
+    return SPLIT_PROMPT.format(req=req_block(extra), project=project, n=len(turns), limit=limit, lang=lang_name(lang),
+                               title=chat.get("title") or "", agents=" + ".join(ENGINE_NAME.get(e, e) for e in chat_engines(chat)),
+                               summary=_clip_text(chat.get("summary") or "", 12000), outline=turn_outline(turns))
+
+
+def chat_engines(c):
+    out = []
+    for e in [m["engine"] for m in c.get("members") or []] or [c["engine"]]:
+        if e not in out:
+            out.append(e)
+    return out
+
+
+def normalize_segments(raw, n):
+    """助手给的段落 -> 按顺序、连续、不重叠、正好覆盖第 1..n 轮的段落（空隙并进前一段，重叠的从后一段去掉）。"""
+    segs = []
+    for x in raw if isinstance(raw, list) else []:
+        if not isinstance(x, dict):
             continue
-        num += 1
-        out += [f"## {num}. {head}", ""]
-        if kind == "experiments" and len(ps) == 1:  # 实验只有一个部分：各个实验直接是 ### 小节
-            out += [drop_heading(ps[0]["section"]), ""]
-        else:
-            out += [x for p in ps for x in (shift_headings(p["section"].strip(), 1), "")]
+        r = x.get("turns") or x.get("range")
+        try:
+            a, b = (int(r[0]), int(r[-1])) if isinstance(r, list) and r else (int(r), int(r))
+        except (TypeError, ValueError):
+            continue
+        a, b = sorted((max(1, min(a, n)), max(1, min(b, n))))
+        segs.append({"title": _one_line(x.get("title"), 120), "a": a, "b": b, "summary": str(x.get("summary") or "").strip()[:3000]})
+    if not segs or n < 1:
+        raise ValueError("no valid segments")
+    segs.sort(key=lambda s: (s["a"], -s["b"]))
+    out = []
+    for s in segs:
+        if out and s["b"] <= out[-1]["b"]:
+            continue  # 整个包含在上一段里
+        if out and s["a"] <= out[-1]["b"]:
+            s["a"] = out[-1]["b"] + 1
+        if out and s["a"] > out[-1]["b"] + 1:
+            out[-1]["b"] = s["a"] - 1
+        out.append(s)
+    out[0]["a"], out[-1]["b"] = 1, n
+    return [{"title": s["title"] or f"Turns {s['a']}–{s['b']}", "turns": [s["a"], s["b"]], "summary": s["summary"]} for s in out]
+
+
+def validate_split(obj, n):
+    if not isinstance(obj, dict) or not isinstance(obj.get("segments"), list):
+        raise ValueError("missing segments")
+    return normalize_segments(obj["segments"], n)
+
+
+# -- 第 3 步：相关性筛选（按段落）
+
+FILTER_PROMPT = """{req}You are preparing the technical report of the project "{project}". Below are {n} topic segments taken from the project's chats.
+Decide for each segment whether it is PROJECT CONTENT (the project's research question, method, models under study, data, code, experiments, results, analysis or writing) or UNRELATED to the project itself.
+By default these are UNRELATED: setting up machines or environments; deploying, serving or switching LLMs and coding agents that are used as tools (not studied by the project); installing or upgrading software; editor, IDE or agent configuration; sign-in, API key, proxy or quota fixes; disk cleanup and storage housekeeping; generic questions that are not about this project. A segment that mixes real project work with such chores counts as project content.
+The user requirements above, if any, take priority over these defaults.
+
+Answer with STRICT JSON only (no prose, no code fence), exactly this shape:
+{{"chats": [{{"id": "s1", "relevant": true, "category": "experiment", "reason": "one short sentence"}}]}}
+category is one of: {cats}. Include every id exactly once and use only these ids: {ids}. Write the reasons in {lang}.
+
+{items}"""
+
+
+def _seg_block(s, n):
+    return (f"<segment id=\"{s['id']}\" chat={json.dumps(s.get('chat_title') or '', ensure_ascii=False)} "
+            f"title={json.dumps(s.get('title') or '', ensure_ascii=False)} agent=\"{s.get('agent', '')}\" date=\"{s.get('date', '')}\">\n"
+            f"{_clip_text(s.get('summary') or '', n)}\n</segment>")
+
+
+def filter_prompt(items, project, extra="", lang="en", cap=2500):
+    return FILTER_PROMPT.format(req=req_block(extra), project=project, n=len(items), cats=", ".join(CATEGORIES),
+                                ids=", ".join(s["id"] for s in items), lang=lang_name(lang), items="\n\n".join(_seg_block(s, cap) for s in items))
+
+
+def validate_filter(obj, ids):
+    """-> ({id: {relevant, category, reason}}, 漏掉的 id)。不认识的 id 忽略；一个有效的都没有算无效。"""
+    if not isinstance(obj, dict) or not isinstance(obj.get("chats") or obj.get("segments"), list):
+        raise ValueError("missing chats")
+    ids, out = list(ids), {}
+    for x in obj.get("chats") or obj.get("segments"):
+        if not isinstance(x, dict) or x.get("id") not in ids or x["id"] in out:
+            continue
+        cat = str(x.get("category") or "").strip().lower()
+        out[x["id"]] = {"relevant": _bool(x.get("relevant")), "category": cat if cat in CATEGORIES else "other",
+                        "reason": _one_line(x.get("reason"), 300)}
+    if not out:
+        raise ValueError("no valid ids")
+    return out, [i for i in ids if i not in out]
+
+
+def filter_segments(target, worker, cwd, project, items, check=lambda: None, extra="", lang="en"):
+    """items: [{id, title, chat_title, agent, date, summary}] -> {id: {relevant, category, reason}}；助手漏掉的算相关（保守）。"""
+    out = {}
+    for batch in pack(items, PROMPT_BUDGET, cap=2500):
+        its = [it for it, _ in batch]
+        res, missing = ask_json(target, worker, cwd, filter_prompt(its, project, extra, lang),
+                                lambda o, its=its: validate_filter(o, [s["id"] for s in its]), check, "the relevance filter")
+        out.update(res)
+        for m in missing:
+            out[m] = {"relevant": True, "category": "other", "reason": "not classified by the agent (kept)"}
+    return out
+
+
+# -- 第 4 步：每个段落提取两份笔记
+
+EXTRACT_PROMPT = """{req}Below is {what} of a chat from the project "{project}" (turns {a}–{b} of the chat "{title}"), on the topic "{seg}". Extract its content into TWO separate documents. Use only what is in the transcript excerpt: the summary of the whole chat is there only to help you understand the excerpt, so do NOT copy into the documents anything that the excerpt itself does not cover (other parts of the chat are extracted separately). Copy numbers, names and values exactly; never invent anything; mark anything uncertain.
+
+{agent_mark}
+For an AI agent that will continue this work. Be exhaustive and concrete: the goal and current state; exact file paths, scripts and commands (commands in code blocks); parameters and hyper-parameters with their values; data locations and formats; run / experiment / job IDs; environment details that matter; results with exact numbers and where they are stored; decisions and why; failed attempts; open issues and next steps.
+
+{human_mark}
+For a human reader, as material for a technical report or paper. Explain the reasoning: motivation and problem; the method as settled (formulation, model or algorithm, objective; equations in LaTeX); design choices with their rationale, and the alternatives that were rejected and why; experiments described at the level of a paper (task and data, compared methods and baselines, metrics, protocol); results with exact numbers (Markdown tables); analysis, ablations and conclusions; what did not work and the lesson learned. Do NOT include file paths, file names, commands, CLI flags, code identifiers, run IDs or low-level implementation parameters (keep only the hyper-parameters a paper would report, described in words or symbols).
+
+Write both in {lang} unless the user requirements say otherwise. Answer with the two documents only, each starting with its marker line exactly as above. If the transcript has nothing for a document, write "(none)" under its marker.
+
+<context: summary of the whole chat>
+{summary}
+</context>
+
+<transcript>
+{transcript}
+</transcript>"""
+
+
+def extract_prompt(seg, chat, transcript, project, extra="", lang="en", part=None):
+    a, b = seg["turns"]
+    what = "an excerpt" if not part else f"part {part[0]} of {part[1]} of an excerpt"
+    return EXTRACT_PROMPT.format(req=req_block(extra), what=what, project=project, a=a, b=b, title=chat.get("title") or "", seg=seg["title"],
+                                 agent_mark=NOTES_AGENT, human_mark=NOTES_HUMAN, lang=lang_name(lang),
+                                 summary=_clip_text(chat.get("summary") or "", 8000), transcript=transcript)
+
+
+def parse_notes(text):
+    """回答 -> (给助手的笔记, 给人看的笔记)。缺标记时整段两边都用（宁可多不可丢）。"""
+    t = strip_fence(text or "")
+    ia, ih = t.find(NOTES_AGENT), t.find(NOTES_HUMAN)
+    if ia < 0 or ih < 0:
+        return t.strip(), t.strip()
+    if ia < ih:
+        ag, hu = t[ia + len(NOTES_AGENT):ih], t[ih + len(NOTES_HUMAN):]
+    else:
+        hu, ag = t[ih + len(NOTES_HUMAN):ia], t[ia + len(NOTES_AGENT):]
+    clean = lambda x: "" if x.strip().lower() in ("(none)", "none", "（无）", "无") else x.strip()
+    return clean(ag), clean(hu)
+
+
+# -- 第 5 步：按话题聚类（数量可控）
+
+CLUSTER_PROMPT = """{req}You are organising the work of the project "{project}" into TOPICS. Below are {n} topic segments {src}.
+Group segments that are about the same topic — the same method component, the same line of experiments, the same dataset, the same analysis — into one topic, even when they come from different chats or agents. Each topic becomes ONE continuing chat (with the full context of its segments) and ONE section of the project report.
+- Every segment id must appear in exactly one topic. Group by subject, not by chat.
+- {count}
+- Order the topics as a technical report would: problem and data, then method components, then experiments, then analysis.
+- kind is one of: method, experiments, data, analysis, other.
+Answer with STRICT JSON only (no prose, no code fence), exactly this shape:
+{{"title": "project report title", "overview": "one paragraph: what the project studies, the approach and where it stands",
+ "topics": [{{"title": "topic title", "kind": "method", "segment_ids": ["s1", "s4"], "scope": "what this topic covers"}}]}}
+Use only these ids: {ids}. Write titles and text in {lang} unless the user requirements say otherwise.
+
+{segments}"""
+
+
+def cluster_prompt(items, project, spec, extra="", lang="en", n_chats=1, split=False, cap=1800):
+    src = ("from ONE chat that the user wants split into separate topic chats (do not invent topics that are not in it)" if split
+           else f"taken from {n_chats} chat{'s' if n_chats != 1 else ''}")
+    return CLUSTER_PROMPT.format(req=req_block(extra), project=project, n=len(items), src=src, count=count_text(spec, len(items)),
+                                 ids=", ".join(s["id"] for s in items), lang=lang_name(lang),
+                                 segments="\n\n".join(_seg_block(s, cap) for s in items))
+
+
+def validate_topics(obj, ids):
+    """-> (大纲 {title, overview, topics: [{title, kind, segments, scope}]}, 漏掉的 id)。不认识的 id 报错（让助手重答）；重复的只留第一次。"""
+    if not isinstance(obj, dict) or not isinstance(obj.get("topics"), list) or not obj["topics"]:
+        raise ValueError("missing topics")
+    ids, used, topics = list(ids), set(), []
+    for x in obj["topics"]:
+        if not isinstance(x, dict):
+            raise ValueError("topic is not an object")
+        sids = x.get("segment_ids") if isinstance(x.get("segment_ids"), list) else x.get("segments")
+        if not isinstance(sids, list):
+            raise ValueError("topic without segment_ids")
+        bad = [s for s in sids if s not in ids]
+        if bad:
+            raise ValueError(f"unknown segment ids {bad[:3]}")
+        sids = [s for s in dict.fromkeys(sids) if s not in used]
+        used.update(sids)
+        if not sids:
+            continue
+        kind = str(x.get("kind") or "").strip().lower()
+        kind = kind if kind in TOPIC_KINDS else "experiments" if kind.startswith("experiment") else "other"
+        topics.append({"title": _one_line(x.get("title"), 120) or "Topic", "kind": kind, "segments": sids, "scope": _one_line(x.get("scope"), 600)})
+    if not topics:
+        raise ValueError("no topic has segments")
+    ov = obj.get("overview")
+    return {"title": _one_line(obj.get("title"), 160), "overview": ov.strip()[:4000] if isinstance(ov, str) else "", "topics": topics}, \
+        [i for i in ids if i not in used]
+
+
+def assign_missing(topics, missing, order):
+    """漏掉的段落放进它前面最近的段落所在的话题（同一个对话里通常是同一件事）；前面没有就放进第一个话题。order：段落 id 的自然顺序。"""
+    where = {s: i for i, t in enumerate(topics) for s in t["segments"]}
+    for m in missing:
+        k = order.index(m) if m in order else 0
+        prev = next((where[x] for x in reversed(order[:k]) if x in where), None)
+        i = prev if prev is not None else 0
+        topics[i]["segments"].append(m)
+        where[m] = i
+    for t in topics:
+        t["segments"].sort(key=lambda s: order.index(s) if s in order else 1 << 30)
+    return topics
+
+
+def fit_count(topics, lo, hi, order=None):
+    """确定性地满足数量要求（自检修不好时兜底）：多了就把最小的话题并进同类（否则相邻）的话题，少了就把最大的话题对半拆开。
+    返回 (话题, 说明)。段落顺序按 order。"""
+    topics = [dict(t, segments=list(t["segments"])) for t in topics]
+    notes = []
+    while len(topics) > hi:
+        i = min(range(len(topics)), key=lambda k: (len(topics[k]["segments"]), -k))
+        small = topics.pop(i)
+        same = [k for k in range(len(topics)) if topics[k]["kind"] == small["kind"]]
+        cand = same or list(range(len(topics)))
+        j = min(cand, key=lambda k: abs(k - i))
+        topics[j]["segments"] += small["segments"]
+        if order:
+            topics[j]["segments"].sort(key=lambda s: order.index(s) if s in order else 1 << 30)
+        notes.append(f"merged “{small['title']}” into “{topics[j]['title']}”")
+    while len(topics) < lo:
+        i = max(range(len(topics)), key=lambda k: len(topics[k]["segments"]))
+        t = topics[i]
+        if len(t["segments"]) < 2:
+            notes.append(f"only {len(topics)} topic(s) possible: there are not enough separate parts")
+            break
+        h = (len(t["segments"]) + 1) // 2
+        topics[i:i + 1] = [dict(t, segments=t["segments"][:h]), dict(t, title=f"{t['title']} (2)", segments=t["segments"][h:])]
+        notes.append(f"split “{t['title']}” in two")
+    return topics, notes
+
+
+def rule_checks(topics, ids, lo, hi, spec, seg_chat=None, split=False):
+    """确定性检查：数量、每个段落正好在一个话题里、没有空话题、（拆分时）都来自同一个对话。-> [{label, ok, detail}]。"""
+    n = len(topics)
+    want = count_label(spec)
+    cnt = [s for t in topics for s in t["segments"]]
+    dup = sorted({s for s in cnt if cnt.count(s) > 1})
+    miss = [s for s in ids if s not in cnt]
+    out = [{"key": "count", "label": f"Number of chats: {n}" + ("" if spec["mode"] == "auto" else f" (asked: {want})"),
+            "label_zh": f"对话数：{n}" + ("" if spec["mode"] == "auto" else f"（要求：{want}）"),
+            "ok": lo <= n <= hi, "detail": "" if lo <= n <= hi else f"needs {lo}–{hi}" if lo != hi else f"needs exactly {lo}",
+            "detail_zh": "" if lo <= n <= hi else f"需要 {lo}–{hi} 个" if lo != hi else f"需要正好 {lo} 个"},
+           {"key": "coverage", "label": "Every kept part is in exactly one chat", "label_zh": "每个保留的部分正好归入一个对话", "ok": not dup and not miss,
+            "detail": "; ".join(x for x in (f"missing {', '.join(miss[:5])}" if miss else "", f"repeated {', '.join(dup[:5])}" if dup else "") if x),
+            "detail_zh": "；".join(x for x in (f"缺少 {', '.join(miss[:5])}" if miss else "", f"重复 {', '.join(dup[:5])}" if dup else "") if x)},
+           {"key": "empty", "label": "No empty chats", "label_zh": "没有空对话", "ok": all(t["segments"] for t in topics), "detail": ""}]
+    if split and seg_chat:
+        src = {seg_chat.get(s) for s in cnt}
+        out.append({"key": "source", "label": "Only parts of the chat being split", "label_zh": "只包含被拆分对话的内容", "ok": len(src) <= 1, "detail": ""})
+    return out
+
+
+CHECK_PROMPT = """You are checking a plan before it is carried out. The user gave these requirements for {what} the chats of the project "{project}":
+<requirements>
+{extra}
+</requirements>
+Count rule: {count}
+
+The plan groups topic segments (parts of the chats) into topics; each topic becomes one chat and one report section:
+<plan>
+{plan}
+</plan>
+
+<segments>
+{segments}
+</segments>
+
+Check the plan strictly against EVERY requirement (one check per requirement; split compound requirements into separate checks) and against the count rule. Requirements about the writing itself (language, style, sections, tables) cannot be checked on the plan: list them with "ok": true and "note": "applies to the writing".
+If any check fails, repair the plan so that every requirement and the count rule hold, changing as little as possible.
+Answer with STRICT JSON only (no prose, no code fence), exactly this shape:
+{{"checks": [{{"requirement": "short restatement", "ok": true, "note": "why, or what was wrong"}}], "ok": true, "plan": null}}
+When "ok" is false, "plan" must be the full repaired plan in the same shape as the plan above ({{"title", "overview", "topics": [{{"title", "kind", "segment_ids", "scope"}}]}}), using only these segment ids: {ids}.
+Write the notes in {lang}."""
+
+
+def plan_json(plan):
+    return json.dumps({"title": plan.get("title"), "overview": _one_line(plan.get("overview"), 600),
+                       "topics": [{"title": t["title"], "kind": t["kind"], "segment_ids": t["segments"], "scope": t.get("scope", "")}
+                                  for t in plan["topics"]]}, ensure_ascii=False, indent=1)
+
+
+def check_prompt(plan, items, project, spec, extra, lang="en", split=False, cap=500):
+    return CHECK_PROMPT.format(what="splitting" if split else "splitting and merging", project=project, extra=extra.strip(),
+                               count=count_text(spec, len(items)), plan=plan_json(plan), ids=", ".join(s["id"] for s in items),
+                               lang=lang_name(lang), segments="\n".join(f"- {s['id']} [{_one_line(s.get('chat_title'), 60)}] {s['title']}: "
+                                                                         f"{_one_line(s.get('summary'), cap)}" for s in items))
+
+
+def validate_check(obj, ids):
+    if not isinstance(obj, dict) or not isinstance(obj.get("checks"), list):
+        raise ValueError("missing checks")
+    checks = [{"label": _one_line(x.get("requirement"), 200), "ok": _bool(x.get("ok", True)), "detail": _one_line(x.get("note"), 300)}
+              for x in obj["checks"] if isinstance(x, dict) and x.get("requirement")]
+    ok = _bool(obj.get("ok", all(c["ok"] for c in checks))) and all(c["ok"] for c in checks)
+    plan = None
+    if not ok and isinstance(obj.get("plan"), dict):
+        plan = validate_topics(obj["plan"], ids)
+    return {"checks": checks, "ok": ok, "plan": plan}
+
+
+# -- 第 6 步：每个话题写两份
+
+AGENT_MERGE_PROMPT = """{req}Merge the agent notes below into ONE agent context document for continuing the work on the topic "{topic}" of the project "{project}". The notes come from {n} parts of earlier chats, oldest first.{others}
+Keep EVERY file path, command, parameter and hyper-parameter value, data location, run / experiment ID and exact number. Remove only true duplicates. When a value or decision changed over time, give the latest one and list the earlier ones as superseded, with the reason. Do not invent anything.
+Structure: ## Goal and current state, ## Files, data and scripts, ## How to run (commands in code blocks), ## Parameters, ## Results (exact numbers and where they are stored), ## Decisions and conclusions, ## Dead ends, ## Open issues and next steps. Leave out empty sections.
+Write in {lang} unless the user requirements say otherwise. Answer with the document only.
+
+{notes}"""
+
+KIND_RULES = {
+    "method": ("Cover: the motivation and the problem it solves; the problem formulation (notation, objective); the design (architecture or algorithm, "
+               "with equations); the design choices and their rationale, including the alternatives that were considered and why they were rejected; "
+               "how the design evolved (what replaced what, and why)."),
+    "experiments": ("Give every experiment its own ### subsection with: the goal or hypothesis; the setup (task and data, compared methods and "
+                    "baselines, metrics, protocol, and the hyper-parameters a paper would report); the results as a Markdown table with the exact "
+                    "numbers; an analysis of what the results show; ablations if any; a short conclusion. Merge repeated runs of the same "
+                    "experiment, keep the final or most reliable numbers and say which ones were superseded."),
+    "data": ("Describe the data as a paper would: source, collection or construction, size and splits, preprocessing and filtering, statistics, "
+             "known issues and how they were handled."),
+    "analysis": "Explain the question, the analysis performed, the findings with exact numbers, and their interpretation.",
+    "other": "Organise by sub-topic with ### subsections; explain the reasoning behind every decision.",
+}
+
+HUMAN_PROMPT = """{req}You are writing the section "{topic}" of the technical report of the project "{project}" (kind: {kind}).{scope}{others}
+Write it like a section of a research paper: a coherent narrative that explains the reasoning and connects the parts, not a list of summaries. Never mention chats, conversations, agents, the user or the assistant.
+{rules}
+Use ONLY facts from the notes below; copy numbers exactly; never invent results, settings or citations; say explicitly when something is uncertain or when results disagree.
+Do NOT include file paths, file names, commands, CLI flags, code identifiers, run IDs or low-level implementation parameters.
+Format: Markdown. {head} Use ### for subsections. Equations in LaTeX ($...$ inline, $$...$$ on their own lines). Tables as Markdown tables.
+Write in {lang} unless the user requirements say otherwise. Answer with the section only.{batch}
+
+{notes}"""
+
+FIX_PROMPT = """Rewrite the report section below so that it contains no file paths, file names, commands, CLI flags, code identifiers or run IDs (found: {found}). Where such a thing matters, describe it in words (for example "the evaluation script" becomes "the evaluation procedure"). Keep everything else exactly as it is, including the headings, numbers, tables and equations. Answer with the section only.
+
+{md}"""
+
+SYNTH_PROMPT = """{req}Below are the sections of the technical report of the project "{project}". Write the framing parts so that the report reads as one coherent paper. Use only facts from the sections; never invent numbers. Write in {lang} unless the user requirements say otherwise.
+Answer with STRICT JSON only (no prose, no code fence), exactly this shape:
+{{"title": "report title", "abstract": "one paragraph", "introduction": "2-4 paragraphs: context and motivation, the problem, the approach and how the sections connect, the main results with numbers",
+ "conclusion": "1-2 paragraphs: what was achieved, with the key numbers, and the main lessons", "future_work": ["open question or next step"]}}
+
+<sections>
+{sections}
+</sections>"""
+
+
+def notes_block(segs, key, cap):
+    return "\n\n".join(f"<notes part=\"{i}\" chat={json.dumps(s.get('chat_title') or '', ensure_ascii=False)} topic={json.dumps(s['title'], ensure_ascii=False)} "
+                       f"date=\"{s.get('date', '')}\">\n{_clip_text(s.get(key) or '', cap)}\n</notes>" for i, s in enumerate(segs, 1))
+
+
+def agent_merge_prompt(topic, segs, project, extra="", lang="en", cap=40000, all_titles=None):
+    rest = [t for t in all_titles or [] if t != topic["title"]]
+    others = (f"\nOther topics have their own chats and context documents ({'; '.join(rest)}): keep only what this topic needs, plus at most a short "
+              "pointer to those topics where this work depends on them.") if rest else ""
+    return AGENT_MERGE_PROMPT.format(req=req_block(extra), topic=topic["title"], project=project, n=len(segs), lang=lang_name(lang), others=others,
+                                     notes=notes_block(segs, "agent", cap))
+
+
+def others_note(topic, all_titles):
+    rest = [t for t in all_titles or [] if t != topic["title"]]
+    return (f"\nThe report has separate sections for: {'; '.join(rest)}. Do not write about those topics here (at most a one-line cross-reference); "
+            "if the notes mention them, leave that out.") if rest else ""
+
+
+def human_prompt(topic, segs, project, extra="", lang="en", cap=40000, batch=None, all_titles=None):
+    first = not batch or batch[0] == 1
+    note = ""
+    if batch:
+        k, n, done = batch
+        note = (f"\nThis is batch {k} of {n} of the notes for this section: write only the part for the notes below."
+                + (f" Subsections already written from earlier batches (do not repeat them): {'; '.join(done)}." if done else ""))
+    return HUMAN_PROMPT.format(req=req_block(extra), topic=topic["title"], project=project, kind=topic["kind"],
+                               scope=f" It must cover: {topic['scope']}" if topic.get("scope") else "", others=others_note(topic, all_titles),
+                               rules=KIND_RULES.get(topic["kind"], KIND_RULES["other"]),
+                               head=f'Start with the heading "## {topic["title"]}".' if first else "Do NOT write the ## section heading.",
+                               lang=lang_name(lang), batch=note, notes=notes_block(segs, "human", cap))
+
+
+_LEAK_RES = (
+    re.compile(r"(?<![\w$\\/:.])(?:~|\.{1,2})?/(?:[\w.@+-]+/)+[\w.@+-]*"),  # /abs/path, ~/x/y, ./x/y
+    re.compile(r"(?<![\w$\\])[\w-]+\.(?:py|sh|ipynb|ya?ml|json|jsonl|toml|cfg|ini|ckpt|pt|pth|safetensors|bin|npy|npz|csv|tsv|parquet|h5|pkl|log|txt|sbatch|slurm)\b"),
+    re.compile(r"(?<![\w-])--[a-z][\w-]{2,}"),
+)
+
+
+def _strip_math_code(md):
+    md = re.sub(r"```.*?```", " ", md or "", flags=re.S)
+    md = re.sub(r"\$\$.*?\$\$", " ", md, flags=re.S)
+    md = re.sub(r"\$[^$\n]+\$", " ", md)
+    return re.sub(r"\]\([^)]*\)", "]", md)  # 链接地址不算
+
+
+def human_leaks(md):
+    """给人看的文字里漏出来的路径 / 文件名 / 命令行参数（公式、代码块、链接地址除外）。-> 去重后的列表（最多 20 个）。"""
+    t, out = _strip_math_code(md), []
+    for rx in _LEAK_RES:
+        for m in rx.findall(t):
+            m = m.strip()
+            if len(m) > 2 and m not in out and not re.fullmatch(r"/?[\d./]+", m) and "://" not in m:
+                out.append(m)
+    return out[:20]
+
+
+def validate_synth(obj):
+    if not isinstance(obj, dict):
+        raise ValueError("not an object")
+    out = {}
+    for k in ("title", "abstract", "introduction", "conclusion"):
+        v = obj.get(k)
+        if v is not None and not isinstance(v, str):
+            raise ValueError(f"{k} must be a string")
+        out[k] = (v or "").strip()
+    v = obj.get("future_work") or []
+    out["future_work"] = [str(x).strip() for x in ([v] if isinstance(v, str) else v if isinstance(v, list) else []) if str(x).strip()][:30]
+    if not out["abstract"] and not out["introduction"]:
+        raise ValueError("empty answer")
+    return out
+
+
+def number_section(md, num):
+    """话题章节的第一个 ## 标题前加上编号。"""
+    return re.sub(r"^\s*##\s+(?!\d+\.\s)(.+)$", lambda m: f"## {num}. {m.group(1)}", md.strip(), count=1, flags=re.M)
+
+
+def assemble_report(r):
+    """r: {job, date, lang, title, synth: {abstract, introduction, conclusion, future_work}, topics: [{title, human, chat, segments: [seg]}],
+    chats: [{key, engine, id, title, date, failed, topics: [title]}], left: [{chat, title, reason}], n_chats} -> Markdown。
+    结构：标题、摘要；1 引言；2..k 各话题（论文式章节）；结论与下一步；附录：对话索引。"""
+    H = HEADS.get(r.get("lang"), HEADS["en"])
     s = r.get("synth") or {}
-    for k, head in (("key_findings", H["findings"]), ("dead_ends", H["dead"]), ("next_steps", H["next"])):
+    topics, chats, left = r.get("topics") or [], r.get("chats") or [], r.get("left") or []
+    out = [f"{REPORT_TAG} generated by Spark Agents (split & merge job {r.get('job', '')}). Re-running Split & Merge rewrites this file; "
+           f"the previous version is kept in .spark/reports/ -->", "", f"# {r.get('title') or 'Project report'}", "",
+           "> " + H["meta"].format(date=r.get("date", ""), n=r.get("n_chats", len(chats)), t=len(topics), x=len(left)), ""]
+    if s.get("abstract"):
+        out += [f"**{H['abstract']}.** {s['abstract'].strip()}", ""]
+    num = 0
+    if s.get("introduction"):
         num += 1
-        out += [f"## {num}. {head}", ""] + (_bullets(s.get(k) or []) or [H["none"]]) + [""]
-    out += [f"## {H['appendix']}", "", f"### {H['merged']}", "", f"| {H['part']} | {H['chat']} | {H['agent']} | {H['n']} |", "|---|---|---|---|"]
-    for p in parts:
-        ch = p.get("chat") or {}
-        out.append(f"| {md_cell(p['title'])} | {chat_link(ch['engine'], ch['id'], p['title']) if ch.get('id') else '—'} | "
-                   f"{ENGINE_NAME.get(ch.get('engine'), '—')} | {len(p.get('originals') or [])} |")
-    part_of = {}
-    for p in parts:
-        for k in p.get("originals") or []:
-            part_of.setdefault(k, []).append(p["title"])
+        out += [f"## {num}. {H['intro']}", "", s["introduction"].strip(), ""]
+    for t in topics:
+        if (t.get("human") or "").strip():
+            num += 1
+            out += [number_section(shift_headings(t["human"], 0), num), ""]
+    if s.get("conclusion") or s.get("future_work"):
+        num += 1
+        out += [f"## {num}. {H['conclusion']}", ""] + ([s["conclusion"].strip(), ""] if s.get("conclusion") else [])
+        if s.get("future_work"):
+            out += [f"### {H['future']}", ""] + _bullets(s["future_work"]) + [""]
+    out += [f"## {H['appendix']}", "", f"### {H['topics']}", "", f"| {H['topic']} | {H['chat']} | {H['agent']} | {H['n']} | {H['context']} |", "|---|---|---|---|---|"]
+    for t in topics:
+        ch = t.get("chat") or {}
+        out.append(f"| {md_cell(t['title'])} | {chat_link(ch['engine'], ch['id'], t['title']) if ch.get('id') else '—'} | "
+                   f"{ENGINE_NAME.get(ch.get('engine'), '—')} | {len(t.get('segments') or [])} | {md_cell(t.get('context') or '—')} |")
     out += ["", f"### {H['originals']}", "", f"| {H['chat']} | {H['agent']} | {H['date']} | {H['in']} |", "|---|---|---|---|"]
-    out += [f"| {md_cell(c.get('title') or c['id'])} | {ENGINE_NAME.get(c['engine'], c['engine'])} | {c.get('date', '')} | "
-            f"{md_cell('; '.join(part_of.get(c['key'], [])))} |" for c in used]
+    out += [f"| {md_cell(c.get('title') or c['id'])} | {md_cell(' + '.join(ENGINE_NAME.get(e, e) for e in c.get('engines') or [c['engine']]))} | "
+            f"{c.get('date', '')} | {md_cell(H['failed'] if c.get('failed') else '; '.join(c.get('topics') or []) or H['left'])} |" for c in chats]
     if left:
-        out += ["", f"### {H['excluded']}", "", f"| {H['chat']} | {H['agent']} | {H['date']} | {H['reason']} |", "|---|---|---|---|"]
-        out += [f"| {chat_link(c['engine'], c['id'], c.get('title') or c['id'])} | {ENGINE_NAME.get(c['engine'], c['engine'])} | {c.get('date', '')} | "
-                f"{md_cell(H['failed'] if c.get('failed') else c.get('reason') or '')} |" for c in left]
+        out += ["", f"### {H['excluded']}", "", f"| {H['chat']} | {H['part']} | {H['reason']} |", "|---|---|---|"]
+        out += [f"| {md_cell(x.get('chat'))} | {md_cell(x.get('title'))} | {md_cell(x.get('reason'))} |" for x in left]
     out += ["", f"_{H['note']}_", ""]
     return "\n".join(out)
 
 
-def seed_text(part, originals, report_name=REPORT_FILE):
-    n = len(originals)
-    lst = "\n".join(f"- {o['title'] or o['id']} ({ENGINE_NAME.get(o['engine'])}, {o['date']})" for o in originals)
-    return (f"{SEED_MARK} Context merged from {n} earlier chat{'s' if n != 1 else ''} in this project (part: {part['title']}).\n\n"
-            f"This chat continues the part “{part['title']}” of the project report {report_name} in the project folder. "
-            f"Here is that part of the report:\n\n{_clip_text(part.get('section') or '', SEED_MAX)}\n\n## Original chats\n{lst}\n\n---\n"
+def context_doc(topic, project, date, sources, agent_md):
+    """.spark/context/<名字>.md：给助手的完整上下文 + 来源。"""
+    src = "\n".join(f"- {x['title']} ({x['agent']}, {x['date']}), turns {x['turns'][0]}–{x['turns'][1]}: {x['part']}" for x in sources)
+    return (f"# Agent context: {topic}\n\n_Project: {project} · written by Spark Agents on {date} from {len(sources)} part(s) of earlier chats. "
+            f"This is the detailed working context (paths, commands, parameters, results) for continuing this topic._\n\n"
+            f"{agent_md.strip()}\n\n## Sources\n\n{src}\n")
+
+
+def seed_text(topic, human, agent, ctx_path, sources, mode="merge", source_title=""):
+    """新对话的第一条消息：可见的报告章节（文档卡片）+ 隐藏的助手上下文（页面上只有一个"助手上下文"的小链接）。"""
+    n = len({x["key"] for x in sources})
+    head = (f"{SEED_MARK} Context split from the chat “{source_title}” (topic: {topic})." if mode == "split"
+            else f"{SEED_MARK} Context merged from {n} earlier chat{'s' if n != 1 else ''} in this project (topic: {topic}).")
+    lst = "\n".join(f"- {x['title']} ({x['agent']}, {x['date']}), turns {x['turns'][0]}–{x['turns'][1]}" for x in sources)
+    return (f"{head}\n\nThis chat continues the topic “{topic}”. Below are the report section for people and, after it, the detailed working "
+            f"context for you (also saved in the project folder as {ctx_path}).\n\n{HUMAN_OPEN}\n{human.strip()}\n{HUMAN_CLOSE}\n\n"
+            f"{AGENT_OPEN} path={json.dumps(ctx_path)} -->\n{_clip_text(agent, SEED_MAX)}\n\n## Original chats\n{lst}\n{AGENT_CLOSE}\n\n---\n"
             "This is the starting context for this chat. Acknowledge briefly in one or two sentences and wait for my next message. "
             "Do not run any tools.")
+
+
+def ctx_slug(title, i):
+    s = re.sub(r"[^a-z0-9]+", "-", (title or "").lower()).strip("-")[:48].strip("-")
+    return s if len(s) >= 3 else f"topic-{i}"
 
 
 def wait_session(s, timeout=900, need_turn=True):
@@ -3795,7 +4225,6 @@ def wait_session(s, timeout=900, need_turn=True):
         time.sleep(0.5 if not need_turn else 1)
     return bool(s.native_id)
 
-
 def close_session(s):
     try:
         s.close()
@@ -3803,7 +4232,6 @@ def close_session(s):
         with slock:
             sessions.pop(s.id, None)
         save_index()
-
 
 def start_chat(target, engine, acct_dir, cwd, model, title, text, keep_open=False, timeout=900, mode=None, effort=None, need_turn=True):
     """新建一个真实的对话并发第一条消息（need_turn 时等它回答完）。返回 (会话, 原生 id)；keep_open=False 时随后在 Spark 里关掉（记录保留）。"""
@@ -3830,15 +4258,17 @@ def start_chat(target, engine, acct_dir, cwd, model, title, text, keep_open=Fals
     return s, s.native_id
 
 
-def chats_md_block(project, parts, date, report):
-    """CHATS.md 受管理段落：只是指向报告的短索引（完整的对话索引在报告附录里，避免两份索引不一致）。"""
-    out = [f"## {project}: chat index", "", f"_Generated by Spark Agents on {date}. The full write-up (method, experiments, results) and the "
-           f"complete chat index, including original and left-out chats, are in [{report}]({report}). Merged chats continue with the full "
-           f"context; the originals are in the Archive (reason: merged)._", ""]
-    for p in parts:
-        nc = p.get("chat") or {}
-        out.append(f"- {chat_link(nc['engine'], nc['id'], p['title']) if nc.get('id') else md_cell(p['title'])}"
-                   f" · {ENGINE_NAME.get(nc.get('engine'), '')} · {len(p.get('originals') or [])} chat(s)")
+
+def chats_md_block(project, topics, date, report):
+    """CHATS.md 受管理段落：话题对话 + 各自的助手上下文文件；完整的索引在报告附录里。"""
+    out = [f"## {project}: chat index", "", f"_Generated by Spark Agents on {date}. The write-up is in [{report}]({report}); each topic chat "
+           f"below starts with its report section and the detailed agent context (also in {CONTEXT_DIR}/). The original chats are in the "
+           f"Archive (reason: merged)._", ""]
+    for t in topics:
+        nc = t.get("chat") or {}
+        out.append(f"- {chat_link(nc['engine'], nc['id'], t['title']) if nc.get('id') else md_cell(t['title'])}"
+                   f" · {ENGINE_NAME.get(nc.get('engine'), '')} · {len(t.get('segments') or [])} part(s)"
+                   + (f" · context: [{t['context']}]({t['context']})" if t.get("context") else ""))
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -3874,7 +4304,6 @@ def project_chats(target, path, fresh=True):
     origs.sort(key=lambda c: -c["mtime"])
     return rows, origs, errors
 
-
 def last_excluded(target, path):
     """这个项目上一次完成的合并里被判为无关的对话：{key: {reason, category}}（选择界面里提示，可以选择"仍然合并"）。"""
     js = [j for j in Job.jobs.values() if j.data.get("kind") == "merge" and j.data.get("target") == target
@@ -3882,8 +4311,40 @@ def last_excluded(target, path):
     if not js:
         return {}
     j = max(js, key=lambda j: j.data.get("created") or 0)
-    return {c["key"]: {"reason": c.get("reason") or "", "category": c.get("category") or "", "job": j.id}
-            for c in j.data.get("chats") or [] if c.get("relevant") is False}
+    return {k: {"reason": c.get("reason") or "", "category": c.get("category") or "", "job": j.id}
+            for c in j.data.get("chats") or [] if c.get("relevant") is False for k in [c["key"]] + [m["key"] for m in c.get("members") or []]}
+
+
+
+def thread_groups(picks):
+    """选中的对话里同一个共享话题（thread）的成员合成一个输入（按加入先后，起点在前）。-> [[对话]]。"""
+    by, out = {}, []
+    for c in picks:
+        tid = c.get("thread")
+        if tid and tid in by:
+            by[tid].append(c)
+            continue
+        g = [c]
+        if tid:
+            by[tid] = g
+        out.append(g)
+    for g in out:
+        g.sort(key=lambda c: c.get("joined") or 0)
+    return out
+
+
+def _job_chat(g):
+    c = g[0]
+    ent = {"key": chat_key(c["engine"], c["account"], c["id"]), "engine": c["engine"], "account": c["account"], "acct": c["_acct"],
+           "id": c["id"], "title": c["title"], "mtime": max(x["mtime"] for x in g), "cwd": c["cwd"], "status": "pending",
+           "was_archived": bool(c["archived"]), "native_archived": bool(c.get("native_archived"))}
+    if len(g) > 1:
+        ent["key"] = "thread:" + c["thread"]
+        ent["members"] = [{"key": chat_key(x["engine"], x["account"], x["id"]), "engine": x["engine"], "account": x["account"], "acct": x["_acct"],
+                           "id": x["id"], "title": x["title"], "native_archived": bool(x.get("native_archived")), "was_archived": bool(x["archived"])}
+                          for x in g]
+        ent["title"] = max(g, key=lambda x: x["mtime"])["title"] or c["title"]
+    return ent
 
 
 def merge_start(body):
@@ -3891,16 +4352,27 @@ def merge_start(body):
     if target != "local":
         server(target)
     home = target_home(target)
+    mode = "split" if body.get("mode") == "split" else "merge"
     path = norm_path((body.get("path") or "").strip(), home)
-    if not re.fullmatch(r"/[\w./ +@-]{1,300}", path) or is_unfiled(path, home):
+    if not re.fullmatch(r"/[\w./ +@-]{1,300}", path) or (mode == "merge" and is_unfiled(path, home)):
         raise ValueError("pick a project folder")
-    redo = bool(body.get("redo"))
+    redo = bool(body.get("redo")) and mode == "merge"
+    count = count_spec(body.get("count"))
     rows, origs, _ = project_chats(target, path, fresh=False)
-    want = {(i.get("engine"), i.get("id")) for i in body.get("chats") or [] if isinstance(i, dict)}
     cand = rows + (origs if redo else [])
-    pick = [c for c in cand if (c["engine"], c["id"]) in want and not c["active"]]
-    if not pick:
-        raise ValueError("select at least one chat that is not open in Spark")
+    if mode == "split":
+        src = body.get("chat") or {}
+        first = next((c for c in rows if c["engine"] == src.get("engine") and c["id"] == src.get("id")), None)
+        if not first:
+            raise ValueError("chat not found in this folder")
+        pick = [first] + ([c for c in rows if c is not first and first.get("thread") and c.get("thread") == first["thread"]])
+        if any(c["active"] for c in pick):
+            raise ValueError("close this chat first")
+    else:
+        want = {(i.get("engine"), i.get("id")) for i in body.get("chats") or [] if isinstance(i, dict)}
+        pick = [c for c in cand if (c["engine"], c["id"]) in want and not c["active"]]
+        if not pick:
+            raise ValueError("select at least one chat that is not open in Spark")
     w = body.get("worker") or {}
     we = w.get("engine")
     if we not in ENGINES or (we == "opencode" and target != "local"):
@@ -3911,27 +4383,29 @@ def merge_start(body):
         raise ValueError("invalid model")
     for j in Job.jobs.values():
         if j.data["kind"] == "merge" and j.data["target"] == target and j.data["params"].get("path") == path and j.data["state"] in ("running", "cancelling"):
-            raise ValueError("a merge is already running for this project")
+            raise ValueError("a split or merge is already running for this folder")
     extra = str(body.get("instructions") or "").strip()
     if len(extra) > 4000:
-        raise ValueError("extra requirements are too long (4000 characters max)")
+        raise ValueError("requirements are too long (4000 characters max)")
     include = [k for k in body.get("include") or [] if isinstance(k, str) and len(k) < 200][:500]
     # 重新合并：上一次合并出来的对话（没被选作输入的）在成功后归档为 superseded（可恢复）
-    sup = [c for c in rows if c.get("merged_from") and (c["engine"], c["id"]) not in want and not c["active"]] if redo else []
+    want_k = {(c["engine"], c["id"]) for c in pick}
+    sup = [c for c in rows if c.get("merged_from") and (c["engine"], c["id"]) not in want_k and not c["active"]] if redo else []
     proj = (read_json(PROJ_FILE, {}).get(target) or {}).get(path) or {}
-    j = Job("merge", target, {"path": path, "name": proj.get("name") or short_path(path, home), "instructions": extra, "redo": redo,
-                              "include": include, "worker": {"engine": we, "acct": wacct, "account": acct_id(we, target, wacct), "model": model}})
-    j.data["chats"] = [{"key": chat_key(c["engine"], c["account"], c["id"]), "engine": c["engine"], "account": c["account"], "acct": c["_acct"],
-                        "id": c["id"], "title": c["title"], "mtime": c["mtime"], "cwd": c["cwd"], "status": "pending",
-                        "was_archived": bool(c["archived"]), "native_archived": bool(c.get("native_archived"))} for c in pick]
+    j = Job("merge", target, {"path": path, "name": proj.get("name") or short_path(path, home), "instructions": extra, "redo": redo, "mode": mode,
+                              "count": count, "include": include, "source": pick[0]["title"] if mode == "split" else "",
+                              "worker": {"engine": we, "acct": wacct, "account": acct_id(we, target, wacct), "model": model}})
+    pick.sort(key=lambda c: c["mtime"])  # 最早的在前：段落编号和笔记都按时间顺序
+    j.data["chats"] = [_job_chat(g) for g in thread_groups(pick)]
     j.data["supersede"] = [{"key": chat_key(c["engine"], c["account"], c["id"]), "engine": c["engine"], "account": c["account"],
                             "acct": c["_acct"], "id": c["id"], "title": c["title"]} for c in sup]
-    for k in MERGE_STEPS:
+    for k in (SPLIT_STEPS if mode == "split" else MERGE_STEPS):
         j.step(k, "pending")
     return j.run(run_merge).public()
 
 
-MERGE_STEPS = ("compact", "filter", "group", "report", "create", "index", "archive")
+MERGE_STEPS = ("compact", "split", "filter", "extract", "cluster", "check", "write", "create", "index", "archive")
+SPLIT_STEPS = ("compact", "split", "filter", "extract", "cluster", "check", "write", "create", "archive")
 
 
 def _native_rearchive(target, c, job):
@@ -3944,170 +4418,466 @@ def _native_rearchive(target, c, job):
     _hist_cache.pop((target, c["engine"], c["acct"]), None)
 
 
+
 def with_native_access(target, c, job, fn):
-    """Codex 自己归档了的原对话（上一次合并时）：先临时取消归档才能读 / 分叉，读完再归档回去。"""
-    if not (c["engine"] == "codex" and c.get("native_archived")):
-        return fn()
-    CodexServer.get(target, c["acct"]).request("thread/unarchive", {"threadId": c["id"]}, timeout=60)
-    c["native_unarchived"] = True
-    job.save()
+    """Codex 自己归档了的原对话（上一次合并时）：先临时取消归档才能读 / 分叉，读完再归档回去（话题的每个成员都这样处理）。"""
+    mem = [m for m in (c.get("members") or [c]) if m["engine"] == "codex" and m.get("native_archived")]
+    for m in mem:
+        CodexServer.get(target, m["acct"]).request("thread/unarchive", {"threadId": m["id"]}, timeout=60)
+        m["native_unarchived"] = True
+    if mem:
+        job.save()
     try:
         return fn()
     finally:
-        _native_rearchive(target, c, job)
+        for m in mem:
+            _native_rearchive(target, m, job)
+
+
+def input_turns(target, c, job):
+    """一个输入（单个对话，或共享话题的几个成员按时间线合在一起）的轮次；同一个任务里只导出一次（不存盘，继续时重新导出）。"""
+    hit = job.turns.get(c["key"])
+    if hit is not None:
+        return hit
+    if c.get("members"):
+        meta = read_json(META_FILE, {}).get(target) or {}
+
+        def load():
+            mem, errs = thread_load(target, None, meta, include=[m["key"] for m in c["members"]])
+            if not mem:
+                raise RuntimeError("; ".join(errs.values()) or "could not read the chats")
+            owns = {m["key"]: m["own"] for m in mem}
+            return [{**owns[k][i], "who": k.split(":", 1)[0]} for k, i in thread_order(mem)]
+        turns = with_native_access(target, c, job, load)
+    else:
+        turns = with_native_access(target, c, job, lambda: export_turns(target, c["engine"], c["acct"], c["id"], skip_sync=True))
+    job.turns[c["key"]] = turns
+    return turns
+
+
+def summarize_input(target, c, worker, job, extra=""):
+    """压缩：单个对话且和工作助手同一个助手时先试官方 fork + 压缩；共享话题 / 其他助手的对话：导出文字再让工作助手摘要。"""
+    spec = with_extra(MERGE_SPEC, extra)
+    err = None
+    if not c.get("members") and c["engine"] == worker["engine"]:
+        try:
+            return with_native_access(target, c, job, lambda: official_summary(target, c["engine"], c["acct"], c["id"], c.get("cwd"),
+                                                                               worker.get("model"), spec))
+        except JobCancelled:
+            raise
+        except Exception as e:
+            err = str(e)[-200:]
+    job.check()
+    turns = input_turns(target, c, job)
+    s = text_summary(target, worker, turns, c.get("title") or "", c.get("cwd"), job.check, spec)
+    return s, ("shared thread export + summary" if c.get("members") else "transcript export + summary") + (f" (official failed: {err})" if err else "")
+
+
+def par_each(job, items, fn, workers=POOL):
+    """并行对每一项做 fn（每项都可重复执行，做完的会自己跳过）；取消时停下。返回 {下标: 异常}。"""
+    errs = {}
+    if not items:
+        return errs
+    with ThreadPoolExecutor(max_workers=max(1, min(workers, len(items)))) as ex:
+        futs = {ex.submit(fn, it): i for i, it in enumerate(items)}
+        for f, i in futs.items():
+            try:
+                f.result()
+            except JobCancelled:
+                job.cancelled = True
+            except Exception as e:
+                errs[i] = e
+    job.check()
+    return errs
 
 
 def run_merge(job):
     d, target = job.data, job.data["target"]
     p = d["params"]
     path, worker, extra = p["path"], p["worker"], p.get("instructions") or ""
+    mode = p.get("mode") or "merge"
+    split = mode == "split"
+    spec = p.get("count") or {"mode": "auto"}
     name = p.get("name") or base_name(path)
     chats = d["chats"]
+    if not hasattr(job, "turns"):
+        job.turns = {}
     date = lambda t: time.strftime("%Y-%m-%d", time.localtime(t or 0))
+    llm = lambda prompt: llm_once(target, worker["engine"], worker["acct"], path, worker.get("model"), prompt)
     for c in chats:  # 上次中断时临时取消归档的 Codex 对话：先归档回去
-        if c.get("native_unarchived"):
-            _native_rearchive(target, c, job)
-    # A：逐个压缩（不改原对话；官方方式优先）
-    job.step("compact", "running", f"{sum(1 for x in chats if x.get('summary'))}/{len(chats)}")
-    for c in chats:
-        job.check()
+        for m in c.get("members") or [c]:
+            if m.get("native_unarchived"):
+                _native_rearchive(target, m, job)
+
+    # A：逐个压缩（不改原对话；官方方式优先），并行
+    prog = lambda key: f"{sum(1 for x in chats if x.get(key))}/{len(chats)}"
+    job.step("compact", "running", prog("summary"))
+
+    def compact(c):
         if c.get("summary"):
-            continue
+            return
+        job.check()
         c["status"] = "running"
         c.pop("error", None)
         job.save()
         try:
             c["started"] = time.time()
-            c["summary"], c["method"] = with_native_access(target, c, job, lambda c=c: summarize_chat(target, c, worker, job.check, extra))
+            c["summary"], c["method"] = summarize_input(target, c, worker, job, extra)
             c["status"] = "done"
         except JobCancelled:
             c["status"] = "pending"
             raise
         except Exception as e:
             c.update(status="error", error=str(e)[-300:])
-        job.step("compact", "running", f"{sum(1 for x in chats if x.get('summary'))}/{len(chats)}")
+        job.step("compact", "running", prog("summary"))
+    par_each(job, chats, compact)
     ok = [c for c in chats if c.get("summary")]
     job.step("compact", "done" if len(ok) == len(chats) else "partial", f"{len(ok)}/{len(chats)}")
     if not ok:
-        raise RuntimeError("no chat could be summarised")
+        raise RuntimeError("no chat could be read and compacted")
     lang = d.get("lang") or dominant_lang([c["title"] for c in ok] + [c["summary"][:4000] for c in ok])
     d["lang"] = lang
-    # B：相关性筛选（环境 / 部署 / 工具 / 清理等不进报告；用户的要求优先）
+
+    # B：每个对话按话题拆成段落（轮次范围）；很短的对话就是一段
+    job.step("split", "running", prog("segments"))
+    lim = ""
+    if split and spec["mode"] != "auto":
+        lo, _ = count_bounds(spec, MAX_TOPICS)
+        lim = f"\n- The user wants this chat turned into {count_label(spec)} topic chats in the end: make the segments fine-grained enough for at least {lo}, where the content allows it."
+
+    def segment(c):
+        if c.get("segments"):
+            return
+        job.check()
+        try:
+            turns = input_turns(target, c, job)
+        except JobCancelled:
+            raise
+        except Exception as e:
+            c.update(status="error", error=f"could not read the chat: {str(e)[-250:]}")
+            return
+        n = len(turns)
+        if n == 0:
+            c.update(status="error", error="the chat has no turns")
+            return
+        if n <= 2 and not (split and spec["mode"] != "auto" and n > 1):
+            segs = [{"title": c["title"] or "Chat", "turns": [1, n], "summary": _clip_text(c["summary"], 3000)}]
+        else:
+            try:
+                segs = ask_json(target, worker, path, split_prompt(c, turns, name, extra, lang, lim), lambda o: validate_split(o, n),
+                                job.check, f"splitting “{c['title']}”")
+            except ValueError as e:  # 拆不出来：整个对话算一段（不丢内容）
+                job.log(f"split {c['title']}: {e}")
+                segs = [{"title": c["title"] or "Chat", "turns": [1, n], "summary": _clip_text(c["summary"], 3000)}]
+        c["n_turns"] = n
+        c["segments"] = segs
+        job.step("split", "running", prog("segments"))
+    par_each(job, ok, segment)
+    ok = [c for c in ok if c.get("segments")]
+    if not ok:
+        raise RuntimeError("no chat could be read")
+    k = 0
+    for c in ok:  # 段落的全局编号（按对话顺序；继续时不变）
+        for s in c["segments"]:
+            if not s.get("id"):
+                k = max([int(x["id"][1:]) for cc in ok for x in cc["segments"] if x.get("id")] + [k]) + 1
+                s["id"] = f"s{k}"
+    job.save()
+    segs = [s for c in ok for s in c["segments"]]
+    owner = {s["id"]: c for c in ok for s in c["segments"]}
+    job.step("split", "done", f"{len(segs)}")
+
+    def seg_item(s):
+        c = owner[s["id"]]
+        return {"id": s["id"], "title": s["title"], "chat_title": c["title"], "agent": " + ".join(ENGINE_NAME.get(e, e) for e in chat_engines(c)),
+                "date": date(c["mtime"]), "summary": s.get("summary") or "", "turns": s["turns"], "key": c["key"],
+                "agent_notes": s.get("agent"), "human_notes": s.get("human")}
+
+    # C：相关性筛选（环境 / 部署 / 工具 / 清理等不进报告；用户的要求优先；"仍然合并"的对话整个保留）
     if not d.get("filtered"):
         job.step("filter", "running")
-        forced = set(p.get("include") or [])
-        items = [{"sid": f"c{i + 1}", "key": c["key"], "title": c["title"], "engine": c["engine"], "date": date(c["mtime"]), "summary": c["summary"]}
-                 for i, c in enumerate(ok) if c["key"] not in forced]
-        res = filter_chats(target, worker, path, name, items, job.check, extra, lang) if items else {}
-        sid = {it["key"]: it["sid"] for it in items}
-        for c in ok:
-            if c["key"] in forced:
-                c.update(relevant=True, category="forced", reason="")
+        inc = set(p.get("include") or [])
+        forced = {c["key"] for c in ok if c["key"] in inc or any(m["key"] in inc for m in c.get("members") or [])}
+        items = [seg_item(s) for s in segs if owner[s["id"]]["key"] not in forced]
+        res = filter_segments(target, worker, path, name, items, job.check, extra, lang) if items else {}
+        for s in segs:
+            if owner[s["id"]]["key"] in forced:
+                s.update(relevant=True, category="forced", reason="")
             else:
-                c.update(res.get(sid[c["key"]]) or {"relevant": True, "category": "other", "reason": ""})
+                s.update(res.get(s["id"]) or {"relevant": True, "category": "other", "reason": ""})
+        for c in ok:  # 对话层面：有一段相关就算相关（会被归档）；全不相关的留在原处
+            c["relevant"] = any(s.get("relevant", True) for s in c["segments"])
+            bad = [s for s in c["segments"] if s.get("relevant") is False]
+            c["category"] = "forced" if c["key"] in forced else (bad[0].get("category") if not c["relevant"] and bad else "")
+            c["reason"] = "" if c["relevant"] else "; ".join(dict.fromkeys(s.get("reason") or "" for s in bad))[:300]
         d["filtered"] = True
         job.save()
-    rel = [c for c in ok if c.get("relevant", True)]
-    job.step("filter", "done", f"{len(rel)}/{len(ok)}")
+    rel = [s for s in segs if s.get("relevant", True)]
+    job.step("filter", "done", f"{len(rel)}/{len(segs)}")
     if not rel:
         raise RuntimeError("none of these chats is about the project itself; include some of them and run again")
-    # C：按报告的部分分组（通常 2–6 个：每个方法部分一个，实验合在一起）
+
+    # D：每个相关段落提取两份笔记（给助手的细节 / 给人看的内容），并行；长段落分块
+    prog_x = lambda: f"{sum(1 for s in rel if s.get('extracted'))}/{len(rel)}"
+    job.step("extract", "running", prog_x())
+
+    def extract(s):
+        if s.get("extracted"):
+            return
+        job.check()
+        c = owner[s["id"]]
+        a, b = s["turns"]
+        turns = input_turns(target, c, job)[a - 1:b]
+        parts = chunk_text(render_turns(turns))
+        ags, hus = [], []
+        for i, part in enumerate(parts, 1):
+            job.check()
+            ag, hu = parse_notes(llm(extract_prompt(s, c, part, name, extra, lang, (i, len(parts)) if len(parts) > 1 else None)))
+            ags.append(ag)
+            hus.append(hu)
+        s["agent"] = "\n\n".join(x for x in ags if x) or s.get("summary") or ""
+        s["human"] = "\n\n".join(x for x in hus if x) or s.get("summary") or ""
+        s["extracted"] = True
+        job.step("extract", "running", prog_x())
+    errs = par_each(job, rel, extract)
+    for i, e in errs.items():  # 提取失败：用段落摘要代替（不丢这一段）
+        s = rel[i]
+        job.log(f"extract {s['id']}: {e}")
+        s.update(agent=s.get("summary") or "", human=s.get("summary") or "", extracted=True, extract_error=str(e)[-200:])
+    job.save()
+    job.step("extract", "done" if not errs else "partial", prog_x())
+
+    # E：按话题聚类（数量可控）
+    order = [s["id"] for s in rel]
+    items = [seg_item(s) for s in rel]
+    lo, hi = count_bounds(spec, len(rel))
     if not d.get("plan"):
-        job.step("group", "running")
-        items = [{"sid": f"c{i + 1}", "title": c["title"], "engine": c["engine"], "date": date(c["mtime"]), "summary": c["summary"]} for i, c in enumerate(rel)]
-        pl = plan_report(target, worker, path, name, items, job.check, extra, lang)
-        by = {it["sid"]: c for it, c in zip(items, rel)}
-        d["plan"] = {"title": pl["title"] or name, "overview": pl["overview"],
-                     "parts": [{"key": f"p{i + 1}", "title": x["title"], "kind": x["kind"], "scope": x["scope"],
-                                "originals": [by[s]["key"] for s in x["chat_ids"]]} for i, x in enumerate(pl["parts"])]}
+        job.step("cluster", "running")
+        if len(rel) == 1:
+            s = rel[0]
+            pl = {"title": name, "overview": "", "topics": [{"title": s["title"], "kind": "other", "segments": [s["id"]], "scope": ""}]}
+        else:
+            cap = max(300, min(1800, PROMPT_BUDGET // max(1, len(items))))
+            for it in items:  # 给聚类多一点内容：段落摘要 + 给人看的笔记开头
+                it["summary"] = (it["summary"] + "\n" + _one_line(it.get("human_notes"), 900)).strip()
+            pl, missing = ask_json(target, worker, path, cluster_prompt(items, name, spec, extra, lang, len(ok), split, cap),
+                                   lambda o: validate_topics(o, order), job.check, "the topic plan")
+            pl["topics"] = assign_missing(pl["topics"], missing, order)
+        d["plan"] = {"title": pl["title"] or name, "overview": pl["overview"], "topics": pl["topics"]}
+        d.pop("check", None)
         job.save()
-    parts = d["plan"]["parts"]
-    job.step("group", "done", f"{len(parts)}")
-    # D：分段写报告（每个部分一次或几次请求），最后写概述 / 关键发现 / 未成功的尝试 / 下一步
-    bykey = {c["key"]: c for c in rel}
-    total = len(parts) + 1
-    prog = lambda: f"{sum(1 for x in parts if x.get('section')) + (1 if d.get('synth') else 0)}/{total}"
-    job.step("report", "running", prog())
-    for part in parts:
+    job.step("cluster", "done", f"{len(d['plan']['topics'])}")
+
+    # F：自检：对照用户的要求（有的话请助手逐条核对并修正）和数量 / 覆盖规则（确定性检查，不满足就兜底修正）
+    if not d.get("check"):
+        job.step("check", "running")
+        chk = {"items": [], "repaired": False}
+        plan = d["plan"]
+        if extra:
+            items_c = [seg_item(s) for s in rel]
+            try:
+                r = ask_json(target, worker, path, check_prompt(plan, items_c, name, spec, extra, lang, split), lambda o: validate_check(o, order),
+                             job.check, "the requirement check")
+                chk["items"] += [{**x, "source": "agent", "fixed": not x["ok"] and bool(r["plan"])} for x in r["checks"]]
+                if r["plan"]:
+                    fixed, missing = r["plan"]
+                    plan = {"title": fixed["title"] or plan["title"], "overview": fixed["overview"] or plan["overview"],
+                            "topics": assign_missing(fixed["topics"], missing, order)}
+                    chk["repaired"] = True
+            except ValueError as e:
+                job.log(f"requirement check: {e}")
+                chk["items"].append({"label": "Requirement check", "ok": False, "detail": str(e)[:200], "source": "agent", "fixed": False})
+        rules = rule_checks(plan["topics"], order, lo, hi, spec, {s["id"]: owner[s["id"]]["key"] for s in rel}, split)
+        if not all(x["ok"] for x in rules):
+            topics = assign_missing([dict(t, segments=[x for x in t["segments"] if x in order]) for t in plan["topics"]],
+                                    [x for x in order if x not in {y for t in plan["topics"] for y in t["segments"]}], order)
+            seen = set()
+            for t in topics:  # 重复的段落只留第一次
+                t["segments"] = [x for x in t["segments"] if not (x in seen or seen.add(x))]
+            topics = [t for t in topics if t["segments"]]
+            topics, notes = fit_count(topics, lo, hi, order)
+            plan = dict(plan, topics=topics)
+            after = rule_checks(topics, order, lo, hi, spec, None, False)
+            for x in rules:
+                y = next((z for z in after if z["key"] == x["key"]), x)
+                x["fixed"] = not x["ok"] and y["ok"]
+                if x["fixed"]:
+                    x["detail"] = (x["detail"] + " → " if x["detail"] else "") + ("; ".join(notes) or "fixed")
+                    x["label"] = y["label"]
+                elif not x["ok"]:
+                    x["detail"] = (x["detail"] + " · " if x["detail"] else "") + "; ".join(notes)
+            chk["repaired"] = chk["repaired"] or any(x.get("fixed") for x in rules)
+        chk["items"] += [{**x, "source": "rule"} for x in rules]
+        d["plan"] = plan
+        d["check"] = chk
+        job.save()
+    topics = d["plan"]["topics"]
+    for i, t in enumerate(topics, 1):
+        t.setdefault("key", f"t{i}")
+    nbad = sum(1 for x in d["check"]["items"] if not x["ok"] and not x.get("fixed"))
+    job.step("check", "done" if not nbad else "partial", f"{len(d['check']['items']) - nbad}/{len(d['check']['items'])}")
+
+    # G：每个话题写两份（并行）：给助手的上下文 / 给人看的报告章节（再检查有没有漏出路径、文件名、命令行参数）
+    byid = {s["id"]: s for s in rel}
+    prog_w = lambda: f"{sum(1 for t in topics if t.get('human'))}/{len(topics)}"
+    job.step("write", "running", prog_w())
+
+    def write(t):
+        if t.get("human") and t.get("agent"):
+            return
         job.check()
-        if part.get("section"):
-            continue
-        items = [{"sid": f"c{i + 1}", "title": bykey[k]["title"], "engine": bykey[k]["engine"], "date": date(bykey[k]["mtime"]),
-                  "summary": bykey[k]["summary"]} for i, k in enumerate(part["originals"]) if k in bykey]
-        part["section"] = write_section(target, worker, path, name, part, items, job.check, extra, lang)
-        job.step("report", "running", prog())
-    if not d.get("synth"):
+        ss = [dict(seg_item(byid[x]), agent=byid[x].get("agent"), human=byid[x].get("human")) for x in t["segments"] if x in byid]
+        if not t.get("agent"):
+            size = sum(len(s["agent"] or "") for s in ss)
+            if len(ss) == 1:
+                t["agent"] = ss[0]["agent"] or ""
+            elif size > PROMPT_BUDGET:  # 太长：按时间顺序拼起来（不丢任何细节）
+                t["agent"] = "\n\n".join(f"## {s['title']} ({s['chat_title']}, {s['date']})\n\n{s['agent']}" for s in ss)
+            else:
+                try:
+                    t["agent"] = strip_fence(llm(agent_merge_prompt(t, ss, name, extra, lang, all_titles=[x["title"] for x in topics])))
+                except JobCancelled:
+                    raise
+                except Exception as e:
+                    job.log(f"agent context {t['title']}: {e}")
+                    t["agent"] = "\n\n".join(f"## {s['title']} ({s['chat_title']}, {s['date']})\n\n{s['agent']}" for s in ss)
+            job.save()
+        if not t.get("human"):
+            batches = pack([dict(s, summary=s["human"] or "") for s in ss], PROMPT_BUDGET, cap=40000)
+            out, done = [], []
+            for k, b in enumerate(batches, 1):
+                job.check()
+                its = [it for it, _ in b]
+                txt = strip_fence(llm(human_prompt(t, its, name, extra, lang, max(n for _, n in b), (k, len(batches), done) if len(batches) > 1 else None,
+                                                   [x["title"] for x in topics])))
+                if k == 1 and not re.match(r"\s*##\s", txt):
+                    txt = f"## {t['title']}\n\n{txt}"
+                out.append(txt.strip())
+                done += re.findall(r"(?m)^###\s+(.+?)\s*$", txt)
+            md = "\n\n".join(out)
+            leaks = human_leaks(md)
+            if leaks:  # 报告里不该有路径 / 文件名 / 命令行参数：请助手改写一次
+                try:
+                    fixed = strip_fence(llm(FIX_PROMPT.format(found=", ".join(leaks[:12]), md=md)))
+                    if fixed and len(fixed) > len(md) * 0.6:
+                        md = fixed
+                except JobCancelled:
+                    raise
+                except Exception as e:
+                    job.log(f"leak fix {t['title']}: {e}")
+            t["leaks"] = human_leaks(md)
+            t["human"] = md
+        job.step("write", "running", prog_w())
+    errs = par_each(job, topics, write)
+    if errs:
+        raise RuntimeError("; ".join(f"{topics[i]['title']}: {str(e)[-200:]}" for i, e in errs.items()))
+    if not split and not d.get("synth"):
         job.check()
-        notes = "\n\n".join(f"[{c['title']}]\n{md_sections(c['summary'], NOTE_HEADS)}" for c in rel if md_sections(c["summary"], NOTE_HEADS))
         try:
-            d["synth"] = ask_json(target, worker, path, synth_prompt("\n\n".join(x["section"] for x in parts), notes, name, extra, lang),
-                                  validate_synth, job.check, "the report summary")
+            d["synth"] = ask_json(target, worker, path, SYNTH_PROMPT.format(req=req_block(extra), project=name, lang=lang_name(lang),
+                                                                             sections=_clip_text("\n\n".join(t["human"] for t in topics), 90000)),
+                                  validate_synth, job.check, "the report framing")
         except ValueError as e:
-            job.log(f"summary sections: {e}")
-            d["synth"] = {"title": "", "overview": "", "key_findings": [], "dead_ends": [], "next_steps": []}
-    job.step("report", "done", f"{total}/{total}")
-    # E：每个部分建一个真实的对话（工作助手），用报告里这一部分开头
-    if not d.get("report_name"):
+            job.log(f"report framing: {e}")
+            d["synth"] = {"title": "", "abstract": d["plan"].get("overview") or "", "introduction": "", "conclusion": "", "future_work": []}
+        job.save()
+    leaks = sum(1 for t in topics if t.get("leaks"))
+    d["check"]["items"] = [x for x in d["check"]["items"] if x.get("key") != "leaks"] + [{
+        "key": "leaks", "label": "Report free of paths, file names and commands", "label_zh": "报告里没有路径、文件名和命令", "ok": not leaks, "source": "rule", "fixed": False,
+        "detail": "; ".join(f"{t['title']}: {', '.join(t['leaks'][:3])}" for t in topics if t.get("leaks"))[:300]}]
+    job.step("write", "done", f"{len(topics)}/{len(topics)}")
+
+    # H：每个话题建一个真实的对话（工作助手）：助手上下文写进 .spark/context/，开场消息 = 报告章节（可见）+ 助手上下文（隐藏）
+    if not d.get("report_name") and not split:
         d["report_name"] = posixpath.basename(hist_json(target, "report-where", path).get("path") or REPORT_FILE)
-    job.step("create", "running", f"{sum(1 for x in parts if x.get('chat'))}/{len(parts)}")
-    for part in parts:
+    prog_c = lambda: f"{sum(1 for t in topics if t.get('chat'))}/{len(topics)}"
+    job.step("create", "running", prog_c())
+    for i, t in enumerate(topics, 1):
         job.check()
-        if part.get("chat"):
+        if t.get("chat"):
             continue
-        origs = [{"key": k, "engine": bykey[k]["engine"], "id": bykey[k]["id"], "title": bykey[k]["title"], "date": date(bykey[k]["mtime"])}
-                 for k in part["originals"] if k in bykey]
-        s, nid = start_chat(target, worker["engine"], worker["acct"], path, worker.get("model"), part["title"], seed_text(part, origs, d["report_name"]))
+        srcs = [{"key": owner[x]["key"], "title": owner[x]["title"], "agent": " + ".join(ENGINE_NAME.get(e, e) for e in chat_engines(owner[x])),
+                 "date": date(owner[x]["mtime"]), "turns": byid[x]["turns"], "part": byid[x]["title"]} for x in t["segments"] if x in byid]
+        if not t.get("context"):
+            r = hist_json(target, "context-write", path, ctx_slug(t["title"], i),
+                          input=context_doc(t["title"], name, date(time.time()), srcs, t["agent"]))
+            t["context"] = posixpath.relpath(r["path"], path) if r.get("path", "").startswith(path.rstrip("/") + "/") else r.get("path")
+            job.save()
+        seed = seed_text(t["title"], t["human"], t["agent"], t["context"], srcs, mode, p.get("source") or "")
+        s, nid = start_chat(target, worker["engine"], worker["acct"], path, worker.get("model"), t["title"], seed)
         key = chat_key(worker["engine"], worker["account"], nid)
-        part["chat"] = {"engine": worker["engine"], "account": worker["account"], "id": nid, "key": key}
-        store_edit(META_FILE, target, key, {"title": part["title"], "merged_from": part["originals"], "merge_job": job.id})
-        job.step("create", "running", f"{sum(1 for x in parts if x.get('chat'))}/{len(parts)}")
+        t["chat"] = {"engine": worker["engine"], "account": worker["account"], "id": nid, "key": key}
+        store_edit(META_FILE, target, key, {"title": t["title"], "merged_from": list(dict.fromkeys(x["key"] for x in srcs)),
+                                            "merge_job": job.id, "context": t["context"]})
+        job.step("create", "running", prog_c())
     _hist_cache.pop((target, worker["engine"], worker["acct"]), None)
-    job.step("create", "done", f"{len(parts)}/{len(parts)}")
-    # F：项目根目录的报告 + CHATS.md（指向报告的短索引）
-    job.check()
-    job.step("index", "running")
-    sy = d.get("synth") or {}
-    md = assemble_report({"job": job.id, "date": date(time.time()), "lang": lang, "title": sy.get("title") or d["plan"]["title"],
-                          "overview": sy.get("overview") or d["plan"]["overview"], "parts": parts, "synth": sy,
-                          "chats": [{**c, "date": date(c["mtime"]), "failed": not c.get("summary")} for c in chats]})
-    r = hist_json(target, "report-write", path, input=md)
-    store_edit(PROJ_FILE, target, path, {"report": r["path"]})
-    rn = posixpath.basename(r["path"])
-    cm = hist_json(target, "chats-md", path, "Chats", input=chats_md_block(name, parts, date(time.time()), rn))
-    d["result"] = {"report": r["path"], "backup": r.get("backup"), "chats_md": cm.get("path")}
-    job.step("index", "done", rn)
-    # G：原对话归档（reason=merged；Codex 也用官方的 thread/archive，恢复时 unarchive）；无关的对话留在原处
+    job.step("create", "done", f"{len(topics)}/{len(topics)}")
+
+    # I：项目根目录的报告 + CHATS.md（拆分单个对话时不改项目报告）
+    tops = {}
+    for t in topics:
+        for x in t["segments"]:
+            tops.setdefault(owner[x]["key"], []).append(t["title"])
+    d["result"] = d.get("result") or {}
+    if not split:
+        job.check()
+        job.step("index", "running")
+        sy = d.get("synth") or {}
+        left = [{"chat": owner[s["id"]]["title"], "title": s["title"], "reason": s.get("reason") or s.get("category") or ""}
+                for s in segs if s.get("relevant") is False]
+        md = assemble_report({"job": job.id, "date": date(time.time()), "lang": lang, "title": sy.get("title") or d["plan"]["title"],
+                              "synth": sy, "topics": topics, "left": left, "n_chats": sum(1 for c in ok if c.get("relevant", True)),
+                              "chats": [{**c, "date": date(c["mtime"]), "failed": not c.get("segments"), "engines": chat_engines(c),
+                                         "topics": list(dict.fromkeys(tops.get(c["key"], [])))} for c in chats]})
+        r = hist_json(target, "report-write", path, input=md)
+        store_edit(PROJ_FILE, target, path, {"report": r["path"]})
+        rn = posixpath.basename(r["path"])
+        cm = hist_json(target, "chats-md", path, "Chats", input=chats_md_block(name, topics, date(time.time()), rn))
+        d["result"].update(report=r["path"], backup=r.get("backup"), chats_md=cm.get("path"))
+        job.step("index", "done", rn)
+
+    # J：原对话归档（reason=merged；Codex 也用官方的 thread/archive，恢复时 unarchive）；全部无关的对话留在原处
     job.step("archive", "running")
     into = {}
-    for part in parts:
-        for k in part["originals"]:
-            into.setdefault(k, []).append(part["chat"]["key"])
+    for t in topics:
+        for x in t["segments"]:
+            into.setdefault(owner[x]["key"], [])
+            if t["chat"]["key"] not in into[owner[x]["key"]]:
+                into[owner[x]["key"]].append(t["chat"]["key"])
     n = 0
-    for c in rel:
-        if not c.get("archived_done"):
-            f = {"archived": True, "at": time.time(), "reason": "merged", "merged_into": into.get(c["key"])}
-            if c["engine"] == "codex" and not c.get("native_archived"):
+    for c in ok:
+        if not c.get("relevant", True) or c["key"] not in into:
+            continue
+        for m in c.get("members") or [c]:
+            if m.get("archived_done"):
+                continue
+            f = {"archived": True, "at": time.time(), "reason": "merged", "merged_into": into[c["key"]]}
+            if m["engine"] == "codex" and not m.get("native_archived"):
                 try:
-                    CodexServer.get(target, c["acct"]).request("thread/archive", {"threadId": c["id"]}, timeout=60)
+                    CodexServer.get(target, m["acct"]).request("thread/archive", {"threadId": m["id"]}, timeout=60)
                     f["codex_archived"] = True
                 except Exception as e:
-                    job.log(f"codex thread/archive {c['id']}: {e}")
-            store_edit(META_FILE, target, c["key"], f)
-            c["archived_done"] = True
+                    job.log(f"codex thread/archive {m['id']}: {e}")
+            store_edit(META_FILE, target, m["key"], f)
+            m["archived_done"] = True
             job.save()
-            _hist_cache.pop((target, c["engine"], c["acct"]), None)
+            _hist_cache.pop((target, m["engine"], m["acct"]), None)
+        c["archived_done"] = True
         n += 1
-    for c in ok:  # 重新合并时被判为无关的原对话：放回项目里（不再算"已合并"）
-        if c.get("relevant") is False and c.get("was_archived") and not c.get("restored"):
-            if c["engine"] == "codex" and c.get("native_archived"):
-                try:
-                    CodexServer.get(target, c["acct"]).request("thread/unarchive", {"threadId": c["id"]}, timeout=60)
-                except Exception as e:
-                    job.log(f"codex thread/unarchive {c['id']}: {e}")
-            store_edit(META_FILE, target, c["key"], {"archived": False, "at": time.time(), "reason": None, "merged_into": None, "codex_archived": None})
+    for c in ok:  # 重新合并时整个被判为无关的原对话：放回项目里（不再算"已合并"）
+        if c.get("relevant") is False and not c.get("restored"):
+            for m in c.get("members") or [c]:
+                if not m.get("was_archived"):
+                    continue
+                if m["engine"] == "codex" and m.get("native_archived"):
+                    try:
+                        CodexServer.get(target, m["acct"]).request("thread/unarchive", {"threadId": m["id"]}, timeout=60)
+                    except Exception as e:
+                        job.log(f"codex thread/unarchive {m['id']}: {e}")
+                store_edit(META_FILE, target, m["key"], {"archived": False, "at": time.time(), "reason": None, "merged_into": None, "codex_archived": None})
+                _hist_cache.pop((target, m["engine"], m["acct"]), None)
             c["restored"] = True
             job.save()
-            _hist_cache.pop((target, c["engine"], c["acct"]), None)
     for x in d.get("supersede") or []:  # 上一次合并出来的对话：归档为 superseded（可恢复）
         if x.get("done"):
             continue
@@ -4123,8 +4893,8 @@ def run_merge(job):
         job.save()
         _hist_cache.pop((target, x["engine"], x["acct"]), None)
     job.step("archive", "done", f"{n}")
-    d["result"].update(parts=len(parts), merged=len(rel), excluded=len(ok) - len(rel), failed=len(chats) - len(ok),
-                       superseded=len(d.get("supersede") or []))
+    d["result"].update(topics=len(topics), merged=n, excluded=sum(1 for s in segs if s.get("relevant") is False),
+                       failed=len(chats) - len(ok), superseded=len(d.get("supersede") or []), contexts=[t.get("context") for t in topics])
 
 
 def base_name(p):
@@ -4272,7 +5042,7 @@ def thread_load(target, tid, meta, include=()):
             errs[k] = "unknown account"
             return
         try:
-            res[k] = export_turns(target, e, a, hid)
+            res[k] = export_turns_cached(target, e, a, hid)
         except Exception as ex:
             errs[k] = str(ex)[-200:]
     ts = [threading.Thread(target=one, args=(k,), daemon=True) for k in keys]
@@ -4602,7 +5372,7 @@ def run_handoff(job):
     s, nid = start_chat(target, to["engine"], to["acct"], cwd, to.get("model"), src["title"] or "Continued chat", seed, keep_open=True,
                         mode=to.get("mode"), effort=to.get("effort"))
     dkey = chat_key(to["engine"], to["account"], nid)
-    store_edit(META_FILE, target, dkey, {"thread": tid, "title": src["title"] or None, "synced_upto": {skey: len(turns)}})
+    store_edit(META_FILE, target, dkey, {"thread": tid, "title": src["title"] or None, "synced_upto": {skey: len(turns)}, "joined": time.time()})
     _hist_cache.pop((target, to["engine"], to["acct"]), None)
     d["result"] = {"session": s.summary(), "created": True}
     job.step("open", "done")
@@ -5038,6 +5808,7 @@ class Handler(BaseHTTPRequestHandler):
                 text = (body.get("text") or "").strip()
                 if not text:
                     raise ValueError("empty message")
+                _wait_idle(s, 180)  # 还在后台启动：等它好了再发
                 if s.status in ("disconnected", "error") and s.native_id:
                     s.revive()  # 断开了：先自动重连再发
                 if s.status in ("disconnected", "error"):
@@ -5051,11 +5822,12 @@ class Handler(BaseHTTPRequestHandler):
                     s.send(text)
             elif m.group(2) == "control":
                 s.control(body)
-            else:
-                s.close()
+            else:  # 关闭：马上从列表里拿掉并回答，结束进程 / 退订在后台做（Codex 退订最长等 10 秒）
                 with slock:
                     sessions.pop(s.id, None)
+                remember_closed(s)
                 save_index()
+                threading.Thread(target=s.close, daemon=True).start()
             self._json({"ok": True, **({} if m.group(2) == "close" else {"session": s.summary()})})
         except (ValueError, KeyError) as e:
             self._json({"error": str(e)}, 400)
