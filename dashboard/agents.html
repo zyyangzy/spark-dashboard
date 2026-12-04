@@ -3541,6 +3541,7 @@ function addProject() {
     let x;
     if (e.target.closest("[data-x]")) return bg._close();
     if ((x = e.target.closest("[data-np-mode]"))) { mode = x.dataset.npMode; return draw(); }
+    if ((x = e.target.closest("[data-np-loc],[data-np-pick]"))) e.stopPropagation();  // 否则全局点击处理会立刻关掉刚打开的文件夹选择器
     if ((x = e.target.closest("[data-np-loc]"))) return folderPicker(x, p => { parent = fpTilde(p, home) || p; localStorage.setItem("spark.newProjParent:" + tg, parent); draw(); }, L("Choose", "选择"));
     if ((x = e.target.closest("[data-np-pick]"))) return folderPicker(x, p => { existing = fpTilde(p, home) || p; draw(); }, L("Choose", "选择"));
     if (!e.target.closest("[data-np-ok]") || okb.disabled) return;
