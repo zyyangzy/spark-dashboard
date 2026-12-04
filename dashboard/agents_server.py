@@ -98,17 +98,31 @@ def tool_cmd(target, tool, cwd, args, acct="", tty=False):
     return ssh_base(target) + ["-tt" if tty else "-T", pre + "bash -i " + " ".join(shlex.quote(x) for x in [f"{d}/agent-launch.sh", *run])]
 
 
-def run_hist(target, *args, timeout=60, acct=""):
-    st = acct_set("claude", acct)
+def run_hist(target, *args, timeout=60, acct="", tool="claude", input=None):
+    """在目标机器上运行 agent_hist.py（tool 决定 acct 是 CLAUDE_CONFIG_DIR 还是 CODEX_HOME）；input 经 stdin 传入。"""
+    st = acct_set(tool, acct)
     if target == "local":
         cmd = ["python3", "-I", HIST, *args]
     else:
         d = sync_helpers(target)
         cmd = ssh_base(target) + [(f"SPARK_SET={shlex.quote(st)} " if st else "") + "bash -ic " +
                                   shlex.quote("python3 " + " ".join(shlex.quote(x) for x in [f"{d}/agent_hist.py", *args]))]
-    r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout,
+    r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout, input=input,
+                       stdin=None if input is not None else subprocess.DEVNULL,
                        env={**os.environ, "PATH": LOCAL_PATH, **({"SPARK_SET": st} if st else {})})
     return r.stdout
+
+
+def hist_json(target, *args, **kw):
+    """agent_hist.py 的一行 JSON 输出；{"error": …} 变成异常。"""
+    out = run_hist(target, *args, **kw)
+    line = next((x for x in reversed(out.splitlines()) if x.startswith("{")), None)
+    if not line:
+        raise RuntimeError(f"agent_hist {args[0]} failed on {target}")
+    d = json.loads(line)
+    if d.get("error"):
+        raise ValueError(d["error"])
+    return d
 
 
 def popen(cmd):
@@ -2281,10 +2295,16 @@ def _hist_fetch(key, refresh):
         elif engine == "antigravity":
             out = agy_history(target, acct)
         else:
-            r = CodexServer.get(target, acct).request("thread/list", {"limit": HIST_LIMIT}, timeout=60)
+            srv = CodexServer.get(target, acct)
+            r = srv.request("thread/list", {"limit": HIST_LIMIT}, timeout=60)
+            try:  # Codex 自己归档的（含合并整理时归档的原对话）：放进 Spark 的归档，可在那里恢复
+                ra = srv.request("thread/list", {"limit": HIST_LIMIT, "archived": True}, timeout=60)
+            except Exception:
+                ra = {}
             out = [{"id": t["id"], "cwd": next((e.get("cwd") for e in (t.get("environments") or []) if e.get("cwd")), t.get("cwd")),
                     "title": " ".join((t.get("name") or t.get("preview") or "").split())[:160],
-                    "mtime": t.get("updatedAt") or t.get("createdAt")} for t in r.get("data") or []]
+                    "mtime": t.get("updatedAt") or t.get("createdAt"), **({"archived": True} if arc else {})}
+                   for arc, rr in ((False, r), (True, ra)) for t in rr.get("data") or []]
             seen = set()  # thread/list 偶尔会重复返回同一个会话
             out = [x for x in out if x["title"] and not (x["id"] in seen or seen.add(x["id"]))]
         _hist_cache[key] = (time.time(), out)
@@ -2417,20 +2437,25 @@ def chats_for(target, engine, acct, hist, home, meta, any_acct=False):
         a = s.acct if s else acct
         aid = acct_id(engine, target, a)
         m = meta.get(chat_key(engine, aid, hid)) or {} if hid else {}
-        cwd = norm_path((h or {}).get("cwd") or (s.cwd if s else ""), home)
+        cwd = norm_path(m.get("cwd") or (h or {}).get("cwd") or (s.cwd if s else ""), home)  # 移动过的对话以 chats.json 为准
         mtime = max(float((h or {}).get("mtime") or 0), s.updated if s else 0)
         active = bool(s and s.status in LIVE)
         unf = is_unfiled(cwd, home)
         if active or not hid:
             archived = False
-        elif m.get("archived"):
+        elif m.get("archived") or (h or {}).get("archived"):  # Spark 归档的，或 Codex 自己归档的
             archived = True
         else:
             archived = unf and now - max(mtime, m.get("at") or 0) > ARCHIVE_DAYS * 86400
         c = {"id": hid, "sid": s.id if s else None, "engine": engine, "account": aid,
              "title": m.get("title") or (s.title if s else "") or (h or {}).get("title") or "", "cwd": cwd or None,
              "mtime": mtime, "active": active, "status": s.status if s else None, "unfiled": unf, "archived": archived,
-             "_acct": a}
+             "movable": engine != "antigravity" and bool(hid), "_acct": a}
+        for k in ("reason", "merged_into", "merged_from", "thread"):
+            if m.get(k):
+                c[k] = m[k]
+        if (h or {}).get("archived"):
+            c["native_archived"] = True
         if h and h.get("size") is not None:
             c["size"] = h["size"]
         return c
@@ -2462,8 +2487,16 @@ def sidebar(target, engine, acct, refresh=False):
     meta = read_json(META_FILE, {}).get(target) or {}
     reg = read_json(PROJ_FILE, {}).get(target) or {}
     groups, unfiled = {}, []
-    for c in chats_for(target, engine, acct, hist, home, meta, any_acct=True):
-        if c["archived"]:
+    rows = chats_for(target, engine, acct, hist, home, meta, any_acct=True)
+    shared = {p for p, e in reg.items() if e.get("shared")}
+    if shared:  # 共享的项目：也列出其他助手在这个文件夹里的对话
+        seen = {(c["engine"], c["id"]) for c in rows}
+        for c in shared_rows(target, engine, home, meta, shared):
+            if (c["engine"], c["id"]) not in seen:
+                seen.add((c["engine"], c["id"]))
+                rows.append(c)
+    for c in rows:
+        if c["archived"] or (c["engine"] != engine and c["cwd"] not in shared):
             continue
         (unfiled if c["unfiled"] else groups.setdefault(c["cwd"], [])).append(public(c))
     for p, e in reg.items():  # 手动添加、还没有对话的项目
@@ -2472,8 +2505,12 @@ def sidebar(target, engine, acct, refresh=False):
     projects = []
     for p, cs in groups.items():
         e = reg.get(p) or {}
+        cs.sort(key=lambda c: -c["mtime"])
+        if p in shared:
+            cs = thread_rows(cs, engine)
         projects.append({"path": p, "name": e.get("name") or short_path(p, home), "named": bool(e.get("name")),
-                         "added": bool(e.get("added")), "mtime": max([c["mtime"] for c in cs] + [e.get("added") or 0]), "chats": cs})
+                         "added": bool(e.get("added")), "shared": p in shared,
+                         "mtime": max([c["mtime"] for c in cs] + [e.get("added") or 0]), "chats": cs})
     projects.sort(key=lambda x: -x["mtime"])
     warm_archive(target)
     return {"target": target, "engine": engine, "account": acct_id(engine, target, acct), "home": home,
@@ -2542,7 +2579,15 @@ def archive_set(body):
     s = next((x for x in sessions.values() if x.native_id == hid and x.target == target and x.engine == engine), None)
     if on and s and s.status in LIVE:
         raise ValueError("this conversation is running in Spark; close it first")
-    store_edit(META_FILE, target, chat_key(engine, acct_id(engine, target, acct), hid), {"archived": on, "at": time.time()})
+    key = chat_key(engine, acct_id(engine, target, acct), hid)
+    m = (read_json(META_FILE, {}).get(target) or {}).get(key) or {}
+    if not on and engine == "codex":  # Codex 自己也归档了（合并整理时，或在别处归档的）：一并恢复
+        h = next((x for x in history(target, engine, False, acct) if x.get("id") == hid), None)
+        if m.get("codex_archived") or (h or {}).get("archived"):
+            CodexServer.get(target, acct).request("thread/unarchive", {"threadId": hid}, timeout=60)
+            _hist_cache.pop((target, engine, acct), None)
+    store_edit(META_FILE, target, key, {"archived": on, "at": time.time(),
+                                        **({} if on else {"reason": None, "codex_archived": None})})
     return {"ok": True}
 
 
@@ -2615,6 +2660,8 @@ def project_edit(body, op):
         store_edit(PROJ_FILE, target, path, {"added": time.time(), **({"name": name} if name else {})})
     elif op == "rename":
         store_edit(PROJ_FILE, target, path, {"name": name or None})
+    elif op == "share":  # 所有助手共用这个项目里的对话（见 shared_rows / handoff）
+        store_edit(PROJ_FILE, target, path, {"shared": True if body.get("shared") else None})
     else:
         with store_lock:
             d = read_json(PROJ_FILE, {})
@@ -2692,6 +2739,1136 @@ def models(target, engine, acct=""):
 def account(target, acct=""):
     srv = CodexServer.get(target, acct)
     return {"account": srv.account, "rateLimits": srv.rate_limits}
+
+
+# ---------------------------------------------------------------- 跨助手共享、合并整理、移动对话
+#
+# 共享（Feature 2）：projects.json 里项目带 "shared": true 时，侧栏在这个项目下列出所有助手的对话；chats.json 里同一个
+#   "thread" 的对话（不同助手接力同一个话题）在侧栏合成一行。切换助手 = handoff：目标助手已有这个话题的对话就补上
+#   对方新增的轮次（synced_upto 记着每个成员已同步到第几轮），没有就新建一个，用来源对话的压缩摘要 + 最后几轮开头。
+# 合并整理（Feature 1）：后台任务（STATE/jobs/<id>.json），逐个压缩 -> 按目标分组 -> 建合并后的对话 -> 写 CHATS.md
+#   -> 原对话归档（reason=merged，不删除）。
+# 移动（Feature 3）：/chats/move，各助手用官方方式改对话的工作目录（Claude 没有官方方式：搬记录文件、只改 cwd 字段）。
+
+SYNC_MARK = "[Spark handoff]"   # 交接 / 同步时发给助手的消息以此开头；导出轮次时跳过（不会被同步回去）
+SEED_MARK = "[Spark merge]"     # 合并整理新建对话的第一条消息
+ENGINE_NAME = {"claude": "Claude Code", "codex": "Codex", "opencode": "opencode", "antigravity": "Antigravity"}
+JOBS_DIR = os.path.join(STATE, "jobs")
+CHUNK = 60000        # 导出的对话文字：每段最多这么多字符，长对话分段摘要再合并
+MAX_CHUNKS = 8       # 超过就保留开头 1 段 + 最后 7 段
+SUMMARY_SPEC = ("Write a compact but complete summary of this conversation in Markdown with these sections: "
+                "## Goal (what the user wanted), ## Outcome (final conclusions and answers, stated completely), "
+                "## Key steps (commands run, decisions and why, files and paths touched, important values), "
+                "## Dead ends (what was tried and did not work), ## Open questions. "
+                "Keep exact commands, paths, names and numbers. Do not invent anything.")
+
+
+def shared_rows(target, engine, home, meta, shared):
+    """共享项目里其他助手（及当前助手的其他账户）的对话：只用已缓存的历史（不等其他引擎），没缓存的在后台取。"""
+    out = []
+    have = set()
+    for (t, e, a), (_, hist) in list(_hist_cache.items()):
+        if t != target or e == engine:
+            continue
+        have.add(e)
+        out += [c for c in chats_for(target, e, a, hist, home, meta) if c["cwd"] in shared]
+    for e in ENGINES:
+        if e == engine or e in have or (e == "opencode" and target != "local"):
+            continue
+        a = active_acct(e, target) if e in ACCT_ENGINES else ""
+        out += [c for c in chats_for(target, e, a, [], home, meta, any_acct=True) if c["cwd"] in shared]  # 只有 Spark 里打开的
+
+        def bg(e=e, a=a):
+            try:
+                history(target, e, False, a)
+            except Exception:
+                pass
+        if (target, e, a) not in _hist_busy:
+            threading.Thread(target=bg, daemon=True).start()
+    return out
+
+
+def thread_rows(chats, engine):
+    """同一个 thread 的对话合成一行：标题 = 最近的成员，代表 = 当前助手的成员（没有就最近的），members 列出全部。"""
+    by, out = {}, []
+    for c in chats:
+        tid = c.get("thread")
+        if tid:
+            if tid not in by:
+                by[tid] = []
+                out.append(("t", tid))
+            by[tid].append(c)
+        else:
+            out.append(("c", c))
+    rows = []
+    for kind, x in out:
+        if kind == "c":
+            rows.append({**x, "engines": [x["engine"]]})
+            continue
+        ms = sorted(by[x], key=lambda c: -c["mtime"])
+        rep = next((c for c in ms if c["engine"] == engine), ms[0])
+        engs = []
+        for c in ms:
+            if c["engine"] not in engs:
+                engs.append(c["engine"])
+        rows.append({**rep, "title": ms[0]["title"] or rep["title"], "mtime": ms[0]["mtime"], "active": any(c["active"] for c in ms),
+                     "status": next((c["status"] for c in ms if c["active"]), rep["status"]), "engines": engs,
+                     "members": [{k: c.get(k) for k in ("engine", "account", "id", "sid", "title", "mtime", "active", "status")} for c in ms]})
+    rows.sort(key=lambda c: -c["mtime"])
+    return rows
+
+
+# ---- 后台任务
+
+class JobCancelled(Exception):
+    pass
+
+
+class Job:
+    """长时间运行的任务（合并整理 / 交接）。状态随时写进 STATE/jobs/<id>.json，服务重启后可以接着做（各步可重复执行）。"""
+    jobs = {}
+    lock = threading.Lock()
+
+    def __init__(self, kind, target, params, data=None):
+        self.data = data or {"id": uuid.uuid4().hex[:12], "kind": kind, "target": target, "params": params, "state": "running",
+                             "stage": None, "steps": [], "chats": [], "goals": None, "result": None, "error": None,
+                             "created": time.time(), "updated": time.time(), "log": []}
+        self.id = self.data["id"]
+        self.cancelled = False
+        self.slock = threading.Lock()
+        Job.jobs[self.id] = self
+
+    def save(self):
+        with self.slock:
+            self.data["updated"] = time.time()
+            write_json(os.path.join(JOBS_DIR, self.id + ".json"), self.data)
+
+    def log(self, msg):
+        self.data["log"] = (self.data["log"] + [{"t": time.time(), "msg": str(msg)[:400]}])[-60:]
+        self.save()
+
+    def step(self, key, status="running", detail=None):
+        st = next((x for x in self.data["steps"] if x["key"] == key), None)
+        if not st:
+            st = {"key": key, "status": "pending"}
+            self.data["steps"].append(st)
+        st["status"] = status
+        if detail is not None:
+            st["detail"] = detail
+        if status == "running":
+            self.data["stage"] = key
+        self.save()
+
+    def check(self):
+        if self.cancelled:
+            raise JobCancelled()
+
+    def public(self):
+        d = {k: v for k, v in self.data.items() if k not in ("params",)}
+        d["chats"] = [{k: v for k, v in c.items() if k not in ("summary", "acct")} for c in self.data.get("chats") or []]
+        d["goals"] = [{k: v for k, v in g.items() if k != "summary_markdown"} for g in self.data.get("goals") or []] or None
+        pp = self.data.get("params") or {}
+        d["params"] = {"path": pp.get("path"), "name": pp.get("name"), "cwd": pp.get("cwd"),
+                       **{k: {x: y for x, y in (pp.get(k) or {}).items() if x != "acct"} for k in ("worker", "src", "to") if pp.get(k)}}
+        return d
+
+    def run(self, fn):
+        def go():
+            try:
+                self.data.update(state="running", error=None)
+                self.save()
+                fn(self)
+                self.data["state"] = "done"
+            except JobCancelled:
+                self.data["state"] = "cancelled"
+            except Exception as e:
+                self.data.update(state="error", error=str(e)[-600:])
+            self.save()
+        threading.Thread(target=go, daemon=True).start()
+        return self
+
+
+def jobs_restore():
+    """服务重启后：没做完的任务标成 interrupted（可在界面里继续）。"""
+    for f in glob.glob(os.path.join(JOBS_DIR, "*.json")):
+        d = read_json(f, None)
+        if not d or not d.get("id"):
+            continue
+        if d.get("state") in ("running", "cancelling"):
+            d["state"] = "interrupted"
+        j = Job(d.get("kind"), d.get("target"), d.get("params"), data=d)
+        if d.get("state") == "interrupted":
+            j.save()
+
+
+def job_get(jid):
+    j = Job.jobs.get(jid or "")
+    if not j:
+        raise ValueError("no such job")
+    return j
+
+
+# ---- 一次性运行（不留记录的临时对话）
+
+def _strip_spark(out):
+    return "\n".join(l for l in (out or "").splitlines() if not l.startswith('{"type":"spark_')).strip()
+
+
+def llm_once(target, engine, acct, cwd, model, prompt, timeout=900):
+    """用某个助手回答一个问题，不留对话记录（不用工具）。Claude：-p --no-session-persistence；Codex：ephemeral 线程；
+    opencode：临时会话的 /generate（随后删除）；Antigravity：临时会话（随后清掉）。"""
+    cwd = cwd or "~"
+    if engine == "claude":
+        args = ["-p", "--no-session-persistence", "--tools", "", "--output-format", "text", *(["--model", model] if model else [])]
+        r = subprocess.run(tool_cmd(target, "claude", cwd, args, acct), input=prompt, capture_output=True, text=True, errors="replace",
+                           timeout=timeout, env={**os.environ, "PATH": LOCAL_PATH, "TERM": "dumb"})
+        out = _strip_spark(r.stdout)
+        if r.returncode or not out:
+            raise RuntimeError((r.stderr or r.stdout).strip()[-400:] or f"claude exited {r.returncode}")
+        return out
+    if engine == "codex":
+        srv = CodexServer.get(target, acct)
+        home = acct_target_home(target) or HOME
+        c = home + cwd[1:] if cwd.startswith("~") else cwd
+        th = srv.request("thread/start", {"cwd": c, "ephemeral": True, "approvalPolicy": "never", "sandbox": "read-only",
+                                          **({"model": model} if model else {})}, timeout=90)
+        tid = (th.get("thread") or {}).get("id")
+        return _codex_turn(srv, tid, prompt, timeout)
+    if engine == "opencode":
+        body = {"title": "Spark scratch", "location": {"directory": HOME + cwd[1:] if cwd.startswith("~") else cwd}}
+        ref = oc_model_ref(model)
+        if ref:
+            body["model"] = ref
+        sid = (oc_req("POST", "/api/session", body).get("data") or {}).get("id")
+        try:
+            r = oc_req("POST", f"/api/session/{sid}/generate", {"prompt": prompt}, timeout=timeout)
+            d = r.get("data", r)
+            return (d.get("text") if isinstance(d, dict) else str(d)) or ""
+        finally:
+            try:
+                oc_req("DELETE", f"/api/session/{sid}")
+            except Exception:
+                pass
+    if engine == "antigravity":
+        c = AcpConn(target, cwd, acct)
+        sid = None
+        try:
+            parts = []
+            c.on_notify = lambda m: parts.append(((m.get("params") or {}).get("update") or {}))
+            r = c.request("session/new", {"cwd": (acct_target_home(target) or HOME) + cwd[1:] if cwd.startswith("~") else cwd,
+                                          "mcpServers": []}, timeout=180)
+            sid = r.get("sessionId")
+            o = acp_options(r)
+            if model and o.get("modelOption"):
+                try:
+                    c.request("session/set_config_option", {"sessionId": sid, "configId": o["modelOption"], "value": model}, timeout=30)
+                except Exception:
+                    pass
+            if any(m["id"] == "plan" for m in o["modes"]):
+                c.request("session/set_mode", {"sessionId": sid, "modeId": "plan"}, timeout=30)
+            parts.clear()
+            c.request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": prompt}]}, timeout=timeout)
+            return "".join(((u.get("content") or {}).get("text") or "") for u in parts if u.get("sessionUpdate") == "agent_message_chunk").strip()
+        finally:
+            c.close()
+            if sid:
+                try:
+                    acct_cli(target, "antigravity", acct, ["conversations", "clean", "--yes", sid])
+                except Exception:
+                    pass
+    raise ValueError("unknown engine")
+
+
+def _codex_turn(srv, tid, prompt, timeout=900):
+    if not tid:
+        raise RuntimeError("codex could not start a thread")
+    sink = _BtwSink()
+    srv.threads[tid] = sink
+    try:
+        srv.request("turn/start", {"threadId": tid, "input": [{"type": "text", "text": prompt, "text_elements": []}],
+                                   "approvalPolicy": "never", "sandboxPolicy": {"type": "readOnly", "networkAccess": False}}, timeout=90)
+        if not sink.done.wait(timeout):
+            raise RuntimeError("codex did not answer in time")
+    finally:
+        srv.threads.pop(tid, None)
+        try:
+            srv.request("thread/unsubscribe", {"threadId": tid}, timeout=10)
+        except Exception:
+            pass
+    if sink.error and not (sink.final or sink.text):
+        raise RuntimeError(sink.error)
+    return (sink.final or sink.text).strip()
+
+
+# ---- 导出对话（轮次）
+
+def _clip_text(t, n):
+    t = (t or "").strip()
+    return t if len(t) <= n else t[:n * 2 // 3] + f"\n… [{len(t) - n:,} chars omitted] …\n" + t[-n // 3:]
+
+
+def _turns_add(turns, role, text):
+    text = (text or "").strip()
+    if not text:
+        return
+    if role == "user" or not turns:
+        turns.append({"u": text if role == "user" else "", "a": [] if role == "user" else [text]})
+    else:
+        turns[-1]["a"].append(text)
+
+
+def _claude_turns(lines):
+    turns = []
+    for d in lines:
+        msg, ty = d.get("message") or {}, d.get("type")
+        c = msg.get("content")
+        if ty == "user":
+            if isinstance(c, str):
+                _turns_add(turns, "user", c)
+                continue
+            for b in c or []:
+                if not isinstance(b, dict):
+                    continue
+                if b.get("type") == "text":
+                    _turns_add(turns, "user", b.get("text"))
+                elif b.get("type") == "tool_result":
+                    rc = b.get("content")
+                    rt = rc if isinstance(rc, str) else " ".join(x.get("text", "") for x in rc or [] if isinstance(x, dict))
+                    _turns_add(turns, "tool", "[result] " + _clip_text(rt, 600))
+        elif ty == "assistant":
+            for b in c or []:
+                if not isinstance(b, dict):
+                    continue
+                if b.get("type") == "text":
+                    _turns_add(turns, "assistant", b.get("text"))
+                elif b.get("type") == "tool_use":
+                    i = b.get("input") or {}
+                    arg = i.get("command") or i.get("file_path") or i.get("pattern") or i.get("url") or i.get("description") or json.dumps(i)[:200]
+                    _turns_add(turns, "tool", f"[{b.get('name')}] {_clip_text(str(arg), 400)}")
+    return turns
+
+
+def _codex_turns(th):
+    turns = []
+    for t in th.get("turns") or []:
+        for it in t.get("items") or []:
+            ty = it.get("type")
+            if ty == "userMessage":
+                _turns_add(turns, "user", " ".join(x.get("text", "") for x in it.get("content") or [] if isinstance(x, dict)))
+            elif ty == "agentMessage":
+                _turns_add(turns, "assistant", it.get("text"))
+            elif ty == "commandExecution":
+                _turns_add(turns, "tool", f"[shell] {it.get('command')}\n{_clip_text(it.get('aggregatedOutput') or '', 600)}")
+            elif ty == "fileChange":
+                _turns_add(turns, "tool", "[edit] " + ", ".join(str(c.get("path")) for c in it.get("changes") or [] if isinstance(c, dict)))
+    return turns
+
+
+def _oc_turns(msgs):
+    turns = []
+    for m in msgs:
+        if m.get("type") == "user":
+            _turns_add(turns, "user", m.get("text"))
+        elif m.get("type") == "assistant":
+            for p in m.get("content") or []:
+                if p.get("type") == "text":
+                    _turns_add(turns, "assistant", p.get("text"))
+                elif p.get("type") == "tool":
+                    _turns_add(turns, "tool", f"[{p.get('name') or p.get('tool')}] {_clip_text(json.dumps(p.get('input') or p.get('state') or {})[:400], 400)}")
+        elif m.get("type") == "compaction" and m.get("summary"):
+            _turns_add(turns, "assistant", "[earlier conversation, compacted]\n" + m["summary"])
+    return turns
+
+
+def _acp_turns(updates):
+    turns, last = [], None
+    for u in updates:
+        k = u.get("sessionUpdate")
+        txt = (u.get("content") or {}).get("text") if isinstance(u.get("content"), dict) else None
+        if k == "user_message_chunk":
+            if last == "user" and turns:
+                turns[-1]["u"] += txt or ""
+            else:
+                _turns_add(turns, "user", txt or " ")
+            last = "user"
+        elif k == "agent_message_chunk":
+            if last == "agent" and turns and turns[-1]["a"]:
+                turns[-1]["a"][-1] += txt or ""
+            else:
+                _turns_add(turns, "assistant", txt or " ")
+            last = "agent"
+        elif k == "tool_call":
+            _turns_add(turns, "tool", f"[{u.get('kind') or 'tool'}] {u.get('title') or ''}")
+            last = "tool"
+    return turns
+
+
+def export_turns(target, engine, acct, hid, skip_sync=False):
+    """一个对话的轮次 [{u: 用户消息, a: [助手文字 / 工具摘要…]}]。skip_sync：去掉交接时发的同步消息那一轮。"""
+    if engine == "claude":
+        lines = []
+        for line in run_hist(target, "read", hid, acct=acct, timeout=180).splitlines():
+            try:
+                lines.append(json.loads(line))
+            except ValueError:
+                pass
+        turns = _claude_turns(lines)
+    elif engine == "codex":
+        r = CodexServer.get(target, acct).request("thread/read", {"threadId": hid, "includeTurns": True}, timeout=180)
+        turns = _codex_turns(r.get("thread") or {})
+    elif engine == "opencode":
+        msgs, cursor = [], None
+        for _ in range(60):
+            q = f"?cursor={urllib.parse.quote(cursor)}" if cursor else "?order=asc&limit=200"
+            r = oc_req("GET", f"/api/session/{hid}/message{q}", timeout=60)
+            msgs += r.get("data") or []
+            cursor = (r.get("cursor") or {}).get("next")
+            if not cursor or not r.get("data"):
+                break
+        turns = _oc_turns(msgs)
+    else:
+        ups = []
+        c = AcpConn(target, "~", acct, on_notify=lambda m: ups.append(((m.get("params") or {}).get("update") or {})))
+        try:
+            c.request("session/load", {"sessionId": hid, "cwd": (acct_target_home(target) or HOME), "mcpServers": []}, timeout=300)
+            try:
+                c.request("session/close", {"sessionId": hid}, timeout=10)
+            except Exception:
+                pass
+        finally:
+            c.close()
+        turns = _acp_turns(ups)
+    if skip_sync:
+        turns = [t for t in turns if not t["u"].startswith(SYNC_MARK)]
+    return turns
+
+
+def render_turns(turns, per_turn=6000):
+    out = []
+    for i, t in enumerate(turns):
+        if t["u"]:
+            out.append(f"### User\n{_clip_text(t['u'], per_turn)}")
+        if t["a"]:
+            out.append(f"### Assistant\n{_clip_text(chr(10).join(t['a']), per_turn)}")
+    return "\n\n".join(out)
+
+
+def chunk_text(text, size=CHUNK, max_chunks=MAX_CHUNKS):
+    """按段落切成不超过 size 的块；太多就保留第一块和最后几块（中间说明省略）。"""
+    parts, cur = [], ""
+    for para in text.split("\n\n"):
+        while len(para) > size:
+            if cur:
+                parts.append(cur)
+                cur = ""
+            parts.append(para[:size])
+            para = para[size:]
+        if len(cur) + len(para) + 2 > size and cur:
+            parts.append(cur)
+            cur = ""
+        cur = cur + "\n\n" + para if cur else para
+    if cur:
+        parts.append(cur)
+    if len(parts) > max_chunks:
+        skipped = len(parts) - max_chunks
+        parts = parts[:1] + [f"[… {skipped} middle part(s) of this long conversation omitted …]\n\n" + parts[-(max_chunks - 1)]] + parts[-(max_chunks - 2):]
+    return parts
+
+
+# ---- 摘要：同一个助手优先用官方的 fork + 压缩，否则导出文字让工作助手摘要
+
+def official_summary(target, engine, acct, hid, cwd, model=None):
+    """在分叉出来的副本上做官方压缩并读出摘要，原对话不变；副本随后删除。返回 (摘要, 方式)。"""
+    if engine == "claude":
+        args = ["-p", "--resume", hid, "--fork-session", "--output-format", "json", *(["--model", model] if model else []),
+                "/compact " + SUMMARY_SPEC]
+        r = subprocess.run(tool_cmd(target, "claude", cwd or "~", args, acct), input="", capture_output=True, text=True, errors="replace",
+                           timeout=900, env={**os.environ, "PATH": LOCAL_PATH, "TERM": "dumb"})
+        fork = None
+        for line in r.stdout.splitlines():
+            if line.startswith("{") and '"session_id"' in line:
+                try:
+                    fork = json.loads(line).get("session_id") or fork
+                except ValueError:
+                    pass
+        if not fork or fork == hid:
+            raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or "claude could not fork the chat")
+        try:
+            summ = hist_json(target, "compact-summary", fork, acct=acct).get("summary")
+        finally:
+            run_hist(target, "delete", fork, acct=acct)  # 分叉出来的副本不留
+        if not summ:
+            raise RuntimeError("the compacted fork has no summary")
+        return re.sub(r"(?s)<system-reminder>.*?</system-reminder>\s*", "", summ).strip(), "claude: fork + /compact"
+    if engine == "codex":
+        srv = CodexServer.get(target, acct)
+        f = srv.request("thread/fork", {"threadId": hid, "ephemeral": True, "excludeTurns": True, "approvalPolicy": "never",
+                                        "sandbox": "read-only", **({"model": model} if model else {})}, timeout=90)
+        fid = (f.get("thread") or {}).get("id")
+        if not fid:
+            raise RuntimeError("codex could not fork the chat")
+        sink = _BtwSink()
+        srv.threads[fid] = sink
+        try:  # Codex 的压缩结果是加密的（远程压缩），读不出文字：压缩后在副本上再请它写摘要
+            srv.request("thread/compact/start", {"threadId": fid}, timeout=60)
+            sink.done.wait(600)
+        finally:
+            srv.threads.pop(fid, None)
+        return _codex_turn(srv, fid, SUMMARY_SPEC + "\n\nSummarize the whole conversation so far. Do not run tools.", 900), \
+            "codex: ephemeral thread/fork + thread/compact/start + summary turn"
+    if engine == "opencode":
+        f = (oc_req("POST", f"/api/session/{hid}/fork", {}).get("data") or {}).get("id")
+        if not f:
+            raise RuntimeError("opencode could not fork the chat")
+        try:
+            oc_req("POST", f"/api/session/{f}/compact", {})
+            end = time.time() + 900
+            while time.time() < end:
+                time.sleep(2)
+                msgs = oc_req("GET", f"/api/session/{f}/message?order=desc&limit=50", timeout=60).get("data") or []
+                c = next((m for m in msgs if m.get("type") == "compaction"), None)
+                if c and c.get("status") == "completed" and c.get("summary"):
+                    return c["summary"].strip(), "opencode: fork + compact"
+                if c and c.get("status") in ("failed", "error"):
+                    raise RuntimeError("opencode compaction failed")
+            raise RuntimeError("opencode compaction timed out")
+        finally:
+            try:
+                oc_req("POST", f"/api/session/{f}/interrupt", {})
+            except Exception:
+                pass
+            try:
+                oc_req("DELETE", f"/api/session/{f}")
+            except Exception:
+                pass
+    if engine == "antigravity":  # ACP 的 /compact 不返回摘要文字：在分叉副本上请它写摘要（同 /btw）
+        c = AcpConn(target, cwd or "~", acct)
+        sid = None
+        try:
+            parts = []
+            c.on_notify = lambda m: parts.append(((m.get("params") or {}).get("update") or {}))
+            home = acct_target_home(target) or HOME
+            r = c.request("session/fork", {"sessionId": hid, "cwd": home + cwd[1:] if (cwd or "~").startswith("~") else cwd,
+                                           "mcpServers": []}, timeout=180)
+            sid = r.get("sessionId")
+            o = acp_options(r)
+            if any(m["id"] == "plan" for m in o["modes"]):
+                c.request("session/set_mode", {"sessionId": sid, "modeId": "plan"}, timeout=30)
+            parts.clear()
+            c.request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": SUMMARY_SPEC + "\n\nDo not run tools."}]}, timeout=900)
+            txt = "".join(((u.get("content") or {}).get("text") or "") for u in parts if u.get("sessionUpdate") == "agent_message_chunk").strip()
+            if not txt or "quota" in txt.lower()[:200]:
+                raise RuntimeError(txt[:200] or "no summary")
+            return txt, "antigravity: session/fork + summary prompt"
+        finally:
+            c.close()
+            if sid:
+                try:
+                    acct_cli(target, "antigravity", acct, ["conversations", "clean", "--yes", sid])
+                except Exception:
+                    pass
+    raise ValueError("unknown engine")
+
+
+def text_summary(target, worker, turns, title, cwd, check=lambda: None):
+    """导出的文字交给工作助手摘要；长对话分段摘要后再合并。"""
+    text = render_turns(turns)
+    if not text.strip():
+        return "(empty conversation)"
+    parts = chunk_text(text)
+    sums = []
+    for i, part in enumerate(parts):
+        check()
+        head = f"Conversation title: {title}\n" + (f"(part {i + 1} of {len(parts)})\n" if len(parts) > 1 else "")
+        sums.append(llm_once(target, worker["engine"], worker["acct"], cwd, worker.get("model"),
+                             f"{SUMMARY_SPEC}\nAnswer with the summary only.\n\n{head}\n<transcript>\n{part}\n</transcript>"))
+    if len(sums) == 1:
+        return sums[0]
+    check()
+    return llm_once(target, worker["engine"], worker["acct"], cwd, worker.get("model"),
+                    f"These are summaries of consecutive parts of one long conversation titled {title!r}. Combine them into one summary. "
+                    f"{SUMMARY_SPEC}\nAnswer with the summary only.\n\n" + "\n\n---\n\n".join(sums))
+
+
+def summarize_chat(target, chat, worker, check=lambda: None):
+    """返回 (摘要, 方式)。和工作助手是同一个助手时先试官方 fork + 压缩；失败或其他助手的对话：导出文字再摘要。"""
+    if chat["engine"] == worker["engine"]:
+        try:
+            return official_summary(target, chat["engine"], chat["acct"], chat["id"], chat.get("cwd"), worker.get("model"))
+        except Exception as e:
+            err = str(e)[-200:]
+        else:
+            err = None
+    else:
+        err = None
+    check()
+    turns = export_turns(target, chat["engine"], chat["acct"], chat["id"])
+    s = text_summary(target, worker, turns, chat.get("title") or "", chat.get("cwd"), check)
+    return s, "transcript export + summary" + (f" (official failed: {err})" if err else "")
+
+
+# ---- 合并整理
+
+GROUP_PROMPT = """You are organising the chats of one project. Below are summaries of {n} chats (id, title, agent, date, summary).
+Group them by goal: chats that worked toward the same goal belong together; unrelated chats get their own goal.
+For each goal write a merged summary in Markdown that keeps the COMPLETE conclusions and the key intermediate steps
+(commands, decisions and reasons, file paths, values, dead ends), merged and de-duplicated across its chats.
+
+Answer with STRICT JSON only (no prose, no code fence), exactly this shape:
+{{"goals": [{{"title": "short goal title", "chat_ids": ["c1", "c3"], "summary_markdown": "...", "open_questions": ["..."]}}]}}
+Every chat id must appear in at least one goal. Use only these ids: {ids}.
+
+{chats}"""
+
+
+def parse_json_reply(text):
+    """从模型回答里取出 JSON 对象（容忍代码块包裹和前后多余文字）。"""
+    t = (text or "").strip()
+    m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", t, re.S)
+    if m:
+        t = m.group(1)
+    a, b = t.find("{"), t.rfind("}")
+    if a < 0 or b <= a:
+        raise ValueError("no JSON object in the reply")
+    return json.loads(t[a:b + 1])
+
+
+def validate_goals(obj, ids):
+    """检查分组结果：goals 非空；每组有标题、合法且非空的 chat_ids、摘要；所有对话都要分到组里（漏掉的单独成组）。"""
+    if not isinstance(obj, dict) or not isinstance(obj.get("goals"), list) or not obj["goals"]:
+        raise ValueError("missing goals")
+    ids = list(ids)
+    out, used = [], set()
+    for g in obj["goals"]:
+        if not isinstance(g, dict):
+            raise ValueError("goal is not an object")
+        title = " ".join(str(g.get("title") or "").split())[:120]
+        cids = g.get("chat_ids")
+        if not title or not isinstance(cids, list) or not cids:
+            raise ValueError("goal without title or chats")
+        bad = [c for c in cids if c not in ids]
+        if bad:
+            raise ValueError(f"unknown chat ids {bad[:3]}")
+        summ = g.get("summary_markdown")
+        if not isinstance(summ, str) or not summ.strip():
+            raise ValueError(f"goal {title!r} has no summary")
+        oq = g.get("open_questions") or []
+        if isinstance(oq, str):
+            oq = [oq] if oq.strip() else []
+        if not isinstance(oq, list):
+            raise ValueError("open_questions must be a list")
+        cids = list(dict.fromkeys(cids))
+        used.update(cids)
+        out.append({"title": title, "chat_ids": cids, "summary_markdown": summ.strip(),
+                    "open_questions": [str(x).strip() for x in oq if str(x).strip()]})
+    missing = [i for i in ids if i not in used]
+    return out, missing
+
+
+def group_goals(target, worker, cwd, items, check=lambda: None):
+    """items: [{sid: "c1", title, engine, date, summary}] -> goals。坏的 JSON 重试一次。"""
+    body = "\n\n".join(f"<chat id=\"{c['sid']}\" title={json.dumps(c['title'])} agent=\"{ENGINE_NAME.get(c['engine'])}\" date=\"{c['date']}\">\n"
+                       f"{_clip_text(c['summary'], 20000)}\n</chat>" for c in items)
+    ids = [c["sid"] for c in items]
+    prompt = GROUP_PROMPT.format(n=len(items), ids=", ".join(ids), chats=body)
+    err = None
+    for attempt in range(2):
+        check()
+        reply = llm_once(target, worker["engine"], worker["acct"], cwd, worker.get("model"),
+                         prompt if not err else prompt + f"\n\nYour previous answer was invalid ({err}). Answer with the JSON object only.")
+        try:
+            goals, missing = validate_goals(parse_json_reply(reply), ids)
+        except (ValueError, TypeError) as e:
+            err = str(e)[:200]
+            continue
+        by = {c["sid"]: c for c in items}
+        for m in missing:  # 模型漏掉的对话：单独成组，用它自己的摘要
+            goals.append({"title": by[m]["title"] or "Other", "chat_ids": [m], "summary_markdown": by[m]["summary"], "open_questions": []})
+        return goals
+    raise ValueError(f"the agent did not return valid JSON for the grouping ({err})")
+
+
+def seed_text(goal, originals):
+    lst = "\n".join(f"- {o['title'] or o['id']} ({ENGINE_NAME.get(o['engine'])}, {o['date']})" for o in originals)
+    oq = "\n".join(f"- {q}" for q in goal.get("open_questions") or [])
+    return (f"{SEED_MARK} Context merged from {len(originals)} earlier chat{'s' if len(originals) != 1 else ''} in this project "
+            f"(goal: {goal['title']}).\n\n{goal['summary_markdown']}\n\n" + (f"## Open questions\n{oq}\n\n" if oq else "") +
+            f"## Original chats\n{lst}\n\nThis is the starting context for this chat. Acknowledge briefly in one or two sentences "
+            f"and wait for my next message. Do not run any tools.")
+
+
+def wait_session(s, timeout=900, need_turn=True):
+    """等新建的会话拿到原生 id，并（need_turn 时）等第一轮结束。"""
+    end, seen_run = time.time() + timeout, False
+    while time.time() < end:
+        if s.status in ("running", "waiting"):
+            seen_run = True
+        if s.status == "waiting":  # 不该有工具确认：拒掉
+            for rid in list(s.pending):
+                try:
+                    s.control({"action": "permission", "request_id": rid, "decision": "deny", "message": "No tools for this message."})
+                except Exception:
+                    pass
+        if s.native_id and (not need_turn or (seen_run and s.status == "idle")):
+            return True
+        if s.status in ("error", "disconnected"):
+            raise RuntimeError(s.error or "the new chat stopped")
+        time.sleep(1)
+    return bool(s.native_id)
+
+
+def close_session(s):
+    try:
+        s.close()
+    finally:
+        with slock:
+            sessions.pop(s.id, None)
+        save_index()
+
+
+def start_chat(target, engine, acct_dir, cwd, model, title, text, keep_open=False, timeout=900, mode=None, effort=None):
+    """新建一个真实的对话并发第一条消息，等它回答完。返回 (会话, 原生 id)；keep_open=False 时随后在 Spark 里关掉（记录保留）。"""
+    ok = ENGINE_MODES[engine]
+    if not mode or (ok is not None and mode not in ok) or not re.fullmatch(r"[\w-]{1,40}", mode):
+        mode = DEFAULT_MODE[engine]
+    s = ENGINES[engine](engine, target, cwd, model, mode, title, effort if effort in EFFORTS or engine in ("opencode", "antigravity") else None)
+    s.acct = acct_dir
+    with slock:
+        sessions[s.id] = s
+    try:
+        s.start(None)
+        s.send(text)
+        wait_session(s, timeout)
+        if not s.native_id:
+            raise RuntimeError("the new chat did not start")
+        s.title = title
+        s.rename(title)
+    except Exception:
+        close_session(s)
+        raise
+    if not keep_open:
+        close_session(s)
+    return s, s.native_id
+
+
+def chats_md_block(project, goals, date):
+    """CHATS.md 受管理段落的内容（标题和链接由 Spark 生成，链接 /agents/#c=<助手>:<对话 id> 在网页里直接打开）。"""
+    out = [f"## {project}: chat index", "", f"_Generated by Spark Agents on {date}. Merged chats continue with the full context; "
+           f"the originals are in the Archive (reason: merged)._", ""]
+    for g in goals:
+        nc = g.get("chat") or {}
+        link = f"[{g['title']}](/agents/#c={nc.get('engine')}:{nc.get('id')})" if nc.get("id") else g["title"]
+        out += [f"### {g['title']}", "", f"- Merged chat: {link} · {ENGINE_NAME.get(nc.get('engine'), nc.get('engine') or '')}"
+                + (f" · `{nc['id']}`" if nc.get("id") else ""), ""]
+        out += [("> " + l)[:300] for l in md_excerpt(g["summary_markdown"])] + [""]
+        out += ["Original chats:", ""] + [f"- {o['title'] or o['id']} — {ENGINE_NAME.get(o['engine'])}, {o['date']}" for o in g.get("originals") or []] + [""]
+    return "\n".join(out).rstrip() + "\n"
+
+
+def md_excerpt(md, n=6):
+    """3–6 行摘要：优先取 Outcome / Conclusions 段落，没有就取开头的正文行。"""
+    secs, cur = {}, None
+    for l in (md or "").splitlines():
+        h = re.match(r"\s*#{1,6}\s*(.+?)\s*$", l)
+        if h:
+            cur = h.group(1).lower()
+            continue
+        if l.strip():
+            secs.setdefault(cur, []).append(l.strip())
+    pick = next((v for k, v in secs.items() if k and re.search(r"outcome|conclusion|result|summary|结论", k)), None)
+    lines = pick or [l for v in secs.values() for l in v]
+    return lines[:n]
+
+
+def project_chats(target, path):
+    """一个项目（文件夹）里这台机器上所有助手 / 账户的对话（合并整理的选择列表）。"""
+    if target != "local":
+        server(target)
+    home = target_home(target)
+    path = norm_path(path, home)
+    meta = read_json(META_FILE, {}).get(target) or {}
+    scope = archive_scope(target)
+    res, errors = {}, []
+
+    def one(ea):
+        try:
+            res[ea] = history(target, ea[0], True, ea[1])  # 要准：重新取
+        except Exception as e:
+            errors.append({"engine": ea[0], "error": str(e)[-200:]})
+    ts = [threading.Thread(target=one, args=(ea,), daemon=True) for ea in scope]
+    [t.start() for t in ts]
+    [t.join(120) for t in ts]
+    rows, seen = [], set()
+    for ea in scope:
+        for c in chats_for(target, ea[0], ea[1], res.get(ea, []), home, meta):
+            if c["cwd"] != path or c["archived"] or not c["id"] or (c["engine"], c["id"]) in seen:
+                continue
+            seen.add((c["engine"], c["id"]))
+            rows.append(c)
+    rows.sort(key=lambda c: -c["mtime"])
+    return rows, errors
+
+
+def merge_start(body):
+    target = body.get("target") or "local"
+    if target != "local":
+        server(target)
+    home = target_home(target)
+    path = norm_path((body.get("path") or "").strip(), home)
+    if not re.fullmatch(r"/[\w./ +@-]{1,300}", path) or is_unfiled(path, home):
+        raise ValueError("pick a project folder")
+    rows, _ = project_chats(target, path)
+    want = {(i.get("engine"), i.get("id")) for i in body.get("chats") or [] if isinstance(i, dict)}
+    pick = [c for c in rows if (c["engine"], c["id"]) in want and not c["active"]]
+    if not pick:
+        raise ValueError("select at least one chat that is not open in Spark")
+    w = body.get("worker") or {}
+    we = w.get("engine")
+    if we not in ENGINES or (we == "opencode" and target != "local"):
+        raise ValueError("pick an agent for the work")
+    wacct = acct_of(we, target, w.get("account"))
+    model = (w.get("model") or "").strip() or None
+    if model and not re.fullmatch(r"[\w.:\[\]/-]{1,80}", model):
+        raise ValueError("invalid model")
+    for j in Job.jobs.values():
+        if j.data["kind"] == "merge" and j.data["target"] == target and j.data["params"].get("path") == path and j.data["state"] in ("running", "cancelling"):
+            raise ValueError("a merge is already running for this project")
+    proj = (read_json(PROJ_FILE, {}).get(target) or {}).get(path) or {}
+    j = Job("merge", target, {"path": path, "name": proj.get("name") or short_path(path, home),
+                              "worker": {"engine": we, "acct": wacct, "account": acct_id(we, target, wacct), "model": model}})
+    j.data["chats"] = [{"key": chat_key(c["engine"], c["account"], c["id"]), "engine": c["engine"], "account": c["account"], "acct": c["_acct"],
+                        "id": c["id"], "title": c["title"], "mtime": c["mtime"], "cwd": c["cwd"], "status": "pending"} for c in pick]
+    for k in ("compact", "group", "create", "index", "archive"):
+        j.step(k, "pending")
+    return j.run(run_merge).public()
+
+
+def run_merge(job):
+    d, target = job.data, job.data["target"]
+    p = d["params"]
+    path, worker = p["path"], p["worker"]
+    chats = d["chats"]
+    date = lambda t: time.strftime("%Y-%m-%d", time.localtime(t or 0))
+    # A：逐个压缩（不改原对话）
+    job.step("compact", "running", f"0/{len(chats)}")
+    for i, c in enumerate(chats):
+        job.check()
+        if c.get("summary"):
+            continue
+        c["status"] = "running"
+        job.save()
+        try:
+            c["summary"], c["method"] = summarize_chat(target, c, worker, job.check)
+            c["status"] = "done"
+        except JobCancelled:
+            c["status"] = "pending"
+            raise
+        except Exception as e:
+            c.update(status="error", error=str(e)[-300:])
+        job.step("compact", "running", f"{sum(1 for x in chats if x.get('summary'))}/{len(chats)}")
+    ok = [c for c in chats if c.get("summary")]
+    job.step("compact", "done" if len(ok) == len(chats) else "partial", f"{len(ok)}/{len(chats)}")
+    if not ok:
+        raise RuntimeError("no chat could be summarised")
+    # B：按目标分组
+    if not d.get("goals"):
+        job.step("group", "running")
+        items = [{"sid": f"c{i + 1}", "title": c["title"], "engine": c["engine"], "date": date(c["mtime"]), "summary": c["summary"]}
+                 for i, c in enumerate(ok)]
+        goals = group_goals(target, worker, path, items, job.check)
+        by = {f"c{i + 1}": c for i, c in enumerate(ok)}
+        for g in goals:
+            g["originals"] = [{"key": by[x]["key"], "engine": by[x]["engine"], "id": by[x]["id"], "title": by[x]["title"],
+                               "date": date(by[x]["mtime"])} for x in g.pop("chat_ids")]
+        d["goals"] = goals
+    job.step("group", "done", f"{len(d['goals'])} goal(s)")
+    # C：每个目标建一个真实的对话（工作助手），用合并后的摘要开头
+    job.step("create", "running", f"0/{len(d['goals'])}")
+    for g in d["goals"]:
+        job.check()
+        if g.get("chat"):
+            continue
+        s, nid = start_chat(target, worker["engine"], worker["acct"], path, worker.get("model"), g["title"], seed_text(g, g["originals"]))
+        key = chat_key(worker["engine"], worker["account"], nid)
+        g["chat"] = {"engine": worker["engine"], "account": worker["account"], "id": nid, "key": key}
+        store_edit(META_FILE, target, key, {"title": g["title"], "merged_from": [o["key"] for o in g["originals"]]})
+        job.step("create", "running", f"{sum(1 for x in d['goals'] if x.get('chat'))}/{len(d['goals'])}")
+    _hist_cache.pop((target, worker["engine"], worker["acct"]), None)
+    job.step("create", "done", f"{len(d['goals'])}/{len(d['goals'])}")
+    # D：项目根目录的 CHATS.md（只改标记之间的段落）
+    job.check()
+    job.step("index", "running")
+    r = hist_json(target, "chats-md", path, "Chats", input=chats_md_block(p.get("name") or base_name(path), d["goals"], date(time.time())))
+    d["result"] = {"chats_md": r.get("path")}
+    job.step("index", "done", "CHATS.md")
+    # E：原对话归档（reason=merged；Codex 也用官方的 thread/archive，恢复时 unarchive）
+    job.step("archive", "running")
+    into = {}
+    for g in d["goals"]:
+        for o in g["originals"]:
+            into.setdefault(o["key"], []).append(g["chat"]["key"])
+    n = 0
+    for c in ok:
+        if c.get("archived"):
+            n += 1
+            continue
+        extra = {}
+        if c["engine"] == "codex":
+            try:
+                CodexServer.get(target, c["acct"]).request("thread/archive", {"threadId": c["id"]}, timeout=60)
+                extra["codex_archived"] = True
+            except Exception as e:
+                job.log(f"codex thread/archive {c['id']}: {e}")
+        store_edit(META_FILE, target, c["key"], {"archived": True, "at": time.time(), "reason": "merged", "merged_into": into.get(c["key"]), **extra})
+        c["archived"] = True
+        n += 1
+        job.save()
+        _hist_cache.pop((target, c["engine"], c["acct"]), None)
+    job.step("archive", "done", f"{n}")
+    d["result"].update(goals=len(d["goals"]), merged=len(ok), failed=len(chats) - len(ok))
+
+
+def base_name(p):
+    return posixpath.basename(p.rstrip("/")) or p
+
+
+# ---- 交接（共享项目里换助手）
+
+def thread_members(meta, tid):
+    return {k: v for k, v in meta.items() if v.get("thread") == tid and not v.get("archived")}
+
+
+def handoff_start(body):
+    target = body.get("target") or "local"
+    src_engine, hid = body.get("engine"), body.get("id") or ""
+    if not re.fullmatch(r"[\w-]{8,80}", hid):
+        raise ValueError("invalid id")
+    src_acct = acct_of(src_engine, target, body.get("account"))
+    to = body.get("to") or {}
+    de = to.get("engine")
+    if de not in ENGINES or de == src_engine or (de == "opencode" and target != "local"):
+        raise ValueError("pick another agent")
+    dacct = acct_of(de, target, to.get("account"))
+    model = (to.get("model") or "").strip() or None
+    if model and not re.fullmatch(r"[\w.:\[\]/-]{1,80}", model):
+        raise ValueError("invalid model")
+    home = target_home(target)
+    h = next((x for x in history(target, src_engine, False, src_acct) if x.get("id") == hid), None)
+    s = next((x for x in sessions.values() if x.native_id == hid and x.engine == src_engine and x.target == target), None)
+    meta = read_json(META_FILE, {}).get(target) or {}
+    skey = chat_key(src_engine, acct_id(src_engine, target, src_acct), hid)
+    cwd = norm_path((meta.get(skey) or {}).get("cwd") or (h or {}).get("cwd") or (s.cwd if s else ""), home)
+    if not cwd or is_unfiled(cwd, home):
+        raise ValueError("hand-off works in shared projects")
+    if not ((read_json(PROJ_FILE, {}).get(target) or {}).get(cwd) or {}).get("shared"):
+        raise ValueError("turn on Share Across Agents for this project first")
+    title = (meta.get(skey) or {}).get("title") or (s.title if s else "") or (h or {}).get("title") or ""
+    j = Job("handoff", target, {"src": {"engine": src_engine, "acct": src_acct, "id": hid, "key": skey, "title": title},
+                                "to": {"engine": de, "acct": dacct, "account": acct_id(de, target, dacct), "model": model,
+                                       "mode": to.get("mode"), "effort": to.get("effort")}, "cwd": cwd})
+    j.step("prepare", "pending")
+    j.step("open", "pending")
+    return j.run(run_handoff).public()
+
+
+def run_handoff(job):
+    d, target = job.data, job.data["target"]
+    p = d["params"]
+    src, to, cwd = p["src"], p["to"], p["cwd"]
+    skey = src["key"]
+    with store_lock:  # 线程 id：来源对话没有就新建
+        allm = read_json(META_FILE, {})
+        meta = allm.setdefault(target, {})
+        tid = (meta.get(skey) or {}).get("thread")
+        if not tid:
+            tid = uuid.uuid4().hex[:12]
+            meta.setdefault(skey, {})["thread"] = tid
+            write_json(META_FILE, allm)
+    meta = read_json(META_FILE, {}).get(target) or {}
+    dkey = next((k for k in thread_members(meta, tid) if k.split(":", 1)[0] == to["engine"]), None)
+    job.step("prepare", "running")
+    turns = export_turns(target, src["engine"], src["acct"], src["id"], skip_sync=True)
+    note = f"Continuing a conversation started in {ENGINE_NAME[src['engine']]}."
+    if dkey:  # 已有这个助手的成员：补上来源新增的轮次
+        _, daid, did = dkey.split(":", 2)
+        dacct = _acct_dirs.get(daid, (None, None, to["acct"]))[2] if to["engine"] in ACCT_ENGINES else ""
+        done = ((meta.get(dkey) or {}).get("synced_upto") or {}).get(skey, 0)
+        delta = turns[done:]
+        job.step("prepare", "done", f"{len(delta)} new turn(s)")
+        job.step("open", "running")
+        live = next((x for x in sessions.values() if x.native_id == did and x.engine == to["engine"] and x.target == target), None)
+        if live and live.status in ("disconnected", "error"):
+            live.revive()
+        if not live:
+            r = new_session({"engine": to["engine"], "target": target, "account": daid if to["engine"] in ACCT_ENGINES else None,
+                             "cwd": cwd, "resume": did, "title": (meta.get(dkey) or {}).get("title") or src["title"],
+                             "model": to.get("model"), "mode": to.get("mode"), "effort": to.get("effort")})
+            if r.get("locked"):
+                raise RuntimeError(r.get("message") or "the chat is in use elsewhere")
+            live = sessions.get(r.get("session") or r.get("id"))
+        if delta and live and live.status not in ("running", "waiting"):
+            live.send(f"{SYNC_MARK} {note} These turns happened there since you last saw this conversation:\n\n"
+                      f"{_clip_text(render_turns(delta, 4000), 40000)}\n\nAcknowledge in one sentence and wait for my next message. Do not run any tools.")
+        store_edit(META_FILE, target, dkey, {"synced_upto": {**((meta.get(dkey) or {}).get("synced_upto") or {}), skey: len(turns)}})
+        d["result"] = {"session": live.summary() if live else None, "synced": len(delta), "created": False}
+        job.step("open", "done")
+        return
+    # 新建：来源对话的压缩摘要（官方方式优先）+ 最后几轮原文
+    worker = {"engine": to["engine"], "acct": to["acct"], "model": to.get("model")}
+    try:
+        summ, how = official_summary(target, src["engine"], src["acct"], src["id"], cwd)
+    except Exception as e:
+        job.log(f"official summary failed: {e}")
+        summ, how = text_summary(target, worker, turns, src["title"], cwd, job.check), "transcript export + summary"
+    d["method"] = how
+    tail, size = [], 0
+    for t in reversed(turns[-4:]):  # 最后几轮原文（最多约 12k 字符）
+        r = render_turns([t], 3000)
+        if size + len(r) > 12000:
+            break
+        tail.insert(0, r)
+        size += len(r)
+    job.step("prepare", "done", how)
+    job.check()
+    job.step("open", "running")
+    seed = (f"{SYNC_MARK} {note} Here is a compacted summary of it, followed by the last few turns verbatim.\n\n"
+            f"## Summary\n{summ}\n\n## Last turns\n" + ("\n\n".join(tail) or "(none)") +
+            "\n\nAcknowledge in one sentence and wait for my next message. Do not run any tools.")
+    s, nid = start_chat(target, to["engine"], to["acct"], cwd, to.get("model"), src["title"] or "Continued chat", seed, keep_open=True,
+                        mode=to.get("mode"), effort=to.get("effort"))
+    dkey = chat_key(to["engine"], to["account"], nid)
+    store_edit(META_FILE, target, dkey, {"thread": tid, "title": src["title"] or None, "synced_upto": {skey: len(turns)}})
+    _hist_cache.pop((target, to["engine"], to["acct"]), None)
+    d["result"] = {"session": s.summary(), "created": True}
+    job.step("open", "done")
+
+
+# ---- 移动对话（拖放 / 移动到…）
+
+def _unfiled_chat_dir(cwd, home):
+    """cwd 正好是某个未分类对话自己的目录 ~/.spark/chats/<x> 时返回 <x>。"""
+    pre = f"{home}/{UNFILED_REL}/"
+    if home and cwd and cwd.startswith(pre) and "/" not in cwd[len(pre):].strip("/") and cwd[len(pre):].strip("/"):
+        return cwd[len(pre):].strip("/")
+    return None
+
+
+def chat_move(body):
+    target, engine = body.get("target") or "local", body.get("engine")
+    hid = body.get("id") or ""
+    if not re.fullmatch(r"[\w-]{8,80}", hid):
+        raise ValueError("invalid id")
+    if engine == "antigravity":
+        raise ValueError("Antigravity chats can't be moved: agy keeps the folder in its own conversation database and has no way to change it")
+    if engine not in ENGINES:
+        raise ValueError("unknown engine")
+    if target != "local":
+        server(target)
+    acct = acct_of(engine, target, body.get("account"))
+    aid = acct_id(engine, target, acct)
+    key = chat_key(engine, aid, hid)
+    home = target_home(target)
+    meta = read_json(META_FILE, {}).get(target) or {}
+    s = next((x for x in sessions.values() if x.native_id == hid and x.engine == engine and x.target == target), None)
+    if s and s.status in ("running", "waiting", "starting"):
+        raise ValueError("wait for the current turn to finish (or stop it) first")
+    h = next((x for x in history(target, engine, True, acct) if x.get("id") == hid), None)
+    if not h and not s:
+        raise ValueError("chat not found")
+    old = norm_path((meta.get(key) or {}).get("cwd") or (h or {}).get("cwd") or (s.cwd if s else ""), home)
+    to = (body.get("to") or "").strip()
+    moved = None
+    if to:
+        new = norm_path(to, home)
+        if not re.fullmatch(r"/[\w./ +@-]{0,300}", new) or is_unfiled(new, home):
+            raise ValueError("pick a project folder")
+        ls = list_dirs(target, new)
+        if not ls.get("ok"):
+            raise ValueError(ls.get("error") or "folder not found")
+        new = ls["path"]
+        if new == old:
+            return {"ok": True, "unchanged": True}
+    elif body.get("unfiled_name") and body.get("bring_back"):  # 撤销：把搬进项目的目录原样搬回 ~/.spark/chats/<x>
+        name = body["unfiled_name"]
+        if not re.fullmatch(r"[\w.-]{1,80}", name):
+            raise ValueError("invalid folder")
+        new = f"{home}/{UNFILED_REL}/{name}"
+    else:
+        if is_unfiled(old, home):
+            return {"ok": True, "unchanged": True}
+        new = None  # 新建的未分类目录（确定要移动后再建）
+    reopen = None
+    if s:
+        reopen = {"mode": s.mode, "model": s.model, "effort": s.effort, "title": s.title, "sid": s.id}
+        close_session(s)
+    created_dir = None
+    try:
+        if to:
+            x = _unfiled_chat_dir(old, home)
+            others = [c for (t, e, a), (_, hl) in list(_hist_cache.items()) if t == target for c in hl
+                      if c.get("id") != hid and norm_path(c.get("cwd"), home) == old]
+            if x and not others:  # 未分类对话自己的目录：有文件就跟着搬进项目，<项目>/<x>
+                moved = hist_json(target, "folder-move", old, new).get("dest")
+        elif body.get("unfiled_name") and body.get("bring_back"):
+            bb = norm_path(body["bring_back"], home)
+            if not re.fullmatch(r"/[\w./ +@-]{1,300}", bb):
+                raise ValueError("invalid folder")
+            hist_json(target, "dir-move", bb, new)
+        else:
+            new = norm_path(new_unfiled_dir(target), home)
+            created_dir = new
+        info = move_native(target, engine, acct, hid, old, new)
+    except Exception:
+        if moved:  # 搬过的目录搬回去
+            try:
+                hist_json(target, "dir-move", moved, old)
+            except Exception:
+                pass
+        if reopen:
+            try:
+                new_session({"engine": engine, "target": target, "account": aid if engine in ACCT_ENGINES else None, "cwd": old,
+                             "resume": hid, **{k: reopen[k] for k in ("mode", "model", "effort", "title")}})
+            except Exception:
+                pass
+        raise
+    store_edit(META_FILE, target, key, {"cwd": new if info.get("override") else None})
+    _hist_cache.pop((target, engine, acct), None)
+    out = {"ok": True, "from": old, "to": new, "files": moved, "info": info,
+           "undo": {"target": target, "engine": engine, "account": aid, "id": hid, "to": "" if is_unfiled(old, home) else old,
+                    **({"unfiled_name": posixpath.basename(old), "bring_back": moved} if moved else {})}}
+    if reopen:
+        r = new_session({"engine": engine, "target": target, "account": aid if engine in ACCT_ENGINES else None, "cwd": new,
+                         "resume": hid, **{k: reopen[k] for k in ("mode", "model", "effort", "title")}})
+        out["session"], out["old_sid"] = r, reopen["sid"]
+    return out
+
+
+def move_native(target, engine, acct, hid, old, new):
+    """让助手自己在新目录里接着这个对话。"""
+    if engine == "claude":  # 没有官方方式：搬记录文件、每行只改 cwd（备份在 move-backups，成功后删除）
+        bdir = os.path.join(STATE, "move-backups") if target == "local" else "~/.local/share/spark/agents/move-backups"
+        return {"method": "claude transcript moved", **hist_json(target, "move", hid, new, bdir, acct=acct)}
+    if engine == "codex":  # 官方：thread/resume 带新 cwd（状态库、thread/read 随之更新）；thread/list 读的 session_meta 再补一下
+        srv = CodexServer.get(target, acct)
+        r = srv.request("thread/resume", {"threadId": hid, "cwd": new, "excludeTurns": True}, timeout=120)
+        path = (r.get("thread") or {}).get("path")
+        try:
+            srv.request("thread/unsubscribe", {"threadId": hid}, timeout=20)
+        except Exception:
+            pass
+        srv.release_if_idle()  # 放开会话锁，才能改 rollout
+        meta = {"patched": False}
+        if path:
+            time.sleep(0.5)
+            try:
+                meta = hist_json(target, "codex-meta", path, new, acct=acct, tool="codex")
+            except Exception as e:
+                meta = {"patched": False, "error": str(e)}
+        return {"method": "codex thread/resume(cwd)", "session_meta": meta, "override": not meta.get("patched") and meta.get("reason") != "unchanged"}
+    if engine == "opencode":  # 官方：POST /session/{id}/move
+        oc_req("POST", f"/api/session/{hid}/move", {"directory": new}, timeout=60)
+        return {"method": "opencode session move"}
+    raise ValueError("this chat can't be moved")
 
 
 # ---------------------------------------------------------------- HTTP
@@ -2831,6 +4008,15 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/agents/api/archive":
                 items, errors = archive_list(q.get("target", "local"), q.get("refresh") == "1")
                 self._json({"target": q.get("target", "local"), "items": [public(c) for c in items], "errors": errors})
+            elif p == "/agents/api/projects/chats":
+                rows, errors = project_chats(q.get("target", "local"), q.get("path", ""))
+                self._json({"chats": [public(c) for c in rows], "errors": errors})
+            elif p == "/agents/api/jobs":
+                t = q.get("target")
+                js = [j.public() for j in Job.jobs.values() if not t or j.data["target"] == t]
+                self._json(sorted(js, key=lambda x: -x["created"])[:30])
+            elif m := re.fullmatch(r"/agents/api/jobs/(\w+)", p):
+                self._json(job_get(m.group(1)).public())
             elif p == "/agents/api/models":
                 t, e = q.get("target", "local"), q.get("engine", "claude")
                 self._json(models(t, e, self._acct(q, e, t)))
@@ -2922,8 +4108,25 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/agents/api/history/delete":
                 t, e = body.get("target") or "local", body.get("engine")
                 return self._json(delete_history(t, e, body.get("id"), self._acct(body, e, t)))
-            if p in ("/agents/api/projects/rename", "/agents/api/projects/add", "/agents/api/projects/remove"):
+            if p in ("/agents/api/projects/rename", "/agents/api/projects/add", "/agents/api/projects/remove", "/agents/api/projects/share"):
                 return self._json(project_edit(body, p.rsplit("/", 1)[1]))
+            if p == "/agents/api/chats/move":
+                return self._json(chat_move(body))
+            if p == "/agents/api/chats/handoff":
+                return self._json(handoff_start(body))
+            if p == "/agents/api/merge":
+                return self._json(merge_start(body))
+            if m := re.fullmatch(r"/agents/api/jobs/(\w+)/(cancel|resume)", p):
+                j = job_get(m.group(1))
+                if m.group(2) == "cancel":
+                    if j.data["state"] == "running":
+                        j.cancelled = True
+                        j.data["state"] = "cancelling"
+                        j.save()
+                elif j.data["state"] in ("interrupted", "error", "cancelled"):
+                    j.cancelled = False
+                    j.run(run_merge if j.data["kind"] == "merge" else run_handoff)
+                return self._json(j.public())
             if p == "/agents/api/chats/rename":
                 return self._json(chat_rename(body))
             if p == "/agents/api/archive/set":
@@ -2988,5 +4191,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     restore_index()
+    jobs_restore()
     ThreadingHTTPServer.daemon_threads = True
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

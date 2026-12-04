@@ -4,8 +4,14 @@
   agent_hist.py list [limit]   最近的对话：[{id, cwd, title, mtime, size}]（一行 JSON）
   agent_hist.py read <id>      该对话的消息，每行一条（user / assistant，跳过子代理与内部消息）
   agent_hist.py delete <id>    删除该对话的记录文件
+  agent_hist.py compact-summary <id>      该对话里最后一次压缩（/compact）的摘要：{"summary": 文本}
+  agent_hist.py move <id> <新目录> [备份目录]   把对话移到另一个文件夹（见 move_chat）
+  agent_hist.py codex-meta <rollout> <新目录>  Codex：改 rollout 第一行 session_meta 里的 cwd（没有进程占着时）
+  agent_hist.py folder-move <源目录> <目标父目录>  未分类对话的目录搬进项目（重名加后缀；空目录直接删掉）
+  agent_hist.py dir-move <源> <目标>        撤销用：把目录原样搬回去（目标已存在则失败）
+  agent_hist.py chats-md <项目目录>        stdin 是 CHATS.md 的受管理段落：写进 <!-- spark-chats --> 标记之间
 """
-import glob, json, os, sys
+import glob, json, os, re, shutil, subprocess, sys, time
 
 _set = os.environ.get("SPARK_SET", "")  # 选用的账户（见 agent-launch.sh）
 if _set.startswith("CLAUDE_CONFIG_DIR="):
@@ -47,6 +53,288 @@ def summarize(path):
     return cwd, summary or title
 
 
+def encode_dir(path):
+    """Claude Code 的项目目录名：路径里非字母数字的字符都换成 "-"（超过 200 个字符时 Claude 会再加哈希，这里不支持）。"""
+    e = re.sub(r"[^A-Za-z0-9]", "-", path)
+    if len(e) > 200:
+        raise ValueError("folder path is too long to move this chat")
+    return e
+
+
+def _str_end(line, i):
+    """line[i] 是字符串开头的引号：返回结束引号之后的位置。"""
+    j, n = i + 1, len(line)
+    while j < n:
+        if line[j] == "\\":
+            j += 2
+            continue
+        if line[j] == '"':
+            return j + 1
+        j += 1
+    raise ValueError("unterminated string")
+
+
+def top_value_span(line, key):
+    """一行 JSON 对象里顶层 key 的字符串值所在的 [起, 止)（含引号），没有就返回 None。只扫描，不重新序列化。"""
+    i, n, depth, want_key = 0, len(line), 0, False
+    while i < n:
+        ch = line[i]
+        if ch == '"':
+            end = _str_end(line, i)
+            if depth == 1 and want_key:
+                k = json.loads(line[i:end])
+                m = end
+                while m < n and line[m] in " \t\r\n":
+                    m += 1
+                if m < n and line[m] == ":":
+                    m += 1
+                    while m < n and line[m] in " \t\r\n":
+                        m += 1
+                    want_key = False
+                    if k == key and m < n and line[m] == '"':
+                        return m, _str_end(line, m)
+                    i = m
+                    continue
+            i = end
+            continue
+        if ch in "{[":
+            depth += 1
+            want_key = ch == "{" and depth == 1
+        elif ch in "}]":
+            depth -= 1
+        elif ch == "," and depth == 1:
+            want_key = True
+        i += 1
+    return None
+
+
+def rewrite_cwd(line, new_cwd, key="cwd"):
+    """只改这一行顶层的 "cwd" 值，其余字节原样保留。返回 (新行, 是否改了)。"""
+    body = line.rstrip("\r\n")
+    tail = line[len(body):]
+    if not body.lstrip().startswith("{"):
+        return line, False
+    try:
+        d = json.loads(body)
+    except ValueError:
+        return line, False
+    if not isinstance(d, dict) or not isinstance(d.get(key), str) or d[key] == new_cwd:
+        return line, False
+    span = top_value_span(body, key)
+    if not span:
+        return line, False
+    out = body[:span[0]] + json.dumps(new_cwd, ensure_ascii=False) + body[span[1]:]
+    if json.loads(out) != {**d, key: new_cwd}:  # 自检：除了 cwd 以外内容不变
+        raise ValueError("cwd rewrite check failed")
+    return out + tail, True
+
+
+def atomic_write(path, data, mode=0o600):
+    tmp = f"{path}.spark-{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def move_chat(sid, new_cwd, backup_dir=None, root=None):
+    """把 Claude 对话移到 new_cwd：<id>.jsonl（和同名的 <id>/ 目录：工具结果、子代理）从旧的项目目录搬到新目录对应的
+    项目目录，每行只改顶层 "cwd"。先在 backup_dir 留一份备份，全部成功后才删掉旧文件和备份。"""
+    root = root or ROOT
+    new_cwd = os.path.normpath(os.path.expanduser(new_cwd))
+    src = next((p for p in glob.glob(os.path.join(root, "*", sid + ".jsonl"))), None)
+    if not src:
+        raise FileNotFoundError("conversation not found")
+    dst_dir = os.path.join(root, encode_dir(new_cwd))
+    dst = os.path.join(dst_dir, sid + ".jsonl")
+    with open(src, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        lines = f.readlines()
+    old = None
+    out, changed = [], 0
+    for line in lines:
+        if old is None:
+            try:
+                old = (json.loads(line) or {}).get("cwd")
+            except (ValueError, AttributeError):
+                pass
+        nl, ch = rewrite_cwd(line, new_cwd)
+        out.append(nl)
+        changed += ch
+    if os.path.abspath(src) == os.path.abspath(dst):
+        if changed:
+            atomic_write(src, "".join(out))
+        return {"from": old, "to": new_cwd, "lines": changed, "path": dst}
+    backup = None
+    if backup_dir:
+        backup_dir = os.path.expanduser(backup_dir)
+        os.makedirs(backup_dir, mode=0o700, exist_ok=True)
+        backup = os.path.join(backup_dir, f"{sid}-{int(time.time())}.jsonl")
+        shutil.copy2(src, backup)
+    os.makedirs(dst_dir, mode=0o700, exist_ok=True)
+    if os.path.exists(dst):
+        raise FileExistsError("the target folder already has this conversation")
+    atomic_write(dst, "".join(out), os.stat(src).st_mode & 0o777)
+    side = src[:-6]  # <id>/：工具结果、子代理记录
+    if os.path.isdir(side):
+        shutil.move(side, os.path.join(dst_dir, sid))
+    os.remove(src)
+    if backup:
+        os.remove(backup)
+    return {"from": old, "to": new_cwd, "lines": changed, "path": dst}
+
+
+def compact_summary(path):
+    """记录文件里最后一条压缩摘要（Claude Code 的 /compact 写成 isCompactSummary 的 user 消息）。"""
+    last = None
+    with open(path, errors="replace") as f:
+        for line in f:
+            if '"isCompactSummary"' not in line:
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("isCompactSummary"):
+                last = user_text(d.get("message"))
+    return last
+
+
+def lock_holders(lock):
+    """哪些自己的进程打开着这个文件（Codex 的会话写锁）。"""
+    if not os.path.exists(lock):
+        return []
+    real = os.path.realpath(lock)
+    try:
+        pids = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "codex"], capture_output=True, text=True).stdout.split()
+    except OSError:
+        pids = []
+    out = []
+    for p in pids:
+        for fd in glob.glob(f"/proc/{p}/fd/*"):
+            try:
+                if os.readlink(fd) == real:
+                    out.append(int(p))
+                    break
+            except OSError:
+                pass
+    return out
+
+
+def codex_meta(rollout, new_cwd):
+    """Codex 的 thread/resume 带新 cwd 后，状态库和 thread/read 已是新目录，但 thread/list 仍读 rollout 第一行的
+    session_meta：只改这一行的 cwd（和 runtime_workspace_roots），其余字节不变；有进程占着这个会话时不改。"""
+    rollout = os.path.expanduser(rollout)
+    m = re.search(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$", rollout)
+    if not m or not os.path.isfile(rollout):
+        raise FileNotFoundError("rollout not found")
+    home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+    held = lock_holders(os.path.join(home, "thread-writer-locks", m.group(1) + ".lock"))
+    if held:
+        return {"patched": False, "reason": "in use", "pids": held}
+    with open(rollout, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        first = f.readline()
+        rest = f.read()
+    try:
+        d = json.loads(first)
+    except ValueError:
+        return {"patched": False, "reason": "unreadable"}
+    p = d.get("payload") or {}
+    if d.get("type") != "session_meta" or p.get("cwd") == new_cwd:
+        return {"patched": False, "reason": "unchanged"}
+    old = p.get("cwd")
+    body = first.rstrip("\r\n")
+    tail = first[len(body):]
+    i = body.find('"payload"')  # payload 是对象：在它内部改
+    j = body.index("{", body.index(":", i + 9))
+    depth, k = 0, j
+    while True:  # payload 对象的结束位置
+        ch = body[k]
+        if ch == '"':
+            k = _str_end(body, k)
+            continue
+        if ch in "{[":
+            depth += 1
+        elif ch in "}]":
+            depth -= 1
+            if depth == 0:
+                break
+        k += 1
+    inner, _ = rewrite_cwd(body[j:k + 1], new_cwd)
+    roots = p.get("runtime_workspace_roots")
+    if roots == [old]:
+        sp = top_value_span_list(inner, "runtime_workspace_roots")
+        if sp:
+            inner = inner[:sp[0]] + json.dumps([new_cwd], ensure_ascii=False) + inner[sp[1]:]
+    new = body[:j] + inner + body[k + 1:]
+    want = {**d, "payload": {**p, "cwd": new_cwd, **({"runtime_workspace_roots": [new_cwd]} if roots == [old] else {})}}
+    if json.loads(new) != want:
+        raise ValueError("session_meta rewrite check failed")
+    st = os.stat(rollout)
+    atomic_write(rollout, new + tail + rest, st.st_mode & 0o777)
+    os.utime(rollout, (st.st_atime, st.st_mtime))  # 不改修改时间：列表里的顺序不变
+    return {"patched": True, "from": old}
+
+
+def top_value_span_list(line, key):
+    """顶层 key 的数组值（只用于简单的字符串数组）所在的 [起, 止)。"""
+    i = line.find(json.dumps(key) + ":")
+    if i < 0:
+        return None
+    a = line.find("[", i)
+    if a < 0:
+        return None
+    k = a
+    while True:
+        if line[k] == '"':
+            k = _str_end(line, k)
+            continue
+        if line[k] == "]":
+            return a, k + 1
+        k += 1
+
+
+def unique_dest(parent, name):
+    """parent/name 已存在时加 -2、-3……"""
+    d, n = os.path.join(parent, name), 2
+    while os.path.lexists(d):
+        d = os.path.join(parent, f"{name}-{n}")
+        n += 1
+    return d
+
+
+def folder_move(src, parent):
+    """未分类对话自己的目录（~/.spark/chats/<x>）搬进项目：有文件就移成 <项目>/<x>（重名加后缀，不覆盖）；空目录直接删掉。"""
+    src, parent = os.path.expanduser(src), os.path.expanduser(parent)
+    if not os.path.realpath(src).startswith(os.path.realpath(os.path.expanduser("~/.spark/chats")) + "/"):
+        raise ValueError("not an unfiled chat folder")
+    if not os.path.isdir(src):
+        return {"dest": None, "missing": True}
+    if not os.listdir(src):
+        os.rmdir(src)
+        return {"dest": None, "removed": True}
+    if not os.path.isdir(parent):
+        raise FileNotFoundError("target folder not found")
+    dest = unique_dest(parent, os.path.basename(src.rstrip("/")))
+    shutil.move(src, dest)
+    return {"dest": dest}
+
+
+MD_START, MD_END = "<!-- spark-chats:start -->", "<!-- spark-chats:end -->"
+
+
+def chats_md_merge(existing, block, title="Chats"):
+    """CHATS.md：只替换标记之间的受管理段落，其余内容原样保留；没有标记就加在末尾；没有文件就新建。"""
+    managed = f"{MD_START}\n{block.strip()}\n{MD_END}"
+    if existing is None or not existing.strip():
+        return f"# {title}\n\n{managed}\n"
+    a, b = existing.find(MD_START), existing.find(MD_END)
+    if a >= 0 and b > a:
+        return existing[:a] + managed + existing[b + len(MD_END):]
+    return existing.rstrip("\n") + "\n\n" + managed + "\n"
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
     files = glob.glob(os.path.join(ROOT, "*", "*.jsonl"))
@@ -61,6 +349,43 @@ def main():
             if len(out) >= limit:
                 break
         print(json.dumps(out))
+    elif cmd == "move":
+        try:
+            print(json.dumps(move_chat(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)))
+        except (OSError, ValueError) as e:
+            print(json.dumps({"error": str(e)}))
+    elif cmd == "compact-summary":
+        path = next((p for p in files if os.path.basename(p) == sys.argv[2] + ".jsonl"), None)
+        print(json.dumps({"summary": compact_summary(path) if path else None, "found": bool(path)}))
+    elif cmd == "codex-meta":
+        try:
+            print(json.dumps(codex_meta(sys.argv[2], sys.argv[3])))
+        except (OSError, ValueError) as e:
+            print(json.dumps({"patched": False, "error": str(e)}))
+    elif cmd == "folder-move":
+        try:
+            print(json.dumps(folder_move(sys.argv[2], sys.argv[3])))
+        except (OSError, ValueError) as e:
+            print(json.dumps({"error": str(e)}))
+    elif cmd == "dir-move":
+        src, dst = os.path.expanduser(sys.argv[2]), os.path.expanduser(sys.argv[3])
+        unf = os.path.realpath(os.path.expanduser("~/.spark/chats")) + "/"
+        if not os.path.realpath(dst).startswith(unf) or not os.path.isdir(src) or os.path.lexists(dst):
+            print(json.dumps({"error": "cannot move the folder back"}))
+        else:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.move(src, dst)
+            print(json.dumps({"dest": dst}))
+    elif cmd == "chats-md":
+        d = os.path.expanduser(sys.argv[2])
+        path = os.path.join(d, "CHATS.md")
+        try:
+            with open(path, encoding="utf-8") as f:
+                old = f.read()
+        except FileNotFoundError:
+            old = None
+        atomic_write(path, chats_md_merge(old, sys.stdin.read(), sys.argv[3] if len(sys.argv) > 3 else "Chats"), 0o644)
+        print(json.dumps({"path": path, "created": old is None}))
     elif cmd == "delete":
         sid = sys.argv[2]
         for p in files:
