@@ -827,7 +827,33 @@
   .rc-btns { display: flex; gap: 8px; margin-top: 18px; align-items: center; }
   .rc-btns .grow { flex: 1; }
   .chip.rc-mark { color: var(--accent-ink); }
+  .rrow input.rc-img { width: 200px; padding: 0 8px; }
+  /* vLLM 部署进度 / 失败原因（部署行下面的一行） */
+  tr.has-dep td { border-bottom: 0; padding-bottom: 2px; }
+  tr.dep td { padding-top: 0; white-space: normal; }
+  tr.dep:hover td, tr.has-dep:hover td { background: none; }
+  .dep-box { display: grid; gap: 6px; font-size: 12px; color: var(--muted); min-width: 0; padding-bottom: 4px; }
+  .dep-box .bar { margin: 0; max-width: 460px; }
+  .dep-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; min-width: 0; line-height: 1.45; }
+  .dep-line .chip { white-space: normal; overflow-wrap: anywhere; }
+  .dep-err { background: var(--bad-soft); color: var(--bad); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; min-width: 0; }
+  .dep-err b { font-weight: 600; }
+  .dep-err .mono { font-size: 11.5px; color: var(--text); opacity: .85; overflow-wrap: anywhere; white-space: pre-wrap;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .dep-err .sug { color: var(--text); }
+  .img-list { display: grid; gap: 6px; margin-top: 2px; }
+  .img-row { display: flex; gap: 8px; align-items: center; min-width: 0; font-size: 13px; }
+  .img-row > .mono { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .img-row > .chip { flex: none; }
+  .img-row > .muted { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .dep-dlg { display: grid; gap: 6px; }
+  .dep-dlg .bar { margin: 2px 0; }
   @media (max-width: 680px) {
+    .rrow input.rc-img { width: 150px; }
+    .scroll tr.has-dep { border-bottom: 0; padding-bottom: 0; }
+    .scroll tr.dep { padding-top: 4px; }
+    .img-row { flex-wrap: wrap; row-gap: 2px; }
+    .img-row > .muted { flex-basis: 100%; white-space: normal; }
     .rrow select, .rrow input:not([type=range]) { height: 34px; font-size: 16px; }
     .rrow select { max-width: 136px; padding-right: 26px; background-position: right 9px center; }
     .rrow input[type=number] { width: 84px; }
@@ -1256,6 +1282,7 @@
       <button class="b sm ghost" id="rc-reset" onclick="recipeReset()" data-i18n="rcReset"></button></div>
     <p class="note one" style="margin:2px 0 12px" id="args-src"></p>
     <div id="rc-fixes"></div>
+    <h4 class="rc-h" data-i18n="rcEngine"></h4><div class="glist" id="rc-engine"></div><datalist id="rc-images"></datalist>
     <div id="rc-feat-wrap"><h4 class="rc-h" data-i18n="rcFeatures"></h4><div class="glist" id="rc-feat"></div></div>
     <h4 class="rc-h" data-i18n="rcPerf"></h4>
     <div class="glist">
@@ -1364,6 +1391,38 @@ const I18N = {
     rcTitle: "Deployment recipe", rcRecommended: "Recommended", rcCustom: "Customized", rcReset: "Reset to recommended", rcResetDone: "Back to the recommended recipe",
     rcSave: "Save recipe", rcSaved: "Recipe saved", rcRestart: "Restart with recipe", rcRestartTip: "Recreate this deployment from the model's recipe (same port). The model reloads.",
     rcConfirmRestart: "Recreate {0} from this recipe?\n\nThe model is unloaded and loaded again (a few minutes). Its port and model name stay the same.",
+    rcEngine: "Engine", rcImage: "vLLM image", rcImgPull: "not downloaded yet — downloaded when you deploy",
+    rcImageTip: "Leave empty to choose automatically: a local image whose model registry supports this model, else the image named by the official vLLM recipe or README, else vllm/vllm-openai:latest. Any image with vLLM works.",
+    rcImgWhy_registry: "supports this architecture", rcImgWhy_official: "named by the official vLLM recipe", rcImgWhy_readme: "named in the model README",
+    rcImgWhy_transformers: "Transformers backend (not in any registry)", rcImgWhy_latest: "newest vLLM — no local image supports this model",
+    rcImgWhy_pending: "still checking local images", rcImgWhy_default: "default image", rcImgWhy_recipe: "set in this recipe", rcImgWhy_arch: "switched: the first image didn't support this model",
+    rcAdapt: "Adjusted for this GPU / image at deploy time: {0}", profSrc_official: "Settings from the official vLLM recipe (recipes.vllm.ai), checked against the chosen image and this GPU.",
+    rcWhy_official: "Parser: from the official vLLM recipe", rcWhy_fallback: "Parser: generic fallback — no parser is known for this model",
+    engProbing: "checking capabilities…", engCaps: "vLLM {0} · transformers {1} · {2} architectures", engProbeErr: "could not read its capabilities",
+    engNote: "Each model runs on the image whose model registry supports it. A missing image is downloaded as part of the deploy.",
+    dstep_queued: "Queued", dstep_probing: "Checking image", dstep_pulling: "Downloading image", dstep_creating: "Creating", dstep_starting: "Starting",
+    dstep_loading: "Loading weights", dstep_warmup: "Warming up", dstep_retrying: "Retrying", dstep_ready: "Ready", dstep_failed: "Failed", dstep_cancelled: "Cancelled",
+    depAttempt: "Attempt {0} of {1}", depFixes: "Auto-fixed:", depCancel: "Cancel", depDismiss: "Dismiss", depEdit: "Edit recipe", depDetails: "Details",
+    depFixRedeploy: "Fix & redeploy", depConfirmCancel: "Cancel deploying {0}?", depReadyMsg: "Ready on port {0}.",
+    depCloseOk: "You can close this window — the deployment card shows the same progress.",
+    probLoop: "Crash loop", probFailed: "Exited with error",
+    dfix_gpu_mem: "GPU memory {0} → {1}", dfix_max_len: "context {0} → {1}", dfix_max_num_seqs: "max concurrent requests {0} → {1}",
+    dfix_kv_dtype: "KV cache {0} → {1}", dfix_image: "image {0} → {1}", dfix_tool_parser: "tool parser {0} → {1}", dfix_drop: "removed {0}",
+    dfix_remote_code: "added --trust-remote-code", dfix_hw: "{0} {1} → {2} (not available on this GPU)",
+    derr_memory: "Not enough memory for the KV cache", derr_util_high: "Less free memory than the reserved budget",
+    derr_arch: "This vLLM image doesn't support the model's architecture", derr_kernel: "A GPU kernel this setting needs is missing",
+    derr_bad_arg: "vLLM rejected an argument", derr_bad_choice: "vLLM rejected an argument value", derr_tool_parser: "Tool parser not available",
+    derr_reasoning_parser: "Reasoning parser not available", derr_remote_code: "The model needs --trust-remote-code", derr_oom: "Out of memory while loading",
+    derr_hf_missing: "Model files are missing from the local cache", derr_port: "Port already in use", derr_timeout: "Not ready in time",
+    derr_pull: "Image download failed", derr_start: "The container could not start", derr_gone: "The container was removed", derr_error: "Deploy error",
+    derr_unknown: "vLLM exited",
+    dsug_memNeed: "Needs about {0} GB; {1} GB is available.", dsug_memUsing: " Using memory now: {0}.",
+    dsug_memory: "Stop other models, or lower the context length / turn off multimodal or speculative decoding in the recipe, then deploy again.",
+    dsug_util_high: "Free some memory or lower the GPU memory budget in the recipe.", dsug_arch: "Download a newer vLLM image ({0}) or set one in the recipe, then deploy again.",
+    dsug_kernel: "Change the KV-cache precision / quantization in the recipe, or use a newer vLLM image.", dsug_oom: "Free memory (stop other models) and try again.",
+    dsug_hf_missing: "Download the model again — some files are missing.", dsug_timeout: "Check the logs: loading took more than an hour.",
+    dsug_pull: "Check the network and the image name, then try again.", dsug_port: "Stop whatever uses the port and try again.",
+    dsug_unknown: "Open Details to see the log, adjust the recipe and deploy again.",
     rcRestarted: "Recreated on port {0}. Loading takes a few minutes — watch Logs.", rcFeatures: "Capabilities", rcPerf: "Performance", rcAdvanced: "Advanced: all vLLM arguments",
     rcTools: "Tool calling", rcToolParser: "Tool call parser", rcToolsWhy: "Always on · WebUI, opencode", rcToolsTip: "Always on: Open WebUI sends tool_choice=\"auto\" and opencode works through tool calls, so every chat model is started with --enable-auto-tool-choice and a matching --tool-call-parser. You can change the parser.",
     rcWhy_readme: "Parser: from the model README", rcWhy_template: "Parser: from the chat template", rcWhy_name: "Parser: guessed from the model name", rcWhy_base: "Parser: from the base model README",
@@ -1518,6 +1577,38 @@ const I18N = {
     rcTitle: "部署配方", rcRecommended: "推荐", rcCustom: "已自定义", rcReset: "恢复推荐", rcResetDone: "已恢复推荐配方",
     rcSave: "保存配方", rcSaved: "配方已保存", rcRestart: "按配方重启", rcRestartTip: "按模型配方重建这个部署（端口不变），模型会重新加载。",
     rcConfirmRestart: "按这个配方重建 {0}？\n\n模型会先卸载再重新加载（需要几分钟），端口和模型名保持不变。",
+    rcEngine: "引擎", rcImage: "vLLM 镜像", rcImgPull: "还没下载——部署时自动下载",
+    rcImageTip: "留空则自动选择：模型注册表支持这个模型的本地镜像 → 官方 vLLM 配方或 README 指定的镜像 → vllm/vllm-openai:latest。任何带 vLLM 的镜像都可以。",
+    rcImgWhy_registry: "支持这个架构", rcImgWhy_official: "官方 vLLM 配方指定", rcImgWhy_readme: "模型 README 指定",
+    rcImgWhy_transformers: "Transformers 后端（注册表里没有）", rcImgWhy_latest: "最新版 vLLM——本地镜像都不支持这个模型",
+    rcImgWhy_pending: "还在检查本地镜像", rcImgWhy_default: "默认镜像", rcImgWhy_recipe: "配方里指定", rcImgWhy_arch: "已更换：原镜像不支持这个模型",
+    rcAdapt: "部署时按本机 GPU / 镜像调整：{0}", profSrc_official: "参数取自官方 vLLM 配方（recipes.vllm.ai），并已对照所选镜像和本机 GPU 检查。",
+    rcWhy_official: "解析器：取自官方 vLLM 配方", rcWhy_fallback: "解析器：通用兜底——不认识这个模型的解析器",
+    engProbing: "正在读取能力…", engCaps: "vLLM {0} · transformers {1} · {2} 种架构", engProbeErr: "无法读取它的能力",
+    engNote: "每个模型会用模型注册表支持它的镜像运行；缺少的镜像会在部署时自动下载。",
+    dstep_queued: "排队中", dstep_probing: "检查镜像", dstep_pulling: "下载镜像", dstep_creating: "创建中", dstep_starting: "启动中",
+    dstep_loading: "加载权重", dstep_warmup: "预热中", dstep_retrying: "重试中", dstep_ready: "就绪", dstep_failed: "失败", dstep_cancelled: "已取消",
+    depAttempt: "第 {0}/{1} 次尝试", depFixes: "已自动修正：", depCancel: "取消", depDismiss: "移除", depEdit: "编辑配方", depDetails: "详情",
+    depFixRedeploy: "修复并重新部署", depConfirmCancel: "取消部署 {0}？", depReadyMsg: "已在端口 {0} 就绪。",
+    depCloseOk: "可以关闭这个窗口——部署卡片上会显示同样的进度。",
+    probLoop: "反复重启", probFailed: "出错退出",
+    dfix_gpu_mem: "显存预算 {0} → {1}", dfix_max_len: "上下文 {0} → {1}", dfix_max_num_seqs: "最大并发 {0} → {1}",
+    dfix_kv_dtype: "KV cache {0} → {1}", dfix_image: "镜像 {0} → {1}", dfix_tool_parser: "工具解析器 {0} → {1}", dfix_drop: "去掉 {0}",
+    dfix_remote_code: "加上 --trust-remote-code", dfix_hw: "{0} {1} → {2}（本机 GPU 不支持）",
+    derr_memory: "内存不够放 KV cache", derr_util_high: "空闲内存少于预留的显存预算",
+    derr_arch: "这个 vLLM 镜像不支持该模型的架构", derr_kernel: "缺少这个设置需要的 GPU 内核",
+    derr_bad_arg: "vLLM 不认识某个参数", derr_bad_choice: "vLLM 不接受某个参数值", derr_tool_parser: "工具解析器不可用",
+    derr_reasoning_parser: "推理解析器不可用", derr_remote_code: "模型需要 --trust-remote-code", derr_oom: "加载时内存不足",
+    derr_hf_missing: "本地缓存里缺少模型文件", derr_port: "端口被占用", derr_timeout: "长时间没有就绪",
+    derr_pull: "镜像下载失败", derr_start: "容器无法启动", derr_gone: "容器被删除了", derr_error: "部署出错",
+    derr_unknown: "vLLM 退出了",
+    dsug_memNeed: "需要约 {0} GB，当前可用 {1} GB。", dsug_memUsing: "正在占用内存：{0}。",
+    dsug_memory: "停掉其他模型，或在配方里调小上下文 / 关掉多模态或投机解码，然后重新部署。",
+    dsug_util_high: "释放一些内存，或在配方里调小显存预算。", dsug_arch: "下载更新的 vLLM 镜像（{0}）或在配方里指定镜像，然后重新部署。",
+    dsug_kernel: "在配方里换一种 KV cache 精度 / 量化方式，或使用更新的 vLLM 镜像。", dsug_oom: "释放内存（停掉其他模型）后再试。",
+    dsug_hf_missing: "重新下载模型——缺少部分文件。", dsug_timeout: "看看日志：加载超过了一小时。",
+    dsug_pull: "检查网络和镜像名后再试。", dsug_port: "停掉占用端口的程序后再试。",
+    dsug_unknown: "点「详情」看日志，调整配方后重新部署。",
     rcRestarted: "已在端口 {0} 重建，加载需要几分钟，可以看日志。", rcFeatures: "功能", rcPerf: "性能", rcAdvanced: "高级：全部 vLLM 参数",
     rcTools: "工具调用", rcToolParser: "工具调用解析器", rcToolsWhy: "始终开启 · WebUI、opencode", rcToolsTip: "始终开启：Open WebUI 默认发送 tool_choice=\"auto\"，opencode 靠工具调用工作，所以每个聊天模型启动时都带 --enable-auto-tool-choice 和匹配的 --tool-call-parser。解析器可以更换。",
     rcWhy_readme: "解析器：取自模型 README", rcWhy_template: "解析器：取自对话模板", rcWhy_name: "解析器：按模型名推断", rcWhy_base: "解析器：取自原始模型的 README",
@@ -1657,6 +1748,7 @@ let lang = "en";
 try { lang = localStorage.getItem("spark-lang") || "en"; } catch {}
 if (["en", "zh"].includes(qp.get("lang"))) lang = qp.get("lang");
 const t = (k, ...a) => (I18N[lang][k] ?? I18N.en[k] ?? k).replace(/\{(\d)\}/g, (_, i) => a[i]);
+const tOr = (k, fb, ...a) => t(k in I18N.en ? k : fb, ...a);
 
 function applyI18n() {
   if (window.SPARK_SHARE) setTimeout(applyShareMode, 0);
@@ -2285,31 +2377,114 @@ $("os-q").addEventListener("input", debounce(() => ollamaSearch(), 350));
 
 // =============== vLLM / Hugging Face ===============
 let vstat = null;
-async function loadVllm() {
-  try { vstat = await api("/api/vllm/status"); } catch (e) { put("vllm-deploys", trOr([], t("dockerErr") + esc(e.message), 4)); return; }
-  const imgJob = jobState.find(j => j.kind === "image" && j.status === "running");
+// 部署进度：步骤名 + 百分比（拉镜像按字节，加载权重按分片）
+const depPct = d => d.progress?.pct != null ? d.progress.pct : d.progress?.total ? Math.round(100 * (d.progress.completed || 0) / d.progress.total) : null;
+const depStep = d => t("dstep_" + d.step) + (depPct(d) != null ? ` ${depPct(d)}%` : "");
+function fixText(f) {
+  const pc = x => Math.round(x * 100) + "%", v = x => x == null || x === "" ? t("rcAuto") : String(x);
+  switch (f.code) {
+    case "gpu_mem": return t("dfix_gpu_mem", pc(f.from), pc(f.to));
+    case "image": return t("dfix_image", shortImg(f.from), shortImg(f.to));
+    case "hw": return t("dfix_hw", f.flag, f.from, f.to || t("rcNone"));
+    case "drop": return t("dfix_drop", f.flag + (f.from ? " " + f.from : ""));
+    case "tools": return f.text;
+    case "remote_code": return t("dfix_remote_code");
+    default: return t("dfix_" + f.code, v(f.from), v(f.to));
+  }
+}
+function depSuggest(e) {
+  const i = e.info || {};
+  if (i.kind === "memory") return t("dsug_memNeed", i.need_gb, i.avail_gb) + (i.using?.length ? t("dsug_memUsing", i.using.join(", ")) : "") + " " + t("dsug_memory");
+  if (i.kind === "arch" || e.code === "arch") return t("dsug_arch", i.image || "vllm/vllm-openai:latest");
+  return tOr("dsug_" + e.code, "dsug_unknown");
+}
+function depErrHtml(e) {
+  return `<div class="dep-err"><b>${esc(tOr("derr_" + e.code, "derr_unknown"))}</b>` +
+    (e.detail ? `<span class="mono" title="${esc(e.detail)}">${esc(e.detail)}</span>` : "") + `<span class="sug">${esc(depSuggest(e))}</span></div>`;
+}
+// 部署行下面的说明：第几次尝试、镜像、进度条、自动修正、失败原因与建议
+function depBox(c) {
+  const d = c.deploy, out = [];
+  if (d) {
+    const info = [];
+    if (d.attempt) info.push(esc(t("depAttempt", d.attempt, d.max_attempts)));
+    if (d.image) info.push(`<span class="mono" title="${esc(d.image)}">${esc(shortImg(d.image))}</span>` + (d.image_why && d.image_why !== "default" ? ` <span class="faint">(${esc(t("rcImgWhy_" + d.image_why))})</span>` : ""));
+    if (info.length) out.push(`<div class="dep-line">${info.join(" · ")}</div>`);
+    if (d.active && depPct(d) != null) out.push(`<div class="bar"><i style="width:${depPct(d)}%"></i></div>`);
+    const fx = (d.fixes || []).filter(f => f.code !== "tools");
+    if (fx.length) out.push(`<div class="dep-line"><span>${t("depFixes")}</span>${fx.map(f => `<span class="chip">${esc(fixText(f))}</span>`).join("")}</div>`);
+    if (d.step === "failed" && d.error) out.push(depErrHtml(d.error));
+  } else if (c.problem) out.push(depErrHtml(c.problem));
+  return out.length ? `<div class="dep-box">${out.join("")}</div>` : "";
+}
+function showDepLog(name) {
+  const c = vstat?.deployments.find(x => x.name === name), e = c?.deploy?.error;
+  if (!e) return;
+  showLogs.id = c.id || showLogs.id; $("logs-title").textContent = t("logsTitle", name);
+  $("logs-body").textContent = e.log || e.detail || t("noLogs");
+  if (!logs.open) logs.showModal();
+  $("logs-body").scrollTop = 1e9;
+}
+async function depCancel(name, ask) {
+  if (ask && !confirm(t("depConfirmCancel", name))) return;
+  try { await api("/api/vllm/deploy-cancel", { name }); } catch (e) { toast(t("error") + e.message); }
+  refreshVllm();
+}
+async function refreshVllm() {
+  try { vstat = await api("/api/vllm/status"); } catch { return; }
+  renderVllm();
+}
+function renderVllm() {
+  const imgJob = jobState.find(j => j.kind === "image" && j.status === "running"), imgs = vstat.images || [];
   put("vllm-engine", `<div class="card-h"><h2>${icon("bolt")}${t("engine")}</h2><span class="grow"></span>` +
-    (vstat.present ? `<span class="pill ok"><i class="dot on"></i>${t("ready")}</span>` : `<span class="pill warn">${t("needEngine")}</span>`) + `</div>` +
-    (vstat.present ? `<div class="muted one">${t("engineReady", `<span class="mono" title="${esc(vstat.image)}">${esc(shortImg(vstat.image))}</span>`)}</div>`
+    (imgs.length ? `<span class="pill ok"><i class="dot on"></i>${t("ready")}</span>` : `<span class="pill warn">${t("needEngine")}</span>`) + `</div>` +
+    (imgs.length ? `<div class="img-list">${imgs.map(i => `<div class="img-row" title="${esc(i.tags.join("\n"))}"><span class="mono">${esc(shortImg(i.ref))}</span>` +
+        (i.ngc ? `<span class="chip">NGC</span>` : "") + `<span class="muted">${i.probing || (!i.vllm && !i.error) ? t("engProbing") : i.error ? esc(t("engProbeErr")) : esc(t("engCaps", i.vllm, i.transformers || "?", i.archs))}</span></div>`).join("")}</div>` +
+        `<div class="note">${t("engNote")}</div>`
      : `<div class="muted">${t("engineMissing", `<span class="mono">${esc(vstat.image)}</span>`)}</div>
         <div style="margin-top:12px"><button class="b primary" ${imgJob ? "disabled" : ""} onclick="pullEngine()">${icon("down")} ${t("getEngine")}</button></div>`));
+  put("vllm-deploys", trOr(vstat.deployments.filter(c => c.engine !== "tensorfold").map(c => {
+    const on = c.state === "running", port = c.ports[0], d = c.deploy, p = c.problem, tf = c.engine === "tensorfold";
+    const st = d?.active ? `<span class="pill warn"><i class="dot warn"></i>${esc(depStep(d))}</span>`
+      : d?.step === "failed" ? `<span class="pill bad">${t("dstep_failed")}</span>`
+      : p ? `<span class="pill bad" title="${esc(p.detail)}">${t(p.loop ? "probLoop" : "probFailed")}</span>`
+      : d?.step === "cancelled" ? `<span class="pill">${t("dstep_cancelled")}</span>`
+      : !on ? `<span class="pill">${t("stopped")}</span>` : c.ready ? `<span class="pill ok"><i class="dot on"></i>${t("ready")}</span>` : `<span class="pill warn"><i class="dot warn"></i>${t("loadingState")}</span>`;
+    // 没开工具调用：Open WebUI 的工具 / opencode 用不了；模型在本机时可按配方重建（保留端口）
+    const noTools = c.tools_ok === false && !d?.active ? `<span class="pill warn" title="${esc(t("rcToolsBadTip") + (c.tools_why ? ` (${c.tools_why})` : ""))}">${t("rcToolsBad")}</span>` : "";
+    const local = hfLocal.has(c.model);
+    let btns = "";
+    if (d?.active) {
+      btns = (c.id ? `<button class="b sm" onclick="showLogs('${c.id}','${esc(c.name)}')">${t("logs")}</button>` : "") +
+        `<button class="b sm danger" onclick="depCancel('${esc(c.name)}', true)">${t("depCancel")}</button>`;
+    } else if (d?.step === "failed" || (d?.step === "cancelled" && !c.id)) {
+      btns = (d.error ? `<button class="b sm" onclick="showDepLog('${esc(c.name)}')">${t("depDetails")}</button>` : "") +
+        (local ? `<button class="b sm primary" onclick="openDeploy('${esc(c.model)}'${c.id && on ? `,'${c.id}'` : ""})">${t("depEdit")}</button>` : "") +
+        `<button class="b sm" onclick="depCancel('${esc(c.name)}')">${t("depDismiss")}</button>` +
+        (c.id && !on ? `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${esc(c.name)}',loadVllm)">${t("remove")}</button>` : "");
+    } else {
+      const fix = (c.tools_ok === false || p) && local ? `<button class="b sm primary" title="${esc(t("rcRestartTip"))}" onclick="openDeploy('${esc(c.model)}','${c.id}')">${t(p ? "depFixRedeploy" : "rcRestart")}</button>` : "";
+      btns = fix + (on && port && !tf && !fix && c.ready ? `<a class="b sm" href="${viaProxy(port)}docs" target="_blank">${t("apiDocs")} ${icon("ext")}</a>` : "") +
+        `<button class="b sm" onclick="showLogs('${c.id}','${esc(c.name)}')">${t("logs")}</button>` +
+        (on ? `<button class="b sm" onclick="ctrAct('${c.id}','stop',null,loadVllm)">${t("stop")}</button>` : `<button class="b sm" onclick="ctrAct('${c.id}','start',null,loadVllm)">${t("start")}</button>`) +
+        `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${esc(c.name)}',loadVllm)">${t("remove")}</button>`;
+    }
+    const box = depBox(c);
+    return `<tr class="${box ? "has-dep" : ""}"><td class="fill" title="${esc(c.model)} · ${esc(c.name)}"><div class="cell"><b>${esc(baseName(c.model))}</b>${noTools}</div></td>` +
+      `<td class="mono small hide-lg">${port ? `http://127.0.0.1:${port}/v1` : "–"}</td><td>${st}</td><td><div class="acts">${btns}</div></td></tr>` +
+      (box ? `<tr class="dep"><td colspan="4">${box}</td></tr>` : "");
+  }).concat(remoteRows("vllm")), t("noDeploys"), 4));
+  // 有进行中的部署：自动刷新
+  clearTimeout(renderVllm.timer);
+  if (vstat.deployments.some(c => c.deploy?.active) || imgs.some(i => i.probing))
+    renderVllm.timer = setTimeout(() => { if ($("page-models").classList.contains("on") && !document.hidden) refreshVllm(); else renderVllm(); }, 3000);
+}
+async function loadVllm() {
+  try { vstat = await api("/api/vllm/status"); } catch (e) { put("vllm-deploys", trOr([], t("dockerErr") + esc(e.message), 4)); return; }
   let local = [];
   try { local = await api("/api/hf/local"); } catch {}
   hfLocal = new Set(local.map(m => m.id));
-  put("vllm-deploys", trOr(vstat.deployments.filter(c => c.engine !== "tensorfold").map(c => {
-    const on = c.state === "running", port = c.ports[0];
-    const st = !on ? `<span class="pill">${t("stopped")}</span>` : c.ready ? `<span class="pill ok"><i class="dot on"></i>${t("ready")}</span>` : `<span class="pill warn"><i class="dot warn"></i>${t("loadingState")}</span>`;
-    const tf = c.engine === "tensorfold";
-    // 没开工具调用：Open WebUI 的工具 / opencode 用不了；模型在本机时可按配方重建（保留端口）
-    const noTools = c.tools_ok === false ? `<span class="pill warn" title="${esc(t("rcToolsBadTip") + (c.tools_why ? ` (${c.tools_why})` : ""))}">${t("rcToolsBad")}</span>` : "";
-    const fix = c.tools_ok === false && hfLocal.has(c.model) ? `<button class="b sm primary" title="${esc(t("rcRestartTip"))}" onclick="openDeploy('${esc(c.model)}','${c.id}')">${t("rcRestart")}</button>` : "";
-    return `<tr><td class="fill" title="${esc(c.model)} · ${esc(c.name)}"><div class="cell"><b>${esc(baseName(c.model))}</b>${noTools}</div></td>` +
-      `<td class="mono small hide-lg">${port ? `http://127.0.0.1:${port}/v1` : "–"}</td><td>${st}</td><td><div class="acts">` + fix +
-      (on && port && !tf && !fix ? `<a class="b sm" href="${viaProxy(port)}docs" target="_blank">${t("apiDocs")} ${icon("ext")}</a>` : "") +
-      `<button class="b sm" onclick="showLogs('${c.id}','${esc(c.name)}')">${t("logs")}</button>` +
-      (on ? `<button class="b sm" onclick="ctrAct('${c.id}','stop',null,loadVllm)">${t("stop")}</button>` : `<button class="b sm" onclick="ctrAct('${c.id}','start',null,loadVllm)">${t("start")}</button>`) +
-      `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${esc(c.name)}',loadVllm)">${t("remove")}</button></div></td></tr>`;
-  }).concat(remoteRows("vllm")), t("noDeploys"), 4));
+  renderVllm();
   put("hf-local", trOr(local.filter(m => m.engine !== "tensorfold").map(m => {
     const st = m.downloading ? `<span class="pill warn">${t("downloading")}</span>` : m.complete ? `<span class="pill ok">${t("complete")}</span>`
              : m.job === "paused" ? `<span class="pill">${t("job_paused")}</span>` : `<span class="pill bad">${t("incomplete")}</span>`;
@@ -2460,11 +2635,10 @@ const rcRow = (title, why, ctl, cls = "", tip = "") => `<div class="grow-row rro
 const rcWhy = code => t("rcWhy_" + String(code || "name").replace("-", "_"));
 
 function openDeploy(repo, replace, mode) {
-  if (!vstat?.present) { toast(t("needEngine"), 4000); return; }
   rc = { repo, replace: replace || null, name: replace ? (vstat.deployments.find(d => d.id === replace) || {}).name : null, mode: mode || "deploy" };
   $("deploy-model").textContent = repo; $("deploy-model").title = repo; $("deploy-msg").innerHTML = ""; $("gm-warn").innerHTML = ""; $("args-notes").innerHTML = "";
   $("extra-args").value = ""; $("env-vars").value = ""; $("args-src").textContent = t("loadingProfile"); $("rc-fixes").innerHTML = "";
-  $("rc-feat").innerHTML = ""; $("rc-perf").innerHTML = ""; $("rc-badge").textContent = ""; $("rc-badge").className = "pill"; $("rc-adv").open = false;
+  $("rc-feat").innerHTML = ""; $("rc-perf").innerHTML = ""; $("rc-engine").innerHTML = ""; $("rc-badge").textContent = ""; $("rc-badge").className = "pill"; $("rc-adv").open = false;
   $("gm-plan").textContent = ""; $("deploy-btn").disabled = $("rc-save").disabled = $("rc-reset").disabled = true;
   $("deploy-btn").textContent = t(replace ? "rcRestart" : "deploy");
   $("deploy-btn").className = "b " + (rc.mode === "recipe" ? "" : "primary"); $("rc-save").className = "b " + (rc.mode === "recipe" ? "primary" : "");
@@ -2489,14 +2663,40 @@ function recipeRender(v) {
   $("rc-reset").style.display = v.saved ? "" : "none";
   $("args-notes").innerHTML = (v.notes || []).map(n => {
     const [kind, ...rest] = n.split(":"), txt = rest.join(":");
-    return `<div>${kind === "skip" ? "⊘" : kind === "warn" ? "⚠" : "✓"} <span class="mono" style="font-size:11.5px">${esc(txt)}</span></div>`;
+    return `<div>${{ skip: "⊘", warn: "⚠", fix: "↻", info: "ℹ" }[kind] || "✓"} <span class="mono" style="font-size:11.5px">${esc(txt)}</span></div>`;
   }).join("");
-  $("rc-fixes").innerHTML = v.fixes?.length ? `<div class="msg info" style="margin:0 0 6px">${esc(t("rcFixes", v.fixes.join(", ")))}</div>` : "";
+  $("rc-fixes").innerHTML = (v.fixes?.length ? `<div class="msg info" style="margin:0 0 6px">${esc(t("rcFixes", v.fixes.join(", ")))}</div>` : "") +
+    (v.adapt?.length ? `<div class="msg info" style="margin:0 0 6px">${esc(t("rcAdapt", v.adapt.map(fixText).join(", ")))}</div>` : "") +
+    ((v.notes || []).some(n => n.startsWith("warn:")) ? `<div class="msg err" style="margin:0 0 6px">${(v.notes || []).filter(n => n.startsWith("warn:")).map(n => esc(n.slice(5))).join("<br>")}</div>` : "");
+  recipeImage(v);
   const w = v.warn, wt = !w ? "" : w.code === "short" ? t("memShort", w.need, w.avail) + (w.stop?.length ? t("memStop", w.stop.join(", ")) : t("memFree")) : t("memReduced", w.avail);
   $("gm-warn").innerHTML = w ? `<div class="msg ${w.code === "short" ? "err" : "info"}" style="margin:8px 0 0">${esc(wt)}</div>` : "";
   $("deploy-btn").disabled = $("rc-save").disabled = $("rc-reset").disabled = false;
   $("rc-perf").innerHTML = "";  // 数字框按新配方重新生成
   recipeControls();
+}
+
+// 镜像：留空 = 自动挑选（注册表支持这个架构的本地镜像 → 官方配方 / README 指定的 → 最新版）
+function recipeImage(v) {
+  const im = v.image || {}, cur = v.effective?.image || "";
+  const why = cur ? t("rcImgWhy_recipe") : t("rcImgWhy_" + im.why);
+  const ver = im.vllm ? ` · vLLM ${im.vllm}` : "", pull = im.local === false ? " · " + t("rcImgPull") : "";
+  $("rc-images").innerHTML = (v.images || []).map(x => `<option value="${esc(x)}"></option>`).join("");
+  $("rc-engine").innerHTML = rcRow(t("rcImage"), esc((cur ? "" : t("rcAuto") + ": ") + shortImg(im.image || cur) + " — " + why + ver + pull),
+    `<input id="rc-image" class="mono rc-img" list="rc-images" spellcheck="false" autocomplete="off" placeholder="${esc(t("rcAuto"))}" value="${esc(cur)}" aria-label="${esc(t("rcImage"))}">`,
+    "first", t("rcImageTip") + "\n" + (im.image || ""));
+  $("rc-image").onchange = () => recipeImageChanged();
+}
+async function recipeImageChanged() {
+  const repo = rc.repo, image = $("rc-image").value.trim();
+  try {
+    const v = await api("/api/vllm/recipe?model=" + encodeURIComponent(repo) + "&image=" + encodeURIComponent(image) + (rc.replace ? "&replace=" + encodeURIComponent(rc.replace) : ""));
+    if (rc?.repo !== repo) return;
+    // 只换镜像相关的部分（解析器列表、说明），保留编辑中的参数
+    Object.assign(rc.view, { schema: v.schema, notes: v.notes, image: v.image, adapt: v.adapt, images: v.images, effective: { ...rc.view.effective, image: v.effective.image } });
+    $("args-notes").innerHTML = (v.notes || []).map(n => { const [kind, ...rest] = n.split(":"); return `<div>${{ skip: "⊘", warn: "⚠", fix: "↻", info: "ℹ" }[kind] || "✓"} <span class="mono" style="font-size:11.5px">${esc(rest.join(":"))}</span></div>`; }).join("");
+    recipeImage(rc.view); $("rc-image").value = image; recipeControls();
+  } catch (e) { $("deploy-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 }
 
 // 当前参数原文 -> 开关 / 选择 / 数字（重新生成两组行）
@@ -2604,7 +2804,7 @@ $("extra-args").addEventListener("change", () => recipeTextChanged(true));
 function recipeCollect() {
   const env = Object.fromEntries($("env-vars").value.trim().split(/\s+/).filter(x => x.includes("=")).map(x => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)]));
   return { gpu_mem: +$("gm").value, max_len: +$("rc-maxlen")?.value || null, max_num_seqs: +$("rc-seqs")?.value || null,
-           args: $("extra-args").value.replace(/\s*\n\s*/g, " ").trim(), env };
+           args: $("extra-args").value.replace(/\s*\n\s*/g, " ").trim(), env, image: $("rc-image")?.value.trim() || "" };
 }
 async function recipeSave() {
   recipeTextChanged(true);
@@ -2621,10 +2821,35 @@ async function doDeploy() {
   const btn = $("deploy-btn"); btn.disabled = true;
   try {
     const r = await api("/api/vllm/deploy", { model: rc.repo, recipe: recipeCollect(), save: true, replace: rc.replace });
-    $("deploy-msg").innerHTML = `<div class="msg ok">${t(rc.replace ? "rcRestarted" : "deployed", r.port)}</div>`;
-    setTimeout(() => { deployDlg.close(); loadVllm(); }, 1500);
-  } catch (e) { $("deploy-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
-  btn.disabled = false;
+    depFollow(r.name, r.port);
+  } catch (e) { $("deploy-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; btn.disabled = false; }
+}
+// 部署进行中：对话框里跟着显示步骤 / 尝试次数 / 自动修正，直到就绪或失败（关掉对话框也行，部署卡片上同样显示）
+function depFollow(name, port) {
+  const me = rc; me.following = name;
+  const tick = async () => {
+    if (rc !== me || !deployDlg.open) { loadVllm(); return; }
+    try { vstat = await api("/api/vllm/status"); renderVllm(); } catch { setTimeout(tick, 3000); return; }
+    const c = vstat.deployments.find(x => x.name === name), d = c?.deploy;
+    if (!d) { $("deploy-msg").innerHTML = `<div class="msg ok">${t(rc.replace ? "rcRestarted" : "deployed", port)}</div>`; return; }
+    const fx = (d.fixes || []).filter(f => f.code !== "tools").map(fixText);
+    if (d.step === "ready") {
+      $("deploy-msg").innerHTML = `<div class="msg ok">${esc(t("depReadyMsg", port))}${fx.length ? "\n" + esc(t("depFixes") + " " + fx.join(", ")) : ""}</div>`;
+      setTimeout(() => { if (rc === me && deployDlg.open) deployDlg.close(); }, 2500);
+      return;
+    }
+    if (d.step === "failed" || d.step === "cancelled") {
+      $("deploy-msg").innerHTML = d.error ? `<div style="margin-top:12px">${depErrHtml(d.error)}</div>` : `<div class="msg info">${t("dstep_cancelled")}</div>`;
+      $("deploy-btn").disabled = false;
+      return;
+    }
+    $("deploy-msg").innerHTML = `<div class="msg info dep-dlg"><span><b>${esc(depStep(d))}</b>${d.attempt ? " · " + esc(t("depAttempt", d.attempt, d.max_attempts)) : ""}` +
+      `${d.image ? ` · <span class="mono">${esc(shortImg(d.image))}</span>` : ""}</span>` +
+      (depPct(d) != null ? `<div class="bar"><i style="width:${depPct(d)}%"></i></div>` : "") +
+      (fx.length ? `<span>${esc(t("depFixes") + " " + fx.join(", "))}</span>` : "") + `<span class="faint">${t("depCloseOk")}</span></div>`;
+    setTimeout(tick, 2000);
+  };
+  tick();
 }
 const tokenDlg = $("hf-token");
 function hfTokenDialog() { $("hf-token-input").value = ""; tokenDlg.showModal(); }

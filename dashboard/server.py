@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Spark Dashboard 后端：DGX Dashboard 的轻量替代。
 # 系统/网络监控 + Ollama / vLLM 模型管理 + Docker 管理，经 Caddy (端口 11000) 统一对外。
-import glob, hashlib, html, pwd, secrets, signal, http.client, json, os, re, shlex, shutil, socket, subprocess, sys, threading, time
+import glob, hashlib, html, math, pwd, secrets, signal, http.client, json, os, re, shlex, shutil, socket, subprocess, sys, threading, time
 import base64, tempfile, urllib.parse, urllib.request, uuid, xml.etree.ElementTree as ET
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote, urlencode
@@ -379,6 +379,13 @@ def strip_tags(s):
     return html.unescape(re.sub(r"<[^>]+>", "", s or "")).strip()
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def strip_ansi(s):
+    return _ANSI.sub("", s or "")
+
+
 SIZE_BADGE = re.compile(r"^(e?\d+(\.\d+)?[bmk]|\d+x\d+(\.\d+)?b)$", re.I)
 
 
@@ -590,12 +597,16 @@ def containers():
     out = []
     for c in docker("GET", "/containers/json?all=1", timeout=5):
         labels = dict(c.get("Labels") or {})
+        if labels.get("spark.probe"):  # 探测镜像能力的临时容器
+            continue
         # 手动 docker run 起来的 vLLM 容器没有 spark.* 标签：按镜像 + "vllm serve <模型>" 命令识别
-        if "spark.vllm" not in labels and "spark.engine" not in labels and c["Image"].startswith(VLLM_IMAGE + ":"):
+        # （列表里的 Command 是 ENTRYPOINT + CMD，所以 ENTRYPOINT 为 `vllm serve` 的镜像也是这个写法）
+        if "spark.vllm" not in labels and "spark.engine" not in labels and is_vllm_ref(c["Image"]):
             m = re.search(r"\bvllm serve (?:--model[ =])?([^\s-]\S*)", c.get("Command") or "")
             if m:
                 labels.update({"spark.vllm": "1", "spark.model": m.group(1), "spark.external": "1"})
         out.append({"id": c["Id"][:12], "name": c["Names"][0].lstrip("/"), "image": c["Image"],
+                    "image_id": c.get("ImageID") or "",
                     "state": c["State"], "status": c["Status"], "created": c["Created"],
                     "labels": labels, "command": c.get("Command") or "",
                     "ports": sorted({p["PublicPort"] for p in c.get("Ports", []) if p.get("PublicPort")})})
@@ -616,11 +627,359 @@ def volumes():
 
 
 # ---------- vLLM ----------
+# 镜像：本地所有 NGC（nvcr.io/nvidia/vllm）与官方（vllm/vllm-openai）vLLM 镜像都是候选。每个镜像的能力（注册表里的架构、
+# 工具 / 推理解析器、`vllm serve --help=all` 的参数、vLLM / transformers 版本、ENTRYPOINT）跑一次镜像导出，按镜像 ID 缓存。
+# 部署时按模型挑镜像：注册表支持该架构的优先（NGC 优先，否则最新的）；都不支持就用官方 vLLM 配方 / README 指定的镜像，
+# 再不行用 vllm/vllm-openai:latest（先确认有 arm64 版本），拉取作为部署的一个可见步骤在后台进行。
+
+VLLM_REPOS = ("nvcr.io/nvidia/vllm", "vllm/vllm-openai", "docker.io/vllm/vllm-openai")
+VLLM_LATEST = "vllm/vllm-openai:latest"
+VLLM_CAPS_DIR = os.path.join(HOME, ".local/share/spark/vllm-caps")
+# 旧版面板手工导出的 26.10 能力文件：新缓存生成前先用它们（只用于这个镜像）
+VLLM_ARGS_FILE = os.path.join(HOME, ".local/share/spark/vllm-args-26.10.txt")
+VLLM_CAPS_FILE = os.path.join(HOME, ".local/share/spark/vllm-caps-26.10.json")
+VLLM_LEGACY_TAG = VLLM_IMAGE + ":26.10-py3"
+
+# 在镜像里运行（不给 GPU、不联网）：打印 @@CAPS@@{json}
+VLLM_PROBE = r'''
+import json, os, re, subprocess
+out = {}
+try:
+    import vllm
+    out["vllm"] = getattr(vllm, "__version__", "")
+except Exception as e:
+    out["vllm_err"] = repr(e)[:300]
+try:
+    import transformers
+    out["transformers"] = transformers.__version__
+    from transformers.models.auto.configuration_auto import CONFIG_MAPPING_NAMES
+    out["model_types"] = sorted(CONFIG_MAPPING_NAMES)
+except Exception as e:
+    out["transformers_err"] = repr(e)[:300]
+try:
+    from vllm.transformers_utils.config import _CONFIG_REGISTRY
+    out["vllm_model_types"] = sorted(_CONFIG_REGISTRY)
+except Exception:
+    pass
+try:
+    from vllm.model_executor.models.registry import ModelRegistry
+    out["archs"] = sorted(ModelRegistry.get_supported_archs())
+except Exception as e:
+    out["archs_err"] = repr(e)[:300]
+for key, mods, cls in (("tool", ("vllm.tool_parsers", "vllm.entrypoints.openai.tool_parsers"), "ToolParserManager"),
+                       ("reasoning", ("vllm.reasoning", "vllm.reasoning_parsers"), "ReasoningParserManager")):
+    for m in mods:
+        try:
+            mgr = getattr(__import__(m, fromlist=[cls]), cls)
+        except Exception:
+            continue
+        names = set()
+        for attr in ("tool_parsers", "reasoning_parsers", "lazy_parsers"):
+            names |= set(getattr(mgr, attr, None) or {})
+        try:
+            names |= set(mgr.list_registered())
+        except Exception:
+            pass
+        out[key] = sorted(names)
+        break
+try:  # 没有 GPU 时自动检测设备会失败：参数列表与设备无关，按 CPU 解析
+    h = subprocess.run(["vllm", "serve", "--help=all"], capture_output=True, text=True, timeout=600,
+                       env=dict(os.environ, VLLM_TARGET_DEVICE="cpu")).stdout
+    args = set()
+    for line in h.splitlines():
+        m = re.match(r"^ {2,6}(-\S.*?)(?: {2,}|$)", line)
+        if m:
+            args.update(re.findall(r"--[a-z0-9][a-z0-9._-]*", m.group(1)))
+    if args:
+        out["args"] = sorted(args)
+    for key, flag in (("tool", "--tool-call-parser"), ("reasoning", "--reasoning-parser")):
+        m = re.search(re.escape(flag) + r" \{([^}]*)\}", h)
+        if m:
+            out[key] = sorted(set(out.get(key) or []) | {x for x in m.group(1).split(",") if x})
+except Exception as e:
+    out["args_err"] = repr(e)[:300]
+print("@@CAPS@@" + json.dumps(out))
+'''
+
+
+def is_vllm_ref(ref):
+    return any((ref or "").startswith(r + ":") for r in VLLM_REPOS)
+
+
+def vllm_images():
+    """本地 vLLM 镜像，新的在前：[{ref, tags, id, created, ngc}]。"""
+    out = []
+    for i in docker("GET", "/images/json", timeout=10):
+        tags = [t for t in (i.get("RepoTags") or []) if is_vllm_ref(t)]
+        if tags:
+            out.append({"ref": tags[0], "tags": tags, "id": i["Id"], "created": i.get("Created") or 0,
+                        "ngc": tags[0].startswith(VLLM_IMAGE + ":"), "size": i.get("Size") or 0})
+    return sorted(out, key=lambda x: -x["created"])
+
 
 def vllm_image():
-    """本地已有的最新 NGC vLLM 镜像，没有则返回默认版本。"""
-    tags = sorted(t.split(":")[1] for i in images() for t in i["tags"] if t.startswith(VLLM_IMAGE + ":"))
-    return (VLLM_IMAGE + ":" + tags[-1], True) if tags else (VLLM_IMAGE + ":" + VLLM_DEFAULT_TAG, False)
+    """默认的 vLLM 镜像（最新的本地 NGC 镜像，没有 NGC 就用最新的 vLLM 镜像）；本地一个都没有返回默认 NGC 版本。"""
+    try:
+        imgs = vllm_images()
+    except Exception:
+        imgs = []
+    ngc = [i for i in imgs if i["ngc"]]
+    best = (ngc or imgs or [None])[0]
+    return (best["ref"], True) if best else (VLLM_IMAGE + ":" + VLLM_DEFAULT_TAG, False)
+
+
+def image_inspect(ref):
+    """本地镜像的 inspect 结果，不在本地返回 None。"""
+    try:
+        return docker("GET", f"/images/{quote(ref, safe='')}/json", timeout=10)
+    except Exception:
+        return None
+
+
+def image_entrypoint(ref):
+    info = image_inspect(ref) or {}
+    return list((info.get("Config") or {}).get("Entrypoint") or [])
+
+
+_caps_mem = {}           # 镜像 ID -> 能力
+_probe_threads = {}      # 镜像 ID -> 正在探测的线程
+_probe_lock = threading.Lock()
+_probe_sem = threading.Semaphore(1)  # 一次只探测一个镜像（每个要加载 torch，占几 GB 内存）
+
+
+def _caps_path(iid):
+    return os.path.join(VLLM_CAPS_DIR, iid.split(":")[-1][:20] + ".json")
+
+
+def caps_cached(iid):
+    """已生成的镜像能力（不触发探测）。"""
+    if not iid:
+        return None
+    if iid in _caps_mem:
+        return _caps_mem[iid]
+    d = _read_json(_caps_path(iid))
+    if isinstance(d, dict):
+        _caps_mem[iid] = d
+        return d
+    return None
+
+
+def _legacy_caps(info):
+    """旧版面板为 26.10 镜像导出的能力文件：新缓存生成前先用它。"""
+    if VLLM_LEGACY_TAG not in (info.get("RepoTags") or []):
+        return None
+    args = read_file(VLLM_ARGS_FILE).split()
+    old = _read_json(VLLM_CAPS_FILE) or {}
+    if not args and not old:
+        return None
+    return {"args": args, "archs": old.get("archs") or [], "tool": old.get("tool") or [],
+            "reasoning": old.get("reasoning") or [], "partial": True, "image_id": info["Id"], "ref": VLLM_LEGACY_TAG}
+
+
+def _probe_run(iid, ref):
+    with _probe_sem:
+        if (caps_cached(iid) or {}).get("archs") and not caps_cached(iid).get("partial") and not caps_cached(iid).get("error"):
+            return
+        caps, cid = {}, None
+        try:
+            body = {"Image": ref, "Entrypoint": ["python3", "-c", VLLM_PROBE], "Cmd": [], "Env": ["HF_HUB_OFFLINE=1"],
+                    "Labels": {"spark.probe": "1"}, "HostConfig": {"NetworkMode": "none"}}
+            cid = docker("POST", "/containers/create", body)["Id"]
+            docker("POST", f"/containers/{cid}/start")
+            docker("POST", f"/containers/{cid}/wait", timeout=900)
+            out = demux_logs(docker("GET", f"/containers/{cid}/logs?stdout=1&stderr=1&tail=50", raw=True, timeout=30))
+            m = re.search(r"@@CAPS@@(\{.*\})", out)
+            caps = json.loads(m.group(1)) if m else {"error": (out.strip().splitlines() or ["no output"])[-1][:300]}
+            if not caps.get("archs") and not caps.get("error"):
+                caps["error"] = caps.get("archs_err") or caps.get("vllm_err") or "no model registry found"
+        except Exception as e:
+            caps = {"error": str(e)[:300]}
+        finally:
+            if cid:
+                try:
+                    docker("DELETE", f"/containers/{cid}?force=1")
+                except Exception:
+                    pass
+        info = image_inspect(ref) or {}
+        caps.update(image_id=iid, ref=ref, tags=info.get("RepoTags") or [ref], generated=time.time(),
+                    entrypoint=(info.get("Config") or {}).get("Entrypoint") or [])
+        _write_json(_caps_path(iid), caps)
+        _caps_mem[iid] = caps
+
+
+def _probe_start(iid, ref):
+    with _probe_lock:
+        t = _probe_threads.get(iid)
+        if t and t.is_alive():
+            return t
+        t = threading.Thread(target=_probe_run, args=(iid, ref), daemon=True)
+        _probe_threads[iid] = t
+        t.start()
+        return t
+
+
+def probing(iid):
+    t = _probe_threads.get(iid)
+    return bool(t and t.is_alive())
+
+
+def image_caps(ref, wait=False):
+    """镜像能力。没有（或只有旧版的部分能力）时后台探测：wait=False 先返回已有的（可能是 None），wait=True 等探测完。
+    探测失败的镜像一天内不再自动重试（wait=True 时重试）。镜像不在本地返回 None。"""
+    info = image_inspect(ref)
+    if not info:
+        return None
+    iid = info["Id"]
+    caps = caps_cached(iid)
+    if caps and not caps.get("partial") and not caps.get("error"):
+        return caps
+    if caps and caps.get("error") and not wait and time.time() - caps.get("generated", 0) < 86400:
+        return None
+    if not caps or caps.get("error"):
+        legacy = _legacy_caps(info)
+        caps = legacy or caps
+    t = _probe_start(iid, ref)
+    if wait:
+        t.join(900)
+        caps = caps_cached(iid) or caps
+    return caps if caps and not caps.get("error") else None
+
+
+def caps_sets(caps):
+    """(参数, 架构, 工具解析器, 推理解析器) 集合；能力未知时都是空集（= 不检查）。"""
+    c = caps or {}
+    return set(c.get("args") or []), set(c.get("archs") or []), set(c.get("tool") or []), set(c.get("reasoning") or [])
+
+
+def images_view():
+    """面板「引擎」卡片：本地 vLLM 镜像与能力探测状态（顺便为还没有能力缓存的镜像启动探测）。"""
+    out = []
+    try:
+        imgs = vllm_images()
+    except Exception:
+        return out
+    for im in imgs:
+        caps = caps_cached(im["id"])
+        if not caps or caps.get("partial") or (caps.get("error") and time.time() - caps.get("generated", 0) > 86400):
+            image_caps(im["ref"])
+        caps = caps_cached(im["id"]) or {}
+        out.append({"ref": im["ref"], "tags": im["tags"], "id": im["id"].split(":")[-1][:12], "created": im["created"],
+                    "ngc": im["ngc"], "size": im["size"], "vllm": caps.get("vllm"), "transformers": caps.get("transformers"),
+                    "archs": len(caps.get("archs") or []), "probing": probing(im["id"]),
+                    "error": caps.get("error") if not caps.get("partial") else None})
+    return out
+
+
+def _arch_level(caps, cfg):
+    """镜像对模型架构的支持：2 = 在 vLLM 注册表里；1 = 注册表没有但 transformers 认识这个 model_type（走 Transformers 后端，
+    可能能跑）；0 = 都不认识；None = 镜像能力未知。"""
+    if not caps:
+        return None
+    archs = cfg.get("architectures") or []
+    if not archs:
+        return 1
+    if set(archs) & set(caps.get("archs") or []):
+        return 2
+    mt = cfg.get("model_type")
+    if mt and (mt in (caps.get("model_types") or []) or mt in (caps.get("vllm_model_types") or [])):
+        return 1
+    return 0
+
+
+_README_IMAGE = re.compile(r"\b((?:nvcr\.io/nvidia/vllm|(?:docker\.io/)?vllm/vllm-openai):[\w][\w.-]*)")
+
+
+def readme_image(text):
+    m = _README_IMAGE.search(text or "")
+    return m.group(1) if m else None
+
+
+def rank_images(imgs, caps_of, cfg, want_tool=None, exclude=()):
+    """给本地镜像打分：(架构支持级别, 有推荐的工具解析器, 是 NGC, 创建时间)。返回 [(分数, 镜像, 能力)]，能力未知的不在内。"""
+    out = []
+    for im in imgs:
+        if im["ref"] in exclude or any(t in exclude for t in im["tags"]):
+            continue
+        caps = caps_of(im)
+        lvl = _arch_level(caps, cfg)
+        if lvl is None:
+            continue
+        tool_ok = bool(not want_tool or want_tool in (caps.get("tool") or []))
+        out.append(((lvl, tool_ok, im["ngc"], im["created"]), im, caps))
+    return sorted(out, key=lambda x: x[0], reverse=True)
+
+
+def vllm_pick_image(cfg, want_tool=None, official=None, readme_text="", image=None, wait=False, exclude=(),
+                    imgs=None, caps_of=None):
+    """为模型挑 vLLM 镜像。返回 {image, why, local, caps, notes}；why：
+    recipe（配方里指定）/ registry（注册表支持该架构）/ official（官方配方指定）/ readme / transformers（Transformers 后端）/
+    latest（都不支持，用最新版）/ pending（镜像能力还在探测）/ default（本地没有 vLLM 镜像）。"""
+    if imgs is None:
+        try:
+            imgs = vllm_images()
+        except Exception:
+            imgs = []
+    caps_of = caps_of or (lambda im: image_caps(im["ref"], wait=wait))
+    notes = []
+
+    def local(ref):
+        return next((im for im in imgs if ref in im["tags"]), None)
+
+    def result(ref, why):
+        im = local(ref)
+        caps = caps_of(im) if im else None
+        return {"image": ref, "why": why, "local": bool(im) or bool(image_inspect(ref) if why == "recipe" else False),
+                "caps": caps, "notes": notes}
+    if image:
+        r = result(image, "recipe")
+        if r["local"] and not r["caps"]:
+            r["caps"] = image_caps(image, wait=wait)
+        lvl = _arch_level(r["caps"], cfg)
+        if lvl == 0:
+            notes.append(f"warn:{image} (set in the recipe) does not list {(cfg.get('architectures') or ['?'])[0]} in its model registry")
+        return r
+    ranked = rank_images(imgs, caps_of, cfg, want_tool, exclude)
+    pending = any(caps_of(im) is None for im in imgs if im["ref"] not in exclude)
+    if ranked and ranked[0][0][0] == 2:
+        best = ranked[0]
+        if want_tool and not best[0][1]:
+            notes.append(f"warn:no local image that supports this architecture has the {want_tool} tool parser")
+        return {"image": best[1]["ref"], "why": "registry", "local": True, "caps": best[2], "notes": notes}
+    arch = (cfg.get("architectures") or ["?"])[0]
+    off = (official or {}).get("image")
+    if off and not is_vllm_ref(off):
+        notes.append(f"info:the official recipe uses {off} — not an official vLLM image, so it is not used automatically "
+                     f"(set it as the recipe image to use it)")
+        off = None
+    for why, ref in (("official", off), ("readme", readme_image(readme_text))):
+        if ref and ref not in exclude:
+            if not pending or local(ref):
+                notes.append(f"info:no local vLLM image lists {arch} — using {ref} from the {'official vLLM recipe' if why == 'official' else 'model README'}")
+                return result(ref, why)
+    if ranked and ranked[0][0][0] == 1:
+        notes.append(f"warn:no local vLLM image lists {arch} in its registry — trying the Transformers backend of {ranked[0][1]['ref']}")
+        return {"image": ranked[0][1]["ref"], "why": "transformers", "local": True, "caps": ranked[0][2], "notes": notes}
+    if pending:
+        cand = [im for im in imgs if im["ref"] not in exclude]
+        ngc = [im for im in cand if im["ngc"]]
+        if cand:
+            im = (ngc or cand)[0]
+            notes.append("info:still checking which local vLLM images support this model — the choice is confirmed when you deploy")
+            return {"image": im["ref"], "why": "pending", "local": True, "caps": caps_of(im), "notes": notes}
+    if imgs and VLLM_LATEST not in exclude and cfg.get("architectures"):
+        notes.append(f"warn:no local vLLM image supports {arch} — will download {VLLM_LATEST}")
+        return result(VLLM_LATEST, "latest")
+    if imgs:
+        cand = [im for im in imgs if im["ref"] not in exclude] or imgs
+        im = ([x for x in cand if x["ngc"]] or cand)[0]
+        return {"image": im["ref"], "why": "default", "local": True, "caps": caps_of(im), "notes": notes}
+    return {"image": VLLM_IMAGE + ":" + VLLM_DEFAULT_TAG, "why": "default", "local": False, "caps": None, "notes": notes}
+
+
+def remote_platforms(ref):
+    """镜像在仓库里有哪些平台（Docker 的 distribution 接口）：['linux/arm64', ...]；查不到抛异常。"""
+    d = docker("GET", f"/distribution/{quote(ref, safe='')}/json", timeout=30)
+    return [f"{p.get('os')}/{p.get('architecture')}" for p in d.get("Platforms") or []]
 
 
 def free_port(start=8000):
@@ -634,9 +993,36 @@ def free_port(start=8000):
     raise RuntimeError("no free port")
 
 
-def _vllm_body(repo, recipe, port, image, served=None):
-    """按（已套上工具调用保证的）配方生成容器参数。"""
-    args = ["vllm", "serve", repo, "--host", "0.0.0.0", "--port", "8000",
+def serve_cmd(entry, args):
+    """按镜像的 ENTRYPOINT 生成容器参数：ENTRYPOINT 已是 `vllm serve` 的只给参数；NGC 这类转发 "$@" 的入口脚本
+    （或没有 ENTRYPOINT）加上 `vllm serve`；其他入口直接把 ENTRYPOINT 改成 `vllm serve`。args = [模型, 参数...]。"""
+    entry = list(entry or [])
+    if entry[-2:] == ["vllm", "serve"] or entry[-1:] == ["vllm serve"]:
+        return {"Cmd": list(args)}
+    if not entry or any(re.search(r"entrypoint|tini|dumb-init", os.path.basename(x)) for x in entry[:1]):
+        return {"Cmd": ["vllm", "serve"] + list(args)}
+    return {"Entrypoint": ["vllm", "serve"], "Cmd": list(args)}
+
+
+def serve_split(cmd, entry=None):
+    """容器命令（ENTRYPOINT + CMD）-> (模型, 模型后面的参数)。认得 `vllm serve <模型>`、`serve <模型>`、
+    ENTRYPOINT 是 `vllm serve` 时以模型开头的 CMD，以及 `--model X`。"""
+    toks = list(entry or []) + list(cmd or [])
+    if len(toks) == 1 and " " in toks[0]:
+        toks = toks[0].split()
+    i = next((k for k, t in enumerate(toks) if t == "serve" and (k == 0 or os.path.basename(toks[k - 1]) == "vllm")), None)
+    rest = toks[i + 1:] if i is not None else list(cmd or [])
+    if rest and not _is_flag(rest[0]):
+        return rest[0], rest[1:]
+    items = args_items(rest)
+    model = arg_get(items, "--model")
+    return (model if isinstance(model, str) else None), rest
+
+
+def _vllm_body(repo, recipe, port, image, served=None, entry=None):
+    """按（已套上工具调用保证的）配方生成容器参数。重启策略先是 no：起不来就直接退出，由部署监视线程判断原因、
+    自动修正后重试；健康检查通过后才改成 unless-stopped。"""
+    args = [repo, "--host", "0.0.0.0", "--port", "8000",
             "--gpu-memory-utilization", str(float(recipe.get("gpu_mem") or 0.4)),
             "--served-model-name", served or repo]
     # 没指定就让 vLLM 按分到的显存自动选能放下的最大上下文（否则显存给得少时会因 KV cache 不够起不来）
@@ -648,41 +1034,65 @@ def _vllm_body(repo, recipe, port, image, served=None):
     token = read_file(HF_TOKEN_FILE)
     if token:
         env.append(f"HF_TOKEN={token}")
-    return {"Image": image, "Cmd": args, "Env": env,
+    body = {"Image": image, "Env": env,
             "Labels": {"spark.vllm": "1", "spark.model": repo},
             "ExposedPorts": {"8000/tcp": {}},
             "HostConfig": {"PortBindings": {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}]},
                            "Binds": [f"{HF_CACHE}:/root/.cache/huggingface"],
                            "DeviceRequests": [{"Driver": "nvidia", "Count": -1, "Capabilities": [["gpu"]]}],
-                           "IpcMode": "host", "RestartPolicy": {"Name": "unless-stopped"},
+                           "IpcMode": "host", "RestartPolicy": {"Name": "no"},
                            "Ulimits": [{"Name": "memlock", "Soft": -1, "Hard": -1}]}}
+    body.update(serve_cmd(image_entrypoint(image) if entry is None else entry, args))
+    return body
 
 
 def _deploy_recipe(spec):
     """部署请求里的配方：新写法 {recipe: {...}}，兼容旧写法 {gpu_mem, max_len, extra, env}；都没有就用已保存 / 推荐的配方。"""
     if isinstance(spec.get("recipe"), dict):
         return spec["recipe"]
-    if any(k in spec for k in ("gpu_mem", "extra", "args", "max_len", "env")):
-        return {k: spec.get(k) for k in ("gpu_mem", "max_len", "max_num_seqs", "args", "extra", "env") if k in spec}
+    if any(k in spec for k in ("gpu_mem", "extra", "args", "max_len", "env", "image")):
+        return {k: spec.get(k) for k in ("gpu_mem", "max_len", "max_num_seqs", "args", "extra", "env", "image") if k in spec}
     return None
 
 
+def spark_vllm(labels):
+    """面板建的 vLLM 部署容器（可以由面板删除 / 重建）。"""
+    return (labels or {}).get("spark.vllm") == "1"
+
+
+def _ctr_name(repo):
+    return "vllm-" + re.sub(r"[^a-z0-9]+", "-", repo.lower()).strip("-")[:50]
+
+
 def vllm_deploy(spec):
+    """开始部署（立即返回）：选镜像、拉取、启动、观察、失败时自动修正重试都在后台线程里，进度见 vllm_deployments 的 deploy。"""
     repo = _repo_ok(spec["model"])
     if spec.get("replace"):
         return vllm_redeploy(spec["replace"], _deploy_recipe(spec), save=spec.get("save", True))
-    image, _ = vllm_image()
-    port = free_port()
     recipe = _deploy_recipe(spec)
-    prof = vllm_profile(repo)
+    name = _ctr_name(repo)
+    if (_deploys.get(name) or {}).get("step") in DEPLOY_ACTIVE:
+        raise RuntimeError(f"{repo} is already being deployed")
+    try:
+        old = docker("GET", f"/containers/{quote(name)}/json", timeout=10)
+    except RuntimeError:
+        old = None
+    if old:
+        if old["State"].get("Running") or old["State"].get("Restarting"):
+            raise RuntimeError(f"{repo} is already deployed ({name}) — use Restart with recipe to change it")
+        if not spark_vllm(old["Config"].get("Labels")):
+            raise RuntimeError(f"a container named {name} already exists")
+        docker("DELETE", f"/containers/{quote(name)}?force=1")  # 上次失败留下的容器
+    port = free_port()
+    image = recipe_image(repo, recipe)
+    prof = vllm_profile(repo, image=image)
     if recipe is not None and spec.get("save"):
         recipe_save(repo, recipe, prof)  # 从配方编辑器部署：这次的改动就是这个模型的配方
-    eff, fixes = recipe_effective(repo, prof, recipe)
-    body = _vllm_body(repo, eff, port, image)
-    name = "vllm-" + re.sub(r"[^a-z0-9]+", "-", repo.lower()).strip("-")[:50]
-    out = {**create_and_start(body, name), "port": port, "fixes": fixes}
+    _, fixes = recipe_effective(repo, prof, recipe)
+    eff, _ = recipe_effective(repo, prof, recipe, tools=False)
+    st = deploy_start(repo, name, port, eff, prof, save=bool(spec.get("save")))
     _opencode_soon()
-    return out
+    return {"name": name, "port": port, "fixes": fixes, "image": st["image"], "deploy": deploy_view(st)}
 
 
 def _ctr_port(info):
@@ -694,48 +1104,42 @@ def _ctr_port(info):
 
 
 def vllm_redeploy(cid, recipe=None, save=True):
-    """按模型配方重建一个 vLLM 部署：保留端口和对外模型名。先停旧容器（释放内存和端口），新容器起不来就恢复旧的。"""
+    """按模型配方重建一个 vLLM 部署：保留端口和对外模型名。新镜像先拉好；然后停掉旧容器（释放内存和端口）、改名留着，
+    新容器健康检查通过才删掉旧的，最终起不来就恢复旧的。镜像：本次 / 已保存配方指定的 → 原容器的镜像（支持该架构时）→ 自动挑选。"""
     info = docker("GET", f"/containers/{quote(cid)}/json", timeout=10)
     cmd = info["Config"].get("Cmd") or []
     labels = info["Config"].get("Labels") or {}
     if labels.get("spark.engine"):
         raise RuntimeError("only vLLM deployments can be restarted with a recipe")
-    repo = labels.get("spark.model")
-    if not repo and "serve" in cmd:
-        repo = cmd[cmd.index("serve") + 1]
+    repo = labels.get("spark.model") or serve_split(cmd, info["Config"].get("Entrypoint"))[0]
     repo = _repo_ok(repo)
     if not _snapshot(repo):
         raise RuntimeError(f"{repo} is not in the local Hugging Face cache, so it can't be recreated from a recipe")
+    name = info["Name"].lstrip("/")
+    if (_deploys.get(name) or {}).get("step") in DEPLOY_ACTIVE:
+        raise RuntimeError(f"{repo} is already being deployed")
     port = _ctr_port(info) or free_port()
-    served = arg_get(args_items(cmd), "--served-model-name")
-    prof = _replace_profile(repo, info)
+    served = arg_get(args_items(serve_split(cmd, info["Config"].get("Entrypoint"))[1]), "--served-model-name")
+    image = recipe_image(repo, recipe)
+    if not image:  # 原容器的镜像：只要它支持这个架构（或还不知道）就继续用
+        cur = info["Config"]["Image"]
+        lvl = _arch_level(image_caps(cur), _model_cfg(_snapshot(repo)))
+        image = cur if lvl != 0 and image_inspect(cur) else None
+    prof = _replace_profile(repo, info, image)
     if recipe is not None and save:
         recipe_save(repo, recipe, prof)
-    eff, fixes = recipe_effective(repo, prof, recipe)
-    image = info["Config"]["Image"] if info["Config"]["Image"].startswith(VLLM_IMAGE + ":") else vllm_image()[0]
-    body = _vllm_body(repo, eff, port, image, served if isinstance(served, str) else None)
-    name = info["Name"].lstrip("/")
-    old = f"{name}-old-{int(time.time())}"
-    if info["State"].get("Running"):
-        docker("POST", f"/containers/{quote(cid)}/stop?t=30", timeout=120)
-    docker("POST", f"/containers/{quote(cid)}/rename?name={quote(old)}")
-    try:
-        out = create_and_start(body, name)
-    except Exception as e:
-        try:
-            docker("DELETE", f"/containers/{quote(name)}?force=1")
-        except Exception:
-            pass
-        docker("POST", f"/containers/{quote(cid)}/rename?name={quote(name)}")
-        if info["State"].get("Running"):
-            docker("POST", f"/containers/{quote(cid)}/start")
-        raise RuntimeError(f"recreate failed, the old deployment was restored: {e}")
-    docker("DELETE", f"/containers/{quote(cid)}?force=1")
+    _, fixes = recipe_effective(repo, prof, recipe)
+    eff, _ = recipe_effective(repo, prof, recipe, tools=False)
+    if image and not eff.get("image"):
+        eff["image"] = image
+    replace = {"id": info["Id"], "name": name, "was_running": bool(info["State"].get("Running") or info["State"].get("Restarting"))}
+    st = deploy_start(repo, name, port, eff, prof, save=bool(save and recipe is not None),
+                      served=served if isinstance(served, str) else None, replace=replace)
     _opencode_soon()
-    return {**out, "port": port, "fixes": fixes, "replaced": cid}
+    return {"name": name, "port": port, "fixes": fixes, "image": st["image"], "replaced": cid, "deploy": deploy_view(st)}
 
 
-def _replace_profile(repo, info):
+def _replace_profile(repo, info, image=None):
     """要替换的部署正占着的内存在重建时会释放：推荐值按释放后的可用内存算。"""
     total, _ = _mem_info()
     util = 0
@@ -744,7 +1148,7 @@ def _replace_profile(repo, info):
             util = float(arg_get(args_items(info["Config"].get("Cmd") or []), "--gpu-memory-utilization") or 0)
         except ValueError:
             pass
-    return vllm_profile(repo, freed=int(util * total), exclude=info["Id"][:12])
+    return vllm_profile(repo, freed=int(util * total), exclude=info["Id"][:12], image=image)
 
 
 def _opencode_soon():
@@ -800,38 +1204,48 @@ def _local_readme(repo):
     return ""
 
 
-def _guess_flags(repo):
-    n = repo.lower()
-    rules = [  # (名称匹配, 工具解析器, 推理解析器)
-        (r"qwen3[.-]?coder", "qwen3_coder", None),
-        (r"qwen3\.[5-9]|qwen3-next|qwen3\.\d+-flash", "qwen3_coder", "qwen3"),  # 对话模板是 <function=...> 格式
-        (r"qwen3", "hermes", "qwen3"),
-        (r"qwen2|qwq", "hermes", None),
-        (r"gpt-oss", "openai", "openai_gptoss"),
-        (r"llama-?4", "llama4_pythonic", None),
-        (r"llama-?3", "llama3_json", None),
-        (r"mistral|ministral|devstral|magistral", "mistral", None),
-        (r"deepseek-v4\.1", "deepseek_v41", "deepseek_v41"),
-        (r"deepseek-v4", "deepseek_v4", "deepseek_v4"),
-        (r"deepseek-v3\.[12]", "deepseek_v31", "deepseek_v3"),
-        (r"glm-?4\.[56]", "glm45", "glm45"),
-        (r"glm-?(4\.7|5)", "glm47", "glm47"),
-        (r"gemma-?4", "gemma4", "gemma4"),
-        (r"kimi-k3", "kimi_k3", "kimi_k3"),
-        (r"kimi-k2", "kimi_k2", "kimi_k2"),
-        (r"minimax-m3", "minimax_m3", "minimax_m3"),
-        (r"minimax-m2", "minimax_m2", "minimax_m2"),
-        (r"nemotron", "hermes", "nemotron_v3"),
-        (r"granite", "granite", None),
-    ]
-    for pat, tool, reason in rules:
-        if re.search(pat, n):
-            return tool, reason
-    return "hermes", None
+GUESS_RULES = [  # (模型名 / model_type 匹配, 工具解析器, 推理解析器)
+    (r"qwen4", "qwen4", "qwen4"),
+    (r"qwen3[.-]?coder", "qwen3_coder", None),
+    (r"qwen3\.[5-9]|qwen3-next|qwen3\.\d+-flash|qwen3_next|qwen3_5", "qwen3_coder", "qwen3"),  # 对话模板是 <function=...> 格式
+    (r"qwen3", "hermes", "qwen3"),
+    (r"qwen2|qwq", "hermes", None),
+    (r"gpt-oss|gpt_oss", "openai", "openai_gptoss"),
+    (r"llama-?4", "llama4_pythonic", None),
+    (r"llama-?3", "llama3_json", None),
+    (r"mistral|ministral|devstral|magistral", "mistral", None),
+    (r"deepseek-v4\.1", "deepseek_v41", "deepseek_v41"),
+    (r"deepseek-v4|deepseek_v4", "deepseek_v4", "deepseek_v4"),
+    (r"deepseek-v3\.[12]", "deepseek_v31", "deepseek_v3"),
+    (r"glm-?4\.[56]", "glm45", "glm45"),
+    (r"glm-?(4\.7|5)", "glm47", "glm47"),
+    (r"gemma-?4", "gemma4", "gemma4"),
+    (r"kimi-k3", "kimi_k3", "kimi_k3"),
+    (r"kimi-k2", "kimi_k2", "kimi_k2"),
+    (r"minimax-m3", "minimax_m3", "minimax_m3"),
+    (r"minimax-m2", "minimax_m2", "minimax_m2"),
+    (r"nemotron", "hermes", "nemotron_v3"),
+    (r"granite", "granite", None),
+]
 
 
-def vllm_recommend(repo):
-    """从模型 README（本地 → 原始模型）读取推荐的解析器，读不到再按模型名推断。"""
+def guess_rule(repo, model_type=""):
+    """按模型名（再按 config 的 model_type）匹配已知家族：(工具解析器, 推理解析器)；不认识返回 None。"""
+    for probe in (repo.lower(), str(model_type or "").lower()):
+        if not probe:
+            continue
+        for pat, tool, reason in GUESS_RULES:
+            if re.search(pat, probe):
+                return tool, reason
+    return None
+
+
+def _guess_flags(repo, model_type=""):
+    return guess_rule(repo, model_type) or ("hermes", None)
+
+
+def vllm_recommend(repo, cfg=None, official=None):
+    """推荐的解析器：模型 README（本地 → 网上）→ 原始模型 README → 官方 vLLM 配方 → 按模型名 / model_type 推断。"""
     text = _local_readme(repo)
     if not text:
         try:
@@ -849,7 +1263,11 @@ def vllm_recommend(repo):
         except Exception:
             pass
     if not tool:
-        gtool, greason = _guess_flags(repo)
+        off = official if official is not None else official_recipe(repo, text, cfg)
+        if off and off.get("tool"):
+            tool, reason, source = off["tool"], reason or off.get("reasoning"), "official"
+    if not tool:
+        gtool, greason = _guess_flags(repo, (cfg or {}).get("model_type"))
         tool, reason, source = gtool, reason or greason, "guess"
     args = f"--enable-auto-tool-choice --tool-call-parser {tool}"
     if reason:
@@ -858,27 +1276,225 @@ def vllm_recommend(repo):
 
 
 # ---------- vLLM 部署配置：按模型给出正确的默认参数 ----------
-# 来源（按优先级）：README 里最适合单机的 `vllm serve` 命令（提到 DGX/RTX Spark、GB10 的优先）→ 对话模板 / config.json 推断。
-# 参数、解析器、架构都对照当前 vLLM 镜像实际支持的列表（vllm-args-*.txt / vllm-caps-*.json，由 `vllm serve --help=all`
-# 与注册表导出）；预留显存 = 权重 + KV cache 预算 + 运行开销，并且不超过当前可用内存。
+# 来源（按优先级）：README 里提到 DGX / RTX Spark 的 `vllm serve` 命令 → 官方 vLLM 配方（recipes.vllm.ai，选与下载的
+# 仓库一致的变体、同代 GPU 的单卡配置）→ README 里其他单机命令 → 对话模板 / config.json / 模型名推断。
+# 参数、解析器、架构都对照所选镜像实际支持的列表；再按本机硬件规则调整（如 SM12x 没有 NVFP4 KV cache 内核）。
+# 预留显存 = 权重 + KV cache 预算 + 运行开销，并且不超过当前可用内存；实际跑起来不够时由部署监视线程自动调整。
 
-VLLM_ARGS_FILE = os.path.join(HOME, ".local/share/spark/vllm-args-26.10.txt")
-VLLM_CAPS_FILE = os.path.join(HOME, ".local/share/spark/vllm-caps-26.10.json")
 # 面板自己管理、或单卡上没意义的参数
 VLLM_MANAGED = {"--host", "--port", "--served-model-name", "--gpu-memory-utilization", "--tensor-parallel-size", "-tp",
                 "--data-parallel-size", "-dp", "--pipeline-parallel-size", "-pp", "--enable-expert-parallel",
                 "--max-model-len", "--api-key", "--download-dir", "--uvicorn-log-level"}
 GIB = 2 ** 30
+TOOL_FLAGS = ("--enable-auto-tool-choice", "--tool-call-parser")  # 聊天模型永远保留（换成支持的解析器，不删）
+
+# ---- 官方 vLLM 配方（recipes.vllm.ai）：每个配方页面加 .json 就是机器可读的版本，查询参数选硬件 / 变体 / 策略 ----
+OFFICIAL_URL = "https://recipes.vllm.ai"
+OFFICIAL_DIR = os.path.join(HOME, ".local/share/spark/vllm-official")
+OFFICIAL_HW = ("dgx_spark_gb10", "rtx_pro_6000", "rtx_5090")  # 与本机同代（SM12x、单卡）的硬件配置，按顺序优先
+_QUANT_SFX = re.compile(r"[-_.](?:fp8(?:[-_](?:dynamic|block|static))?|nvfp4|mxfp4|fp4|awq|gptq(?:[-_]int[48])?|int[48]|"
+                        r"w4a16|w8a8|bf16|fp16)$", re.I)
+_official_fail = {}  # 仓库 -> 上次联网失败的时间（离线时别每次都等超时）
 
 
-def _vllm_caps():
-    args = set(read_file(VLLM_ARGS_FILE).split())
+def _official_get(path):
+    """GET recipes.vllm.ai 的 JSON；404 返回 None，其他错误抛出。"""
     try:
-        with open(VLLM_CAPS_FILE) as f:
-            caps = json.load(f)
-    except (OSError, ValueError):
-        caps = {}
-    return args, set(caps.get("archs") or []), set(caps.get("tool") or []), set(caps.get("reasoning") or [])
+        return json.loads(fetch(OFFICIAL_URL + path, timeout=8, headers={"Accept": "application/json"}))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+    except ValueError:
+        return None
+
+
+def official_ids(repo, readme=""):
+    """可能的官方配方 ID：README 里的 recipes.vllm.ai 链接 → 仓库本身 → 去掉量化后缀 → README 的 base_model。"""
+    ids = []
+    for m in re.finditer(r"recipes\.vllm\.ai/([\w-]+/[\w.-]+)", readme or ""):
+        ids.append(re.sub(r"\.(md|json)$", "", m.group(1).rstrip(".")))
+    org, name = repo.split("/", 1)
+    ids.append(repo)
+    stripped = name
+    while _QUANT_SFX.search(stripped):
+        stripped = _QUANT_SFX.sub("", stripped)
+    ids.append(f"{org}/{stripped}")
+    base = re.search(r"^base_model:\s*\n?\s*-?\s*([\w.-]+/[\w.-]+)", readme or "", re.M)
+    if base:
+        ids.append(base.group(1))
+        b_org, b_name = base.group(1).split("/", 1)
+        ids.append(f"{b_org}/{_QUANT_SFX.sub('', b_name)}")
+    out = []
+    for i in ids:
+        if re.fullmatch(r"[\w-]+/[\w.-]+", i) and i not in out:
+            out.append(i)
+    return out
+
+
+def model_precision(cfg, repo):
+    """checkpoint 的精度（与官方配方变体的 precision 对应）。"""
+    q = (cfg or {}).get("quantization_config") or {}
+    meth = str(q.get("quant_method") or "").lower()
+    algo = json.dumps(q).lower()
+    if "nvfp4" in algo or meth == "modelopt_fp4":
+        return "nvfp4"
+    if "mxfp4" in algo or meth == "mxfp4":
+        return "mxfp4"
+    if meth in ("fp8", "compressed-tensors") and "fp8" in algo or meth == "fp8":
+        return "fp8"
+    if meth in ("awq", "gptq"):
+        return meth
+    m = re.search(r"(nvfp4|mxfp4|fp8|awq|gptq|int4|int8|bf16)", repo.lower())
+    return m.group(1) if m else "bf16"
+
+
+def official_pick(d, repo, cfg, get):
+    """从一个官方配方（.json）里挑与本地仓库一致的变体与同代硬件的单卡命令。get(path) 取 JSON。"""
+    rid = d.get("hf_id") or (d.get("model") or {}).get("model_id")
+    variants = d.get("variants") or {}
+    var = next((k for k, v in variants.items() if str(v.get("model_id") or rid).lower() == repo.lower()), None)
+    exact = var is not None
+    if not exact:
+        prec = model_precision(cfg, repo)
+        var = next((k for k, v in variants.items() if v.get("precision") == prec), None) or \
+            ("default" if "default" in variants else next(iter(variants), None))
+    if not var:
+        return None
+    status = (d.get("meta") or {}).get("hardware") or {}
+    by_hw = (d.get("recommended_command") or {}).get("by_hardware") or {}
+    cmd = None
+    for hw in OFFICIAL_HW:
+        if hw in by_hw and status.get(hw) != "unsupported":
+            r = get(f"/{rid}.json?hardware={hw}&variant={quote(var)}&strategy=single_node_tp")
+            if isinstance(r, dict) and r.get("hardware") == hw and r.get("variant") == var and r.get("argv"):
+                cmd = r
+                break
+    if not cmd:
+        r = get(f"/{rid}.json?variant={quote(var)}&strategy=single_node_tp")
+        if isinstance(r, dict) and r.get("variant") == var and r.get("argv"):
+            cmd = r
+    rc = d.get("recommended_command") or {}
+    if not cmd and rc.get("variant") == var and rc.get("argv"):
+        cmd = rc
+    if not cmd:
+        return None
+    argv = list(cmd["argv"])
+    i = next((k for k, t in enumerate(argv) if t == "serve"), None)
+    args = argv[i + 2:] if i is not None else argv
+    items = args_items(args)
+    tool, reason = arg_get(items, "--tool-call-parser"), arg_get(items, "--reasoning-parser")
+    image = cmd.get("docker_image") or (d.get("model") or {}).get("docker_image")
+    if isinstance(image, dict):
+        image = image.get("nvidia")
+    return {"id": rid, "url": f"{OFFICIAL_URL}/{rid}", "variant": var, "exact": exact, "hardware": cmd.get("hardware"),
+            "image": image if isinstance(image, str) else None, "env": dict(cmd.get("env") or {}), "argv": args,
+            "tool": tool if isinstance(tool, str) else None, "reasoning": reason if isinstance(reason, str) else None,
+            "min_vllm": (d.get("model") or {}).get("min_vllm_version")}
+
+
+def official_recipe(repo, readme_text=None, cfg=None):
+    """官方 vLLM 配方里适合本机的命令（找不到 / 离线返回 None）。结果缓存一天（没有配方缓存 6 小时）。"""
+    path = os.path.join(OFFICIAL_DIR, repo.replace("/", "__") + ".json")
+    c = _read_json(path)
+    if isinstance(c, dict) and time.time() - c.get("fetched", 0) < (86400 if c.get("recipe") else 6 * 3600):
+        return c.get("recipe")
+    if time.time() - _official_fail.get(repo, 0) < 600:
+        return (c or {}).get("recipe")
+    if readme_text is None:
+        readme_text = _local_readme(repo)
+    try:
+        rec = None
+        for rid in official_ids(repo, readme_text):
+            d = _official_get(f"/{rid}.json")
+            if isinstance(d, dict) and isinstance(d.get("variants"), dict):
+                rec = official_pick(d, repo, cfg, _official_get)
+                if rec:
+                    break
+    except Exception:
+        _official_fail[repo] = time.time()
+        return (c or {}).get("recipe")  # 离线：用过期的缓存
+    _write_json(path, {"fetched": time.time(), "recipe": rec})
+    return rec
+
+
+# ---- 硬件规则：本机 GPU（SM12x、统一内存）跑不了的参数值换成能跑的；每条改动都写进说明 ----
+HW_RULES = [
+    # (计算能力主版本, 参数, 值匹配, 换成（None = 删掉这个参数）, 原因)
+    ((12,), "--kv-cache-dtype", r"(?i)^(nvfp4|fp4\w*)$", "fp8", "NVFP4 KV-cache kernels are not available on SM12x GPUs"),
+    ((12,), "--attention-backend", r"(?i)^(FLASHMLA\w*|CUTLASS_MLA)$", None, "this attention backend has no SM12x kernels"),
+]
+
+
+def gpu_cc():
+    """本机 GPU 的计算能力 (主, 次)，查不到返回 None。"""
+    def probe():
+        out = run("nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader", timeout=5).strip().splitlines()
+        m = re.match(r"(\d+)\.(\d+)", out[0]) if out else None
+        return (int(m.group(1)), int(m.group(2))) if m else None
+    return cached(("gpucc",), 3600, probe)
+
+
+def hw_adapt(items, cc=None):
+    """按 HW_RULES 原地修改参数列表，返回改动说明 [{code: hw, flag, from, to, why}]。"""
+    cc = cc if cc is not None else gpu_cc()
+    fixes = []
+    if not cc:
+        return fixes
+    for majors, flag, pat, to, why in HW_RULES:
+        if cc[0] not in majors:
+            continue
+        cur = arg_get(items, flag)
+        if isinstance(cur, str) and re.search(pat, cur):
+            arg_set(items, flag, to)
+            fixes.append({"code": "hw", "flag": flag, "from": cur, "to": to, "why": why})
+    return fixes
+
+
+def flag_known(name, sup_args):
+    """参数在镜像的参数列表里（列表未知时都算支持；--no-x 只要 --x 在就算）。"""
+    if not sup_args:
+        return True
+    base = _flag_base(name)
+    return base in sup_args or (base.startswith("--no-") and "--" + base[5:] in sup_args)
+
+
+def image_adapt(items, caps, task):
+    """去掉所选镜像不认识的参数 / 推理解析器（工具调用参数不删，由 vllm_ensure_tools 换成支持的解析器）。"""
+    sup_args, _, _, sup_reason = caps_sets(caps)
+    fixes = []
+    for n, v in list(items):
+        if n is None or not _is_flag(n):
+            continue
+        base = _flag_base(n)
+        if base in TOOL_FLAGS or base in VLLM_MANAGED:
+            continue
+        if not flag_known(n, sup_args):
+            arg_del(items, base)
+            fixes.append({"code": "drop", "flag": base, "why": "not supported by this vLLM image"})
+    rp = arg_get(items, "--reasoning-parser")
+    if isinstance(rp, str) and sup_reason and rp not in sup_reason:
+        arg_set(items, "--reasoning-parser", None)
+        fixes.append({"code": "drop", "flag": "--reasoning-parser", "from": rp, "why": "reasoning parser not in this vLLM image"})
+    return fixes
+
+
+def _model_cfg(snap):
+    try:
+        with open(os.path.join(snap, "config.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def remote_code_file(snap):
+    """模型自带代码（任一配置文件里有 auto_map，如自定义分词器 / 处理器）时返回那个文件名，需要 --trust-remote-code。"""
+    for fn in ("config.json", "tokenizer_config.json", "processor_config.json", "preprocessor_config.json",
+               "video_preprocessor_config.json"):
+        d = _read_json(os.path.join(snap, fn))
+        if isinstance(d, dict) and d.get("auto_map"):
+            return fn
+    return None
 
 
 def _snapshot(repo):
@@ -974,28 +1590,105 @@ def _mem_info():
     return info.get("MemTotal", 0), info.get("MemAvailable", 0)
 
 
-def vllm_profile(repo, freed=0, exclude=None):
-    """一个已下载模型的推荐部署参数：预留显存、运行参数、环境变量，以及每一项的来由。
-    freed / exclude：按配方重启某个部署时，它占的内存（字节）会先释放，不算作占用。"""
+_TABLE_TENSOR = re.compile(r"(ngram|engram|ple_embed|per_layer_embed|embed_tokens_per_layer)", re.I)
+_tensor_cache = {}
+
+
+def _tensor_bytes(snap, pat):
+    """safetensors 里名字匹配 pat 的张量总字节数（读文件头，不读权重）。"""
+    key = (snap, pat.pattern)
+    if key in _tensor_cache:
+        return _tensor_cache[key]
+    total = 0
+    try:
+        with open(os.path.join(snap, "model.safetensors.index.json")) as f:
+            wmap = json.load(f).get("weight_map") or {}
+        files = sorted({fn for k, fn in wmap.items() if pat.search(k)})
+    except (OSError, ValueError):
+        files = [os.path.basename(p) for p in glob.glob(os.path.join(snap, "*.safetensors"))][:1]
+    for fn in files:
+        try:
+            with open(os.path.join(snap, fn), "rb") as f:
+                n = int.from_bytes(f.read(8), "little")
+                if n > 512 << 20:
+                    continue
+                head = json.loads(f.read(n))
+            for k, v in head.items():
+                if k != "__metadata__" and pat.search(k):
+                    a, b = v.get("data_offsets") or (0, 0)
+                    total += b - a
+        except (OSError, ValueError):
+            pass
+    _tensor_cache[key] = total
+    return total
+
+
+MEASURED_FILE = os.path.join(HOME, ".local/share/spark/vllm-measured.json")
+
+
+def measured(repo):
+    """上次成功部署时 vLLM 报告的非 KV 内存（权重 + 运行时 + 激活峰值，GiB）。"""
+    return (_read_json(MEASURED_FILE) or {}).get(repo)
+
+
+def parse_mem_report(log):
+    """vLLM 启动日志里的内存报告 -> {total, free, non_kv}（GiB），认得新旧两种写法。"""
+    t = strip_ansi(log or "")
+    out = {}
+    m = re.search(r"Free memory on device \(([\d.]+)/([\d.]+) GiB\)", t)
+    if m:
+        out["free"], out["total"] = float(m.group(1)), float(m.group(2))
+    m = re.search(r"Actual usage is ([\d.]+) GiB for consumed memory.{0,80}?([\d.]+) GiB for peak activ", t)
+    if m:
+        out["non_kv"] = float(m.group(1)) + float(m.group(2))
+    else:
+        parts = [re.search(p, t) for p in (r"weights take ([\d.]+) ?GiB", r"non_torch_memory takes ([\d.]+) ?GiB",
+                                           r"activation peak memory takes ([\d.]+) ?GiB")]
+        if parts[0]:
+            out["non_kv"] = sum(float(p.group(1)) for p in parts if p)
+    m = re.search(r"Available KV cache memory: ([\d.]+) GiB", t)
+    if m:
+        out["kv"] = float(m.group(1))
+    return out
+
+
+def vllm_profile(repo, freed=0, exclude=None, image=None):
+    """一个已下载模型的推荐部署参数：镜像、预留显存、运行参数、环境变量，以及每一项的来由。
+    freed / exclude：按配方重启某个部署时，它占的内存（字节）会先释放，不算作占用。image：指定镜像（否则自动挑选）。"""
     snap = _snapshot(repo)
     if not snap:
         raise RuntimeError("model is not downloaded")
-    try:
-        with open(os.path.join(snap, "config.json")) as f:
-            cfg = json.load(f)
-    except (OSError, ValueError):
-        cfg = {}
-    sup_args, sup_archs, sup_tool, sup_reason = _vllm_caps()
+    cfg = _model_cfg(snap)
     task = vllm_model_task(repo)
     notes, flags, env = [], [], {}
     archs = cfg.get("architectures") or []
-    if sup_archs and archs and not any(a in sup_archs for a in archs):
-        notes.append(f"warn:architecture {archs[0]} is not in this vLLM image's model registry — it will probably fail to load")
 
-    # 1) README 推荐命令
+    # 1) 参数来源：README 的 Spark 命令 → 官方 vLLM 配方 → README 其他命令
     readme_text = _local_readme(repo)
     toks, renv, src, exports = _readme_serve(readme_text)
-    i = 0
+    official = None
+    if src != "readme-spark":
+        official = official_recipe(repo, readme_text, cfg)
+        if official and official.get("argv"):
+            toks, renv, src, exports = list(official["argv"]), dict(official.get("env") or {}), "official", {}
+            notes.append(f"info:official vLLM recipe {official['url']} — {official['variant']} variant"
+                         + (f", {official['hardware']} configuration" if official.get("hardware") else ""))
+
+    # 2) 镜像：注册表支持该架构的本地镜像 → 官方配方 / README 指定的 → 最新版
+    rule = guess_rule(repo, cfg.get("model_type"))
+    want_tool = arg_get(args_items(toks), "--tool-call-parser")
+    want_tool = want_tool if isinstance(want_tool, str) else (rule[0] if rule and task == "chat" else None)
+    pick = vllm_pick_image(cfg, want_tool, official, readme_text, image=image)
+    caps = pick.get("caps") or {}
+    notes += pick.get("notes") or []
+    sup_args, sup_archs, sup_tool, sup_reason = caps_sets(caps)
+    img_short = pick["image"].split("/")[-1]
+    if sup_archs and archs and not any(a in sup_archs for a in archs) and pick["why"] != "transformers":
+        notes.append(f"warn:architecture {archs[0]} is not in {img_short}'s model registry — it will probably fail to load")
+    if not caps:
+        notes.append(f"info:{img_short} has not been checked yet — flags and parsers are validated when you deploy")
+
+    i, skipped_tool, skipped_reason = 0, None, None
     while i < len(toks):
         tk = toks[i]
         if not tk.startswith("-"):
@@ -1015,14 +1708,15 @@ def vllm_profile(repo, freed=0, exclude=None):
             else:
                 notes.append(f"skip:{name} {val} — needs {real or var}" + (" (download it first)" if real else ""))
                 continue
-        if sup_args and base not in sup_args:
-            notes.append(f"skip:{name} — not supported by this vLLM version")
+        if sup_args and not flag_known(base, sup_args):
+            notes.append(f"skip:{name} — not supported by {img_short}")
             continue
         if base == "--tool-call-parser" and sup_tool and val not in sup_tool:
-            notes.append(f"skip:{name} {val} — parser not in this vLLM version")
+            skipped_tool = val
             continue
         if base == "--reasoning-parser" and sup_reason and val not in sup_reason:
-            notes.append(f"skip:{name} {val} — parser not in this vLLM version")
+            notes.append(f"skip:{name} {val} — reasoning parser not in {img_short}")
+            skipped_reason = val
             continue
         flags.append([name, val])
     dropped = {n.split(":", 1)[1].split()[0].split(".")[0].replace("_", "-") for n in notes if n.startswith("skip:")}
@@ -1039,27 +1733,48 @@ def vllm_profile(repo, freed=0, exclude=None):
     spec_cfg = _json_arg(items, "--speculative-config")
     if spec_cfg:
         arg_set(items, "--speculative-config", json.dumps(spec_cfg, separators=(",", ":")))
-        flags = items
-    have = {f[0].split(".")[0].replace("_", "-") for f in flags}
-    readme_tool = next((f[1] for f in flags if f[0].replace("_", "-") == "--tool-call-parser"), None)
-    tool_src = "readme" if readme_tool else None
+    for fx in hw_adapt(items):  # 本机硬件规则（如 SM12x 的 KV cache 精度）
+        notes.append(f"fix:{fx['flag']} {fx['from']} → {fx['to'] or '(removed)'} — {fx['why']}")
+    flags = items
+    have = {f[0].split(".")[0].replace("_", "-") for f in flags if f[0]}
+    readme_tool = next((f[1] for f in flags if f[0] and f[0].replace("_", "-") == "--tool-call-parser"), None)
+    tool_src = ("official" if src == "official" else "readme") if readme_tool else None
 
-    # 2) 补充推断的参数
-    if cfg.get("auto_map") and "--trust-remote-code" not in have:
+    # 3) 补充推断的参数
+    rc_file = remote_code_file(snap)
+    if rc_file and "--trust-remote-code" not in have:
         flags.append(["--trust-remote-code", None])
-        notes.append("auto:--trust-remote-code — the model ships custom code (auto_map)")
+        notes.append(f"auto:--trust-remote-code — the model ships custom code (auto_map in {rc_file})")
     if task == "chat" and "--tool-call-parser" not in have:
         ttool, treason = _template_parsers(snap, cfg)
-        rec = vllm_recommend(repo)
-        tool = ttool or rec["tool"]
-        if tool and (not sup_tool or tool in sup_tool):
-            flags += [["--enable-auto-tool-choice", None], ["--tool-call-parser", tool]]
-            tool_src = "template" if ttool else "name" if rec["source"] == "guess" else "readme"
-            notes.append(f"auto:--tool-call-parser {tool} — from the " + {"template": "chat template", "name": "model name"}
-                         .get(tool_src, "model README"))
-        reason = treason or rec["reasoning"]
-        if reason and "--reasoning-parser" not in have and (not sup_reason or reason in sup_reason):
-            flags.append(["--reasoning-parser", reason])
+        rec = vllm_recommend(repo, cfg, official)
+        cands = []
+        if ttool and ttool != "hermes":
+            cands.append((ttool, "template"))  # <function=...> 这类专门格式
+        if rec["source"] != "guess" or rule:
+            cands.append((rec["tool"], "name" if rec["source"] == "guess" else rec["source"]))
+        if ttool:
+            cands.append((ttool, "template"))
+        tool, tool_src = next(((t, s) for t, s in cands if t and (not sup_tool or t in sup_tool)), (None, None))
+        if not tool:
+            tool, tool_src = ("hermes" if not sup_tool or "hermes" in sup_tool else sorted(sup_tool)[0]), "fallback"
+        flags += ([] if "--enable-auto-tool-choice" in have else [["--enable-auto-tool-choice", None]]) + [["--tool-call-parser", tool]]
+        want = skipped_tool or next((t for t, _ in cands if t), None)
+        if want and want != tool:
+            notes.append(f"warn:tool parser {want} (from the {'model README' if skipped_tool and src != 'official' else 'official recipe' if skipped_tool else 'model'}) "
+                         f"is not in {img_short} — using {tool} instead; tool calls may not be parsed correctly. "
+                         f"A newer vLLM image that has {want} fixes this")
+        elif tool_src == "fallback":
+            notes.append(f"warn:no tool parser is known for this model — using the generic {tool}; check that tool calls work")
+        else:
+            notes.append(f"auto:--tool-call-parser {tool} — from the " + {"template": "chat template", "name": "model name",
+                         "official": "official vLLM recipe", "base": "base model README"}.get(tool_src, "model README"))
+        reason = (rule[1] if rule and rule[1] else None) or treason or rec["reasoning"]
+        if reason and "--reasoning-parser" not in have:
+            if not sup_reason or reason in sup_reason:
+                flags.append(["--reasoning-parser", reason])
+            elif reason != skipped_reason:
+                notes.append(f"skip:--reasoning-parser {reason} — reasoning parser not in {img_short}")
     elif task != "chat":
         notes.append(f"auto:{task} model — chat tool / reasoning parsers are not used")
     if "--tool-call-parser" in have and "--enable-auto-tool-choice" not in have:
@@ -1074,7 +1789,7 @@ def vllm_profile(repo, freed=0, exclude=None):
         notes.append(f"auto:--max-num-seqs {'8' if hybrid else '16'} — " + ("hybrid model: each concurrent request needs its own state cache"
                                                                           if hybrid else "enough for single-machine use"))
 
-    # 3) 预留显存（统一内存：vLLM 按 比例 × 总内存 申请，启动时必须有这么多空闲）
+    # 4) 预留显存（统一内存：vLLM 按 比例 × 总内存 申请，启动时必须有这么多空闲；其他容器 / 程序占的都要算）
     total, avail = _mem_info()
     avail = min(total, avail + freed)
     weights = _weights_bytes(snap)
@@ -1087,12 +1802,25 @@ def vllm_profile(repo, freed=0, exclude=None):
     vision = bool(modalities)
     mm_weights = _mm_weight_bytes(snap) if vision else 0
     mm_extra = 2 * GIB if vision else 0  # 视觉编码器的激活 / 预处理缓存
-    overhead = 4 * GIB + mm_extra
-    kv_fp8 = str(arg_get(args_items(flags), "--kv-cache-dtype") or "").startswith("fp8")
-    spec = next((f[1] for f in flags if f[0].replace("_", "-").startswith("--speculative-config") and f[1]
+    items = args_items(flags)
+    spec_now = _json_arg(items, "--speculative-config")
+    n_spec = int(spec_now.get("num_speculative_tokens") or 1) if spec_now else 0
+    spec_extra = int((1 + 0.5 * n_spec) * GIB) if spec_now else 0  # 草稿层的 CUDA graph / 激活
+    tables = _tensor_bytes(snap, _TABLE_TENSOR)  # n-gram / 逐层嵌入表：已算在权重里，单独列出
+    # 运行开销：CUDA 上下文、CUDA graph、编译缓存、采样缓冲……随模型变大；大嵌入表（n-gram 等）还要额外的工作区
+    # （实测：56 GiB 的 35B MoE + 19 GiB n-gram 表 + 视觉 + MTP，非 KV 内存约 73 GiB）
+    overhead = int(4 * GIB + 0.08 * weights + 0.25 * tables) + mm_extra + spec_extra
+    kv_fp8 = str(arg_get(items, "--kv-cache-dtype") or "").startswith("fp8")
+    spec = next((f[1] for f in flags if f[0] and f[0].replace("_", "-").startswith("--speculative-config") and f[1]
                  and re.fullmatch(r"[\w.-]+/[\w.-]+", f[1])), None)
     draft = _weights_bytes(_snapshot(spec)) if spec else 0
     need = weights + draft + kv + overhead
+    meas = measured(repo)
+    if meas and meas.get("non_kv"):  # 上次成功部署的实测非 KV 内存更准
+        non_kv = int((meas["non_kv"] + 1) * GIB)
+        overhead = max(0, non_kv - weights - draft)
+        need = non_kv + kv
+        notes.append(f"info:memory estimate uses the last successful run (non-KV memory {meas['non_kv']:.1f} GiB)")
     util = need / total if total else 0.4
     readme_util = next((float(v) for k, v in re.findall(r"(--gpu-memory-utilization)[ =]([\d.]+)", " ".join(toks))), None)
     if src == "readme-spark" and readme_util:
@@ -1116,12 +1844,18 @@ def vllm_profile(repo, freed=0, exclude=None):
     extra = items_text(flags)
     schema = _recipe_schema(snap, cfg, task, flags, modalities, tool_src, sup_args, sup_tool, sup_reason, t, readme_text, spec_cfg)
     schema["gpu_mem_text_only"] = text_util
-    return {"gpu_mem": util, "max_len": None, "extra": extra,
+    img_view = {"image": pick["image"], "why": pick["why"], "local": pick["local"],
+                "vllm": caps.get("vllm"), "transformers": caps.get("transformers"), "checked": bool(caps.get("archs"))}
+    return {"gpu_mem": util, "max_len": None, "extra": extra, "image": img_view,
+            "official": {k: official.get(k) for k in ("url", "variant", "hardware", "image", "exact")} if official else None,
             "env": env, "notes": notes, "warn": warn, "source": src or "auto", "task": task, "schema": schema,
+            "_caps": caps, "_ctx": {"freed": freed, "exclude": exclude},
             "plan": {"weights_gb": round(weights / GIB, 1), "draft_gb": round(draft / GIB, 1), "kv_gb": round(kv / GIB, 1),
                      "overhead_gb": round(overhead / GIB, 1), "need_gb": round(need / GIB, 1), "total_gb": round(total / GIB, 1),
                      "avail_gb": round(avail / GIB, 1), "mm_gb": round((mm_weights + mm_extra) / GIB, 1),
                      "mm_weights_gb": round(mm_weights / GIB, 1), "mm_overhead_gb": round(mm_extra / GIB, 1),
+                     "tables_gb": round(tables / GIB, 1), "spec_gb": round(spec_extra / GIB, 1),
+                     "measured": bool(meas and meas.get("non_kv")),
                      "kv_tokens": int(kv // (kvpt / (2 if kv_fp8 else 1))) if kvpt else None,
                      "kv_per_token": kvpt, "kv_fp8": kv_fp8}}
 
@@ -1133,7 +1867,8 @@ def vllm_profile(repo, freed=0, exclude=None):
 # --tool-call-parser（Open WebUI 默认发 tool_choice="auto"，opencode 靠工具调用干活）。
 
 RECIPES_DIR = os.path.join(HOME, ".local/share/spark/recipes/vllm")
-RECIPE_FIELDS = ("gpu_mem", "max_len", "max_num_seqs", "args", "env")
+RECIPE_FIELDS = ("gpu_mem", "max_len", "max_num_seqs", "args", "env", "image")
+_IMAGE_REF = re.compile(r"[\w][\w./:@-]{0,199}")
 _MM_TENSOR = re.compile(r"(^|\.)(visual|vision_model|vision_tower|vision_encoder|vision_projector|multi_modal_projector|"
                         r"mm_projector|audio_tower|audio_model|audio_encoder|sound_encoder|sound_projector|mlp1)\.")
 
@@ -1301,28 +2036,34 @@ def apply_options(args, opts):
     return items_text(items)
 
 
-def vllm_tool_parser(repo):
-    """聊天模型应使用的工具解析器（与 vllm_profile 同一顺序：README → 对话模板 → 模型名），保证在当前 vLLM 支持列表内。"""
-    _, _, sup_tool, _ = _vllm_caps()
+def vllm_tool_parser(repo, caps=None, avoid=()):
+    """聊天模型应使用的工具解析器（与 vllm_profile 同一顺序：README / 官方配方 → 专门的对话模板格式 → 模型名 →
+    对话模板），保证在镜像支持的列表内（caps 为 None 时按自动挑选的镜像）。avoid：已经证明不能用的解析器。"""
     snap = _snapshot(repo)
+    cfg = _model_cfg(snap) if snap else {}
+    if caps is None:
+        try:
+            caps = vllm_pick_image(cfg).get("caps")
+        except Exception:
+            caps = None
+    _, _, sup_tool, _ = caps_sets(caps)
     cand = []
     if snap:
         toks, _, _, _ = _readme_serve(_local_readme(repo))
         cand.append(arg_get(args_items(toks), "--tool-call-parser"))
-        try:
-            with open(os.path.join(snap, "config.json")) as f:
-                cfg = json.load(f)
-        except (OSError, ValueError):
-            cfg = {}
-        cand.append(_template_parsers(snap, cfg)[0])
     try:
-        cand.append(vllm_recommend(repo)["tool"])
+        cand.append(vllm_recommend(repo, cfg)["tool"])
     except Exception:
         pass
+    ttool = _template_parsers(snap, cfg)[0] if snap else None
+    if ttool and ttool != "hermes":
+        cand.insert(1, ttool)
+    rule = guess_rule(repo, cfg.get("model_type"))
+    cand += [rule[0] if rule else None, ttool, "hermes"]
     for c in cand:
-        if isinstance(c, str) and (not sup_tool or c in sup_tool):
+        if isinstance(c, str) and c not in avoid and (not sup_tool or c in sup_tool):
             return c
-    return "hermes"
+    return next((c for c in sorted(sup_tool) if c not in avoid), "hermes")
 
 
 def vllm_ensure_tools(args, task, parser, sup_tool=None):
@@ -1510,7 +2251,9 @@ def recipe_clean(r):
     env = r.get("env") or {}
     if isinstance(env, str):
         env = dict(x.split("=", 1) for x in env.split() if "=" in x)
+    image = str(r.get("image") or "").strip()
     return {"gpu_mem": min(max(gm, 0.05), 0.95) if gm else None,
+            "image": image if _IMAGE_REF.fullmatch(image) else None,
             "max_len": ml if ml and ml > 0 else None,
             "max_num_seqs": max(1, num(r.get("max_num_seqs"), int)) if num(r.get("max_num_seqs"), int) else None,
             "args": items_text(items),
@@ -1543,7 +2286,14 @@ def recipe_recommended(repo, prof=None):
     return recipe_clean({"gpu_mem": prof["gpu_mem"], "args": prof["extra"], "env": prof["env"]})
 
 
-def recipe_effective(repo, prof=None, recipe=None):
+def recipe_image(repo, recipe=None):
+    """配方指定的镜像（本次传入的优先，空字符串 = 自动），没指定返回 None。"""
+    if isinstance(recipe, dict) and "image" in recipe:
+        return recipe_clean({"image": recipe.get("image")})["image"]
+    return (recipe_saved(repo) or {}).get("image")
+
+
+def recipe_effective(repo, prof=None, recipe=None, tools=True):
     """推荐值 ← 已保存的配方 ← 本次传入的配方，最后套上工具调用保证。返回 (配方, 修正说明)。"""
     prof = prof or vllm_profile(repo)
     rec = recipe_recommended(repo, prof)
@@ -1560,24 +2310,36 @@ def recipe_effective(repo, prof=None, recipe=None):
         new = recipe_clean(recipe)
         eff.update({k: new[k] for k in RECIPE_FIELDS if k in given})
     eff["gpu_mem"] = eff.get("gpu_mem") or rec["gpu_mem"]
-    _, _, sup_tool, _ = _vllm_caps()
-    parser = (prof.get("schema") or {}).get("tools", {}).get("recommended") or vllm_tool_parser(repo)
+    if not tools:  # 部署时镜像可能还会换：工具调用保证等镜像定下来再按它的解析器列表套
+        return eff, []
+    caps = prof.get("_caps")
+    _, _, sup_tool, _ = caps_sets(caps)
+    parser = (prof.get("schema") or {}).get("tools", {}).get("recommended") or vllm_tool_parser(repo, caps)
     eff["args"], fixes = vllm_ensure_tools(eff["args"], prof["task"], parser, sup_tool)
     return eff, fixes
 
 
-def vllm_recipe_view(repo, replace=None):
+def vllm_recipe_view(repo, replace=None, image=None):
+    """配方编辑器的数据。image：编辑器里改了镜像（"" = 自动），按那个镜像检查参数 / 解析器。"""
+    want = recipe_clean({"image": image})["image"] if image is not None else recipe_image(repo)
     prof = None
     if replace:  # 从运行中的部署打开：它占的内存会在重建时释放
         try:
-            prof = _replace_profile(repo, docker("GET", f"/containers/{quote(replace)}/json", timeout=10))
+            prof = _replace_profile(repo, docker("GET", f"/containers/{quote(replace)}/json", timeout=10), want)
         except Exception:
             pass
-    prof = prof or vllm_profile(repo)
-    eff, fixes = recipe_effective(repo, prof)
+    prof = prof or vllm_profile(repo, image=want)
+    eff, fixes = recipe_effective(repo, prof, {"image": image} if image is not None else None)
     saved = recipe_saved(repo)
+    _, adapt = deploy_args(repo, eff, prof["task"], prof.get("_caps"))
+    try:
+        refs = [t for im in vllm_images() for t in im["tags"]]
+    except Exception:
+        refs = []
     return {"model": repo, "task": prof["task"], "recommended": recipe_recommended(repo, prof), "saved": saved,
-            "effective": eff, "fixes": fixes, "schema": prof["schema"], "options": recipe_options(eff["args"]),
+            "effective": eff, "fixes": fixes, "adapt": [f for f in adapt if f["code"] != "tools"],
+            "schema": prof["schema"], "options": recipe_options(eff["args"]),
+            "image": prof["image"], "images": refs, "official": prof["official"],
             "plan": prof["plan"], "warn": prof["warn"], "notes": prof["notes"], "source": prof["source"]}
 
 
@@ -1598,10 +2360,624 @@ def model_port(c):
     return c["ports"][0] if c["ports"] else int(c["labels"].get("spark.port") or 0) or None
 
 
+# ---------- vLLM 部署过程 ----------
+# 部署在后台线程里一步步进行，状态（当前步骤、第几次尝试、每次的失败原因与自动修正）存盘，面板重启后接着观察：
+#   选镜像（等镜像能力探测完）→ 需要时拉取镜像（有进度）→ 按镜像 / 硬件调整参数 → 创建容器（重启策略 no）→
+#   观察：健康检查通过 = 就绪（改成 unless-stopped，成功的参数写回配方）；容器退出 = 读日志尾判断原因，
+#   能自动修正的（显存预算、KV 精度、不认识的参数 / 解析器、架构不支持换镜像……）改了重试，最多 DEPLOY_MAX_ATTEMPTS 次。
+# 不会再出现 unless-stopped 的容器无限重启。
+
+DEPLOYS_FILE = os.path.join(HOME, ".local/share/spark/vllm-deploys.json")
+DEPLOY_ACTIVE = ("queued", "pulling", "probing", "creating", "starting", "loading", "warmup", "retrying")
+DEPLOY_MAX_ATTEMPTS = 4       # 第一次 + 最多 3 次自动修正
+DEPLOY_TIMEOUT = 3600         # 一个容器从启动到健康检查通过最多等这么久
+_deploys = {}                 # 容器名 -> 部署状态
+_deploys_lock = threading.RLock()
+
+
+class DeployCancelled(Exception):
+    pass
+
+
+class DeployError(Exception):
+    def __init__(self, code, detail):
+        super().__init__(detail)
+        self.code, self.detail = code, detail
+
+
+# 失败原因：(代码, 日志里的特征)。从日志末尾往前找，最近的一条命中的错误行决定原因。
+DEPLOY_FAILURES = [
+    ("util_high", r"Free memory on device .{0,80}?is less than desired GPU memory utilization"),
+    ("memory", r"Cannot auto-fit max_model_len|not enough (?:GPU |KV cache )?memory available|No available memory for the cache blocks|"
+               r"larger than the available KV cache memory|exceeds available (?:Mamba )?cache blocks|"
+               r"maximum number of tokens that can be stored in KV cache|insufficient (?:GPU )?memory for (?:the )?KV cache"),
+    ("arch", r"does not recognize this architecture|Model architectures? .{0,200}?(?:are|is) not supported|"
+             r"No model architectures are specified|has model type `[\w-]+` but Transformers does not recognize|"
+             r"Unrecognized model in |not supported for now\. Supported architectures"),
+    ("kernel", r"(?i)requires \S+ kernel|no kernel image is available|nvfp4.{0,80}(?:not supported|unsupported|requires)|"
+               r"kv.?cache.?dtype.{0,60}(?:not supported|unsupported)"),
+    ("bad_choice", r"error: argument [-\w./]+(?:/[-\w./]+)*: invalid choice: '[^']*'"),
+    ("bad_arg", r"error: unrecognized arguments: .+"),
+    ("tool_parser", r"(?i)tool[ _-]?(?:call[ _-]?)?parser.{0,40}(?:not found|is not registered|unknown|invalid|unsupported)"),
+    ("reasoning_parser", r"(?i)reasoning[ _-]?parser.{0,40}(?:not found|is not registered|unknown|invalid|unsupported)"),
+    ("remote_code", r"set the option `?trust_remote_code=True|requires you to execute the (?:configuration|modeling|tokenizer|processor)"),
+    ("oom", r"CUDA out of memory|OutOfMemoryError|CUBLAS_STATUS_ALLOC_FAILED|cudaErrorMemoryAllocation"),
+    ("hf_missing", r"LocalEntryNotFoundError|couldn't connect to 'https://huggingface\.co'|"
+                   r"Cannot find the requested files in the (?:disk|local) cache|outgoing traffic has been disabled"),
+    ("port", r"Address already in use"),
+]
+_ERRISH = re.compile(r"Error|error:|ERROR|Exception|requires|not supported|unrecognized|invalid choice|Cannot|not enough")
+
+
+def log_lines(log):
+    return [l.rstrip() for l in strip_ansi(log or "").replace("\r", "\n").splitlines() if l.strip()]
+
+
+def classify_failure(log, state=None):
+    """容器日志（尾部）-> (原因代码, 那一行)。"""
+    if (state or {}).get("OOMKilled"):
+        return "oom", "the container was killed because the system ran out of memory (OOM)"
+    lines = log_lines(log)
+    for line in reversed(lines[-1500:]):
+        if not _ERRISH.search(line):
+            continue
+        for code, pat in DEPLOY_FAILURES:
+            if re.search(pat, line):
+                return code, re.sub(r"^\(\w+ pid=\d+\)\s*", "", line).strip()[:400]
+    last = next((l for l in reversed(lines) if re.search(r"\b\w*(Error|Exception)\b:?", l)), lines[-1] if lines else "")
+    return "unknown", re.sub(r"^\(\w+ pid=\d+\)\s*", "", last).strip()[:400]
+
+
+LOG_PHASES = [  # 启动日志里最后出现的阶段决定显示的步骤
+    (r"Loading weights took|Model loading took|model weights took|weights take", "warmup"),
+    (r"Loading safetensors checkpoint shards:\s+(\d+)%", "loading"),
+    (r"Loading (?:model )?weights|Loading model from scratch|Starting to load model|Loading checkpoint", "loading"),
+    (r"Capturing .{0,30}CUDA graph|CUDA graphs|torch\.compile|Compiling a graph|profile run|KV cache|init engine|[Ww]arm(?:ing )?up",
+     "warmup"),
+    (r"Starting vLLM API server|ready to accept requests|Application startup complete|Uvicorn running", "warmup"),
+]
+
+
+def log_phase(log):
+    """-> (步骤, 进度百分比或 None)"""
+    step, pct = "starting", None
+    for line in log_lines(log):
+        for pat, s in LOG_PHASES:
+            m = re.search(pat, line)
+            if m:
+                step, pct = s, (int(m.group(1)) if m.groups() else None)
+                break
+    return step, pct
+
+
+def _ctr_logs(cid, tail=400):
+    try:
+        return demux_logs(docker("GET", f"/containers/{cid}/logs?stdout=1&stderr=1&tail={tail}", raw=True, timeout=20))
+    except Exception:
+        return ""
+
+
+def _http_ok(port, path):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=2) as r:
+            return r.status < 400
+    except Exception:
+        return False
+
+
+def _deploys_save():
+    with _deploys_lock:
+        _write_json(DEPLOYS_FILE, {n: {k: v for k, v in st.items() if not k.startswith("_")} for n, st in _deploys.items()})
+
+
+def _dset(st, **kw):
+    with _deploys_lock:
+        st.update(kw)
+        st["updated"] = time.time()
+        _deploys_save()
+
+
+def deploy_view(st):
+    v = {k: st.get(k) for k in ("id", "name", "model", "port", "image", "image_why", "step", "progress", "attempt",
+                                 "attempts", "fixes", "error", "started", "updated")}
+    v["max_attempts"] = DEPLOY_MAX_ATTEMPTS
+    v["active"] = st.get("step") in DEPLOY_ACTIVE
+    v["replacing"] = bool(st.get("replace"))
+    job = jobs.get(st.get("job") or "")
+    if job and st.get("step") == "pulling":
+        v["progress"] = {"completed": job["completed"], "total": job["total"], "detail": job.get("detail")}
+    return v
+
+
+def deploy_args(repo, recipe, task, caps):
+    """部署前对配方参数做的调整：硬件规则、去掉镜像不认识的参数 / 推理解析器、聊天模型的工具调用保证。返回 (配方, 改动)。"""
+    eff = dict(recipe)
+    items = args_items(eff.get("args") or "")
+    fixes = hw_adapt(items) + image_adapt(items, caps, task)
+    args = items_text(items)
+    if task == "chat":
+        _, _, sup_tool, _ = caps_sets(caps)
+        parser = arg_get(items, "--tool-call-parser")
+        if not isinstance(parser, str) or (sup_tool and parser not in sup_tool
+                                           and not isinstance(arg_get(items, "--tool-parser-plugin"), str)):
+            parser = vllm_tool_parser(repo, caps)
+        args, tf = vllm_ensure_tools(args, task, parser, sup_tool)
+        fixes += [{"code": "tools", "text": x} for x in tf]
+    eff["args"] = args
+    return eff, fixes
+
+
+def deploy_start(repo, name, port, eff, prof, save=False, served=None, replace=None):
+    image = eff.get("image") or prof["image"]["image"]
+    st = {"id": uuid.uuid4().hex[:8], "name": name, "model": repo, "port": port, "served": served,
+          "recipe": {k: eff.get(k) for k in RECIPE_FIELDS}, "image": image, "image_explicit": bool(eff.get("image")),
+          "image_why": "recipe" if eff.get("image") else prof["image"]["why"], "task": prof["task"],
+          "step": "queued", "attempt": 0, "attempts": [], "fixes": [], "tried": [], "save": save, "replace": replace,
+          "error": None, "progress": None, "cid": None, "started": time.time(), "updated": time.time()}
+    with _deploys_lock:
+        if (_deploys.get(name) or {}).get("step") in DEPLOY_ACTIVE:
+            raise RuntimeError(f"{repo} is already being deployed")
+        _deploys[name] = st
+        _deploys_save()
+    threading.Thread(target=_deploy_worker, args=(st,), daemon=True).start()
+    return st
+
+
+def deploy_cancel(name):
+    """进行中的部署：取消（删掉新容器，替换部署时恢复旧的）；已结束的：从列表里去掉。"""
+    with _deploys_lock:
+        st = _deploys.get(name)
+        if not st:
+            return {"ok": True}
+        if st.get("step") in DEPLOY_ACTIVE:
+            st["_cancel"] = True
+            return {"ok": True, "cancelling": True}
+        _deploys.pop(name, None)
+        _deploys_save()
+    return {"ok": True}
+
+
+def _check_cancel(st):
+    if st.get("_cancel"):
+        raise DeployCancelled()
+
+
+def _remove_ctr(cid):
+    if cid:
+        try:
+            docker("DELETE", f"/containers/{quote(cid)}?force=1", timeout=60)
+        except Exception:
+            pass
+
+
+def _create_named(body, name):
+    """创建并启动容器；同名的旧容器（上次失败留下、没在运行的 spark vLLM 容器）先删掉。"""
+    path = f"/containers/create?name={quote(name)}"
+    try:
+        cid = docker("POST", path, body)["Id"]
+    except RuntimeError as e:
+        if "Conflict" not in str(e) and "already in use" not in str(e):
+            raise
+        old = docker("GET", f"/containers/{quote(name)}/json", timeout=10)
+        if old["State"].get("Running") or not spark_vllm(old["Config"].get("Labels")):
+            raise
+        _remove_ctr(old["Id"])
+        cid = docker("POST", path, body)["Id"]
+    docker("POST", f"/containers/{cid}/start")
+    return cid
+
+
+def _ensure_image(st, ref):
+    """镜像不在本地就拉取（先确认仓库里有 arm64 版本）；进度记在下载任务里，部署卡片上显示。"""
+    if image_inspect(ref):
+        return
+    _dset(st, step="pulling", progress=None)
+    try:
+        plats = remote_platforms(ref)
+    except Exception as e:
+        raise DeployError("pull", f"{ref}: {e}")
+    arch = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64"}.get(os.uname().machine, os.uname().machine)
+    if plats and f"linux/{arch}" not in plats:
+        raise DeployError("pull", f"{ref} has no linux/{arch} build (only {', '.join(plats)})")
+    job = next((j for j in jobs.values() if j["kind"] == "image" and j["name"] == ref and j["status"] == "running"), None)
+    if job:  # 已经在拉（比如从「引擎」卡片点的）：等它
+        _dset(st, job=job["id"])
+        while job["status"] == "running":
+            _check_cancel(st)
+            time.sleep(2)
+    else:
+        job = new_job("image", ref)
+        _dset(st, job=job["id"])
+        vllm_image_pull(job, cancel=lambda: st.get("_cancel"))
+    _check_cancel(st)
+    st["job"] = None
+    if job["status"] == "error" or not image_inspect(ref):
+        raise DeployError("pull", f"{ref}: {job.get('error') or 'download failed'}")
+
+
+def _replace_move(st):
+    """替换部署：停掉旧容器（释放内存和端口）并改名留着，新的起来了再删。"""
+    rp = st["replace"]
+    try:
+        info = docker("GET", f"/containers/{quote(rp['id'])}/json", timeout=10)
+    except RuntimeError:
+        rp.update(moved=True, gone=True)
+        return
+    if info["State"].get("Running") or info["State"].get("Restarting"):
+        docker("POST", f"/containers/{quote(rp['id'])}/stop?t=30", timeout=120)
+    old_name = f"{st['name']}-old-{int(time.time())}"
+    docker("POST", f"/containers/{quote(rp['id'])}/rename?name={quote(old_name)}")
+    rp.update(moved=True, old_name=old_name)
+    _dset(st)
+
+
+def _replace_restore(st):
+    """替换失败 / 取消：删掉新容器，旧容器改回原名，原来在运行就重新启动。"""
+    _remove_ctr(st.get("cid"))
+    st["cid"] = None
+    rp = st.get("replace") or {}
+    if not rp.get("moved") or rp.get("gone"):
+        return
+    try:
+        docker("POST", f"/containers/{quote(rp['id'])}/rename?name={quote(st['name'])}")
+        if rp.get("was_running"):
+            docker("POST", f"/containers/{quote(rp['id'])}/start")
+        rp.update(moved=False, restored=True)
+    except Exception:
+        pass
+
+
+def _want_tool(repo, cfg, official):
+    """挑镜像时希望它支持的工具解析器：README 命令 / 官方配方 / 模型家族。"""
+    toks, _, _, _ = _readme_serve(_local_readme(repo))
+    t = arg_get(args_items(toks), "--tool-call-parser")
+    if isinstance(t, str):
+        return t
+    if official and official.get("tool"):
+        return official["tool"]
+    rule = guess_rule(repo, cfg.get("model_type"))
+    return rule[0] if rule else None
+
+
+def _next_image(st, cfg):
+    """当前镜像不认识这个架构：换一个（本地支持的 → 官方配方 / README 指定的 → 最新版），都试过了返回 None。"""
+    repo = st["model"]
+    off = official_recipe(repo, None, cfg)
+    tried = set(st.get("tried") or []) | {st["image"]}
+    pick = vllm_pick_image(cfg, _want_tool(repo, cfg, off), off, _local_readme(repo), wait=True, exclude=tried)
+    if pick["image"] in tried or pick["why"] in ("default", "pending"):
+        return None
+    return pick["image"]
+
+
+def _round_up(x):
+    return math.ceil(x * 100 - 1e-6) / 100
+
+
+def _round_down(x):
+    return math.floor(x * 100 + 1e-6) / 100
+
+
+def mem_users(exclude=()):
+    """正在占内存的模型（统一内存：其他容器 / Ollama 占的 vLLM 都用不了）。"""
+    out = []
+    try:
+        out += [c["labels"].get("spark.model") or c["name"] for c in containers()
+                if c["state"] == "running" and is_model_container(c) and c["name"] not in exclude]
+    except Exception:
+        pass
+    out += [m["name"] + " (Ollama)" for m in (try_ollama("/api/ps") or {}).get("models", [])]
+    return out
+
+
+def deploy_fix(code, detail, log, st, caps, cfg, mem=None):
+    """按失败原因修改 st 里的配方 / 镜像。返回 {"fix": 改动} / {"info": 不能自动修正时的补充说明} / None。"""
+    r = st["recipe"]
+    items = args_items(r.get("args") or "")
+    total, avail = mem or _mem_info()
+
+    def done(fix):
+        r["args"] = items_text(items)
+        return {"fix": fix}
+
+    if code in ("memory", "util_high"):
+        rep = parse_mem_report(log)
+        cur = float(r.get("gpu_mem") or 0.4)
+        tot = rep.get("total") or total / GIB
+        cap = min(0.95, _round_down((avail / GIB - 2) / tot)) if tot else 0.9
+        if code == "util_high":  # 启动时空闲内存不够预留的比例：降到空闲内存以内
+            new = _round_down((rep["free"] - 1) / tot) if rep.get("free") else _round_down(cur - 0.05)
+            new = min(new, cap)
+            if 0.1 <= new < cur:
+                r["gpu_mem"] = new
+                return {"fix": {"code": "gpu_mem", "from": cur, "to": new}}
+            return {"info": {"kind": "memory", "need_gb": round(cur * tot), "avail_gb": round(avail / GIB), "using": mem_users({st["name"]})}}
+        m = re.search(r"estimated maximum model length is (\d+)|maximum number of tokens that can be stored in KV cache \((\d+)\)", log or "")
+        if m and r.get("max_len"):
+            n = int(m.group(1) or m.group(2)) // 1024 * 1024
+            if 1024 <= n < int(r["max_len"]):
+                old, r["max_len"] = r["max_len"], n
+                return {"fix": {"code": "max_len", "from": old, "to": n}}
+        if re.search(r"max_num_seqs|Mamba cache blocks", detail):
+            old = int(r.get("max_num_seqs") or 256)
+            if old > 1:
+                r["max_num_seqs"] = max(1, old // 2)
+                return {"fix": {"code": "max_num_seqs", "from": old, "to": r["max_num_seqs"]}}
+        kvpt = _kv_per_token(cfg) or 0
+        fp8 = str(arg_get(items, "--kv-cache-dtype") or "").startswith(("fp8", "nvfp4", "fp4"))
+        kv_min = max(2.0, kvpt * 32768 / GIB * (0.5 if fp8 else 1))
+        need = (rep["non_kv"] + kv_min + 1.0) if rep.get("non_kv") else None
+        target = min(0.95, max(_round_up(need / tot) if need else 0, _round_up(cur + (0.02 if need else 0.1))))
+        if target <= cap:
+            r["gpu_mem"] = target
+            return {"fix": {"code": "gpu_mem", "from": cur, "to": target, "need_gb": round(need, 1) if need else None}}
+        if cap > cur + 0.01:  # 放不下推算的需求：先用尽可用内存再试
+            r["gpu_mem"] = cap
+            return {"fix": {"code": "gpu_mem", "from": cur, "to": cap, "need_gb": round(need, 1) if need else None}}
+        return {"info": {"kind": "memory", "need_gb": round(need or target * tot), "avail_gb": round(avail / GIB),
+                         "using": mem_users({st["name"]})}}
+    if code == "kernel":
+        kv = arg_get(items, "--kv-cache-dtype")
+        if isinstance(kv, str) and re.search(r"(?i)fp4", kv):
+            arg_set(items, "--kv-cache-dtype", "fp8")
+            return done({"code": "kv_dtype", "from": kv, "to": "fp8"})
+        if isinstance(kv, str) and kv.startswith("fp8") and "fp8" in detail.lower():
+            arg_set(items, "--kv-cache-dtype", None)
+            return done({"code": "kv_dtype", "from": kv, "to": "auto"})
+        return None
+    if code == "arch":
+        nxt = _next_image(st, cfg)
+        if nxt:
+            old = st["image"]
+            st["tried"].append(old)
+            st["image"] = nxt
+            return {"fix": {"code": "image", "from": old, "to": nxt}}
+        off = official_recipe(st["model"], None, cfg) or {}
+        return {"info": {"kind": "arch", "arch": (cfg.get("architectures") or ["?"])[0],
+                         "image": off.get("image") or VLLM_LATEST}}
+    if code in ("bad_arg", "bad_choice", "tool_parser", "reasoning_parser"):
+        flag = val = None
+        if code == "bad_choice":
+            m = re.search(r"argument ([-\w.]+)(?:/[-\w./]+)*: invalid choice: '([^']*)'", detail)
+            flag, val = (_flag_base(m.group(1)), m.group(2)) if m else (None, None)
+        if code == "tool_parser" or flag == "--tool-call-parser":
+            cur = arg_get(items, "--tool-call-parser")
+            new = vllm_tool_parser(st["model"], caps, avoid={cur} if isinstance(cur, str) else ())
+            if new and new != cur:
+                arg_set(items, "--tool-call-parser", new)
+                return done({"code": "tool_parser", "from": cur, "to": new})
+            return None
+        if code == "reasoning_parser" or flag == "--reasoning-parser":
+            cur = arg_get(items, "--reasoning-parser")
+            if cur is None:
+                return None
+            arg_set(items, "--reasoning-parser", None)
+            return done({"code": "drop", "flag": "--reasoning-parser", "from": cur})
+        if flag == "--kv-cache-dtype" and val and re.search(r"(?i)fp4", val):
+            arg_set(items, "--kv-cache-dtype", "fp8")
+            return done({"code": "kv_dtype", "from": val, "to": "fp8"})
+        names = [flag] if flag else re.findall(r"--[\w.-]+", detail.split("unrecognized arguments:", 1)[-1])
+        gone = []
+        for n in names:
+            b = _flag_base(n)
+            if b in TOOL_FLAGS or b in VLLM_MANAGED or b in gone:
+                continue
+            if any(x[0] and _flag_base(x[0]) in (b, _neg(b)) for x in items):
+                arg_del(items, b)
+                gone.append(b)
+        return done({"code": "drop", "flag": " ".join(gone)}) if gone else None
+    if code == "remote_code":
+        if arg_get(items, "--trust-remote-code") is True:
+            return None
+        arg_set(items, "--trust-remote-code", True)
+        return done({"code": "remote_code"})
+    return None
+
+
+def _deploy_worker(st, resume=False):
+    try:
+        _deploy_run(st, resume)
+    except DeployCancelled:
+        if st.get("replace"):
+            _replace_restore(st)
+        else:
+            _remove_ctr(st.get("cid"))
+            st["cid"] = None
+        _dset(st, step="cancelled", progress=None)
+    except DeployError as e:
+        _deploy_failed(st, e.code, e.detail)
+    except Exception as e:
+        _deploy_failed(st, "error", str(e)[:500])
+    finally:
+        st.pop("_cancel", None)
+        _opencode_soon()
+
+
+def _deploy_run(st, resume=False):
+    repo = st["model"]
+    cfg = _model_cfg(_snapshot(repo))
+    watching = False
+    if resume and st.get("cid"):  # 面板重启前已经起了容器：接着观察
+        try:
+            docker("GET", f"/containers/{quote(st['cid'])}/json", timeout=10)
+            watching = True
+        except RuntimeError:
+            st["cid"] = None
+    elif not resume and not st.get("image_explicit"):  # 等本地镜像能力探测完，确认挑的镜像
+        _dset(st, step="probing")
+        off = official_recipe(repo, None, cfg)
+        pick = vllm_pick_image(cfg, _want_tool(repo, cfg, off), off, _local_readme(repo), wait=True)
+        _dset(st, image=pick["image"], image_why=pick["why"])
+    while True:
+        _check_cancel(st)
+        image = st["image"]
+        if watching:
+            caps = image_caps(image) or {}
+        else:
+            _ensure_image(st, image)
+            _dset(st, step="probing", progress=None)
+            caps = image_caps(image, wait=True) or {}
+            if _arch_level(caps, cfg) == 0:  # 启动前就知道这个镜像不认识这个架构：直接换
+                nxt = _next_image(st, cfg)
+                if nxt:
+                    st["fixes"].append({"code": "image", "from": image, "to": nxt, "pre": True})
+                    st["tried"].append(image)
+                    _dset(st, image=nxt, image_why="arch")
+                    continue
+            eff, adapt = deploy_args(repo, st["recipe"], st["task"], caps)
+            for f in adapt:
+                if dict(f, pre=True) not in st["fixes"]:
+                    st["fixes"].append(dict(f, pre=True))
+            st["recipe"] = eff
+            _dset(st, step="creating", attempt=st["attempt"] + 1, attempt_started=time.time())
+            if st.get("replace") and not st["replace"].get("moved"):
+                _replace_move(st)
+            body = _vllm_body(repo, eff, st["port"], image, st.get("served"))
+            try:
+                cid = _create_named(body, st["name"])
+            except RuntimeError as e:
+                raise DeployError("start", str(e)[:400])
+            _dset(st, cid=cid, step="starting")
+        watching = False
+        outcome, log, state = _deploy_watch(st)
+        if outcome == "ready":
+            _deploy_ready(st, log)
+            return
+        if outcome == "gone":
+            raise DeployError("gone", "the container was removed while it was starting")
+        if outcome == "timeout":
+            code, detail = "timeout", f"not ready after {DEPLOY_TIMEOUT // 60} minutes"
+            try:
+                docker("POST", f"/containers/{st['cid']}/stop?t=10", timeout=60)
+            except Exception:
+                pass
+        else:
+            code, detail = classify_failure(log, state)
+        fix = deploy_fix(code, detail, log, st, caps, cfg) if st["attempt"] < DEPLOY_MAX_ATTEMPTS and code != "timeout" else None
+        st["attempts"].append({"n": st["attempt"], "image": image, "gpu_mem": st["recipe"].get("gpu_mem"), "code": code,
+                               "detail": detail[:400], "fix": (fix or {}).get("fix"), "ended": time.time()})
+        if not fix or not fix.get("fix"):
+            _deploy_failed(st, code, detail, log, (fix or {}).get("info"))
+            return
+        st["fixes"].append(fix["fix"])
+        _remove_ctr(st["cid"])
+        _dset(st, cid=None, step="retrying", progress=None)
+
+
+def _deploy_watch(st):
+    """等容器就绪或退出：-> ("ready" / "exited" / "timeout" / "gone", 日志尾, 容器状态)。"""
+    cid, port = st["cid"], st["port"]
+    t0, last = st.get("attempt_started") or time.time(), 0
+    while True:
+        _check_cancel(st)
+        try:
+            s = docker("GET", f"/containers/{quote(cid)}/json", timeout=10)["State"]
+        except RuntimeError:
+            return "gone", "", {}
+        except Exception:
+            time.sleep(3)
+            continue
+        if s.get("Status") in ("exited", "dead"):
+            return "exited", _ctr_logs(cid, 1500), s
+        if s.get("Running") and _http_ok(port, "/health") and _http_ok(port, "/v1/models"):
+            return "ready", _ctr_logs(cid, 3000), s
+        if time.time() - last > 4:
+            step, pct = log_phase(_ctr_logs(cid, 120))
+            if step != st.get("step") or pct != (st.get("progress") or {}).get("pct"):
+                _dset(st, step=step, progress={"pct": pct} if pct is not None else None)
+            last = time.time()
+        if time.time() - t0 > DEPLOY_TIMEOUT:
+            return "timeout", _ctr_logs(cid, 1500), s
+        time.sleep(3)
+
+
+def _deploy_ready(st, log):
+    """健康检查通过：以后开机自动启动；替换部署删掉旧容器；记下实测内存；有自动修正（或要求保存）时写回配方。"""
+    try:
+        docker("POST", f"/containers/{st['cid']}/update", {"RestartPolicy": {"Name": "unless-stopped"}})
+    except Exception:
+        pass
+    rp = st.get("replace") or {}
+    if rp.get("moved") and not rp.get("gone"):
+        _remove_ctr(rp["id"])
+    rep = parse_mem_report(log)
+    if rep.get("non_kv"):
+        with _deploys_lock:
+            m = _read_json(MEASURED_FILE) or {}
+            m[st["model"]] = {"non_kv": round(rep["non_kv"], 2), "kv": rep.get("kv"), "image": st["image"],
+                              "gpu_mem": st["recipe"].get("gpu_mem"), "time": time.time()}
+            _write_json(MEASURED_FILE, m)
+    changed = [f for f in st["fixes"] if f.get("code") != "tools"]
+    if st.get("save") or changed:
+        r = recipe_clean(st["recipe"])
+        # 自动换过镜像（或配方本来就指定了）才把镜像写进配方；否则保持自动挑选
+        r["image"] = st["image"] if (st.get("image_explicit") or any(f["code"] == "image" for f in st["fixes"])) else None
+        r["saved"] = time.time()
+        r["tuned"] = [f for f in changed if not f.get("pre")] or None
+        try:
+            _write_json(_recipe_path(st["model"]), r)
+        except Exception:
+            pass
+    _dset(st, step="ready", progress=None, error=None, ready_at=time.time())
+
+
+def _deploy_failed(st, code, detail, log="", info=None):
+    if st.get("replace"):
+        _replace_restore(st)
+    _dset(st, step="failed", progress=None,
+          error={"code": code, "detail": detail, "info": info, "log": "\n".join(log_lines(log)[-40:])})
+
+
+def deploys_resume():
+    """面板启动：恢复部署状态，接着观察 / 继续进行中的部署；清理探测镜像留下的临时容器；为本地 vLLM 镜像生成能力缓存。"""
+    saved = _read_json(DEPLOYS_FILE) or {}
+    with _deploys_lock:
+        _deploys.update(saved)
+    for st in saved.values():
+        if st.get("step") in DEPLOY_ACTIVE:
+            threading.Thread(target=_deploy_worker, args=(st, True), daemon=True).start()
+    try:
+        flt = quote(json.dumps({"label": ["spark.probe=1"]}))
+        for c in docker("GET", f"/containers/json?all=1&filters={flt}", timeout=10):
+            _remove_ctr(c["Id"])
+    except Exception:
+        pass
+    try:
+        for im in vllm_images():
+            image_caps(im["ref"])
+    except Exception:
+        pass
+
+
+_problem_cache = {}
+
+
+def ctr_problem(c):
+    """面板以外 / 旧版本建的部署（unless-stopped）在反复重启或已出错退出：读日志尾判断原因。"""
+    m = re.search(r"Exited \((\d+)\)", c["status"] or "")
+    loop = c["state"] == "restarting"
+    if not loop and not (c["state"] == "exited" and m and m.group(1) not in ("0", "137", "143")):  # 137 / 143：被停止
+        return None
+    hit = _problem_cache.get(c["id"])
+    if hit and time.time() - hit[0] < 30:
+        return hit[1]
+    code, detail = classify_failure(_ctr_logs(c["id"], 1500))
+    p = {"code": code, "detail": detail, "loop": loop} if loop or code != "unknown" else None  # 已退出且原因不明：不打扰
+    _problem_cache[c["id"]] = (time.time(), p)
+    return p
+
+
 def vllm_deployments():
     out = []
+    with _deploys_lock:  # 已就绪 / 已取消的部署状态过一会儿就不再显示
+        for name in [n for n, st in _deploys.items()
+                     if (st.get("step") == "ready" and time.time() - st.get("updated", 0) > 900)
+                     or (st.get("step") == "cancelled" and time.time() - st.get("updated", 0) > 60)]:
+            _deploys.pop(name, None)
+        states = dict(_deploys)
+    hidden = {(st.get("replace") or {}).get("old_name") for st in states.values() if st.get("step") in DEPLOY_ACTIVE}
     for c in containers():
-        if not is_model_container(c):
+        if not is_model_container(c) or c["name"] in hidden:
             continue
         engine = c["labels"].get("spark.engine") or "vllm"
         port, ready = model_port(c), False
@@ -1616,13 +2992,26 @@ def vllm_deployments():
         tools_ok, tools_why = None, ""
         if engine == "vllm":  # 没开工具调用的聊天模型：Open WebUI 的工具 / opencode 用不了
             local = bool(model and re.fullmatch(r"[\w.-]+/[\w.-]+", model) and _snapshot(model))
-            tools_ok, tools_why = cmd_tools_ok(c.get("command"), vllm_model_task(model) if local else "chat", _vllm_caps()[2])
-        out.append({**c, "ports": [port] if port else [], "engine": engine,
-                    "model": model, "ready": ready, "tools_ok": tools_ok, "tools_why": tools_why})
+            tools_ok, tools_why = cmd_tools_ok(c.get("command"), vllm_model_task(model) if local else "chat",
+                                               caps_sets(caps_cached(c.get("image_id")))[2])
+        st = states.get(c["name"])
+        d = {**c, "ports": [port] if port else [], "engine": engine,
+             "model": model, "ready": ready, "tools_ok": tools_ok, "tools_why": tools_why,
+             "deploy": deploy_view(st) if st else None}
+        if engine == "vllm" and not (st and st.get("step") in DEPLOY_ACTIVE + ("failed",)):
+            d["problem"] = ctr_problem(c)
+        out.append(d)
+    names = {c["name"] for c in out}
+    for name, st in states.items():  # 还没有容器的部署（选镜像 / 拉取中，或失败后恢复了旧容器以外的情况）
+        if name not in names:
+            out.append({"id": None, "name": name, "image": st.get("image"), "image_id": "", "state": "deploying",
+                        "status": "", "created": st.get("started"), "labels": {}, "command": "", "ports": [st.get("port")],
+                        "engine": "vllm", "model": st.get("model"), "ready": False, "tools_ok": None, "tools_why": "",
+                        "deploy": deploy_view(st)})
     return out
 
 
-def vllm_image_pull(job):
+def vllm_image_pull(job, cancel=None):
     img, tag = split_image(job["name"])
     try:
         conn = DockerConn(timeout=24 * 3600)
@@ -1632,6 +3021,9 @@ def vllm_image_pull(job):
             return finish(job, json.loads(resp.read()).get("message"))
         layers = {}
         while line := resp.readline():
+            if cancel and cancel():
+                conn.close()
+                return finish(job, "cancelled")
             ev = json.loads(line)
             if "error" in ev:
                 return finish(job, ev["error"])
@@ -1642,6 +3034,9 @@ def vllm_image_pull(job):
                 job["completed"] = sum(c for c, _ in layers.values())
                 job["total"] = sum(t for _, t in layers.values())
         finish(job)
+        for im in vllm_images() if is_vllm_ref(job["name"]) else []:  # 新镜像：后台生成能力缓存
+            if job["name"] in im["tags"]:
+                image_caps(im["ref"])
     except Exception as e:
         finish(job, str(e))
 
@@ -3663,14 +5058,15 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/api/hf/token":
                 self._json({"set": bool(read_file(HF_TOKEN_FILE))})
             elif p == "/api/vllm/profile":
-                self._json(vllm_profile(q["model"]))
+                self._json({k: v for k, v in vllm_profile(q["model"]).items() if not k.startswith("_")})
             elif p == "/api/vllm/recipe":
-                self._json(vllm_recipe_view(_repo_ok(q["model"]), q.get("replace")))
+                self._json(vllm_recipe_view(_repo_ok(q["model"]), q.get("replace"), q.get("image")))
             elif p == "/api/vllm/recommend":
                 self._json(vllm_recommend(q["model"]))
             elif p == "/api/vllm/status":
                 image, present = vllm_image()
-                self._json({"image": image, "present": present, "deployments": vllm_deployments()})
+                self._json({"image": image, "present": present, "images": images_view(),
+                            "deployments": vllm_deployments()})
             elif p == "/api/docker/containers":
                 self._json([{k: v for k, v in c.items() if k != "labels"} for c in containers()])
             elif p == "/api/docker/images":
@@ -3786,6 +5182,8 @@ class Handler(BaseHTTPRequestHandler):
                 remove_job(body["id"])
             elif path == "/api/vllm/deploy":
                 return self._json(vllm_deploy(body))
+            elif path == "/api/vllm/deploy-cancel":
+                return self._json(deploy_cancel(body.get("name") or ""))
             elif path == "/api/vllm/recipe":
                 repo = _repo_ok(body.get("model"))
                 if body.get("reset"):
@@ -3897,6 +5295,7 @@ if __name__ == "__main__":
         write_ssh_config(servers())
     threading.Thread(target=remote_poll_loop, daemon=True).start()
     threading.Thread(target=share_loop, daemon=True).start()
+    threading.Thread(target=deploys_resume, daemon=True).start()
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", ROUTER_PORT), RouterHandler).serve_forever,
                      daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
