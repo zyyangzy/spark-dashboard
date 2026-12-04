@@ -10,6 +10,9 @@
   agent_hist.py folder-move <源目录> <目标父目录>  未分类对话的目录搬进项目（重名加后缀；空目录直接删掉）
   agent_hist.py dir-move <源> <目标>        撤销用：把目录原样搬回去（目标已存在则失败）
   agent_hist.py chats-md <项目目录>        stdin 是 CHATS.md 的受管理段落：写进 <!-- spark-chats --> 标记之间
+  agent_hist.py report-write <项目目录>    stdin 是合并整理生成的报告：写 PROJECT_REPORT.md（见 report_write）
+  agent_hist.py report-where <项目目录>    报告会写到哪个文件：{"path"}
+  agent_hist.py report-read <项目目录>     读 Spark 生成的报告：{"path", "text", "mtime"}，没有时 path 为 null
 """
 import glob, json, os, re, shutil, subprocess, sys, time
 
@@ -335,6 +338,52 @@ def chats_md_merge(existing, block, title="Chats"):
     return existing.rstrip("\n") + "\n\n" + managed + "\n"
 
 
+REPORT_NAME, REPORT_ALT = "PROJECT_REPORT.md", "PROJECT_REPORT.spark.md"
+REPORT_TAG = "<!-- spark-report"
+
+
+def is_spark_report(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return REPORT_TAG in f.read(4096)
+    except OSError:
+        return False
+
+
+def report_path(d):
+    """报告写到哪里：PROJECT_REPORT.md 不存在或是 Spark 自己生成的就用它，否则（用户自己的文件）用 PROJECT_REPORT.spark.md。"""
+    p = os.path.join(d, REPORT_NAME)
+    return p if not os.path.exists(p) or is_spark_report(p) else os.path.join(d, REPORT_ALT)
+
+
+def report_write(d, text):
+    """写报告；覆盖 Spark 以前生成的报告时先备份到 <项目>/.spark/reports/。用户自己的同名文件从不覆盖。"""
+    d = os.path.expanduser(d)
+    if not os.path.isdir(d):
+        raise FileNotFoundError("project folder not found")
+    path, backup = report_path(d), None
+    if os.path.exists(path):
+        if not is_spark_report(path):
+            raise ValueError("refusing to overwrite a report that Spark did not generate")
+        bdir = os.path.join(d, ".spark", "reports")
+        os.makedirs(bdir, exist_ok=True)
+        stem = os.path.basename(path)[:-3]
+        backup = os.path.join(bdir, f"{stem}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(os.path.getmtime(path)))}.md")
+        shutil.copy2(path, backup)
+    atomic_write(path, text, 0o644)
+    return {"path": path, "backup": backup}
+
+
+def report_read(d):
+    d = os.path.expanduser(d)
+    for name in (REPORT_NAME, REPORT_ALT):
+        p = os.path.join(d, name)
+        if os.path.isfile(p) and is_spark_report(p):
+            with open(p, encoding="utf-8", errors="replace") as f:
+                return {"path": p, "text": f.read(4 << 20), "mtime": os.path.getmtime(p)}
+    return {"path": None}
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
     files = glob.glob(os.path.join(ROOT, "*", "*.jsonl"))
@@ -386,6 +435,15 @@ def main():
             old = None
         atomic_write(path, chats_md_merge(old, sys.stdin.read(), sys.argv[3] if len(sys.argv) > 3 else "Chats"), 0o644)
         print(json.dumps({"path": path, "created": old is None}))
+    elif cmd == "report-write":
+        try:
+            print(json.dumps(report_write(sys.argv[2], sys.stdin.read())))
+        except (OSError, ValueError) as e:
+            print(json.dumps({"error": str(e)}))
+    elif cmd == "report-where":
+        print(json.dumps({"path": report_path(os.path.expanduser(sys.argv[2]))}))
+    elif cmd == "report-read":
+        print(json.dumps(report_read(sys.argv[2])))
     elif cmd == "delete":
         sid = sys.argv[2]
         for p in files:

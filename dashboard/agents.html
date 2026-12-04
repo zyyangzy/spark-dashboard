@@ -142,14 +142,15 @@
   .scroll { flex: 1; overflow-y: auto; min-height: 0; scroll-behavior: auto; }
   .conv { max-width: 860px; margin: 0 auto; padding: 28px 28px 24px; }
   .blk { margin: 0 0 18px; }
+  .blk:empty { display: none; }
   .u { display: flex; justify-content: flex-end; margin: 26px 0 18px; }
   .u .bubble { max-width: 78%; background: var(--card); border: 1px solid var(--line); border-radius: 16px 16px 4px 16px; padding: 10px 15px;
                white-space: pre-wrap; word-wrap: break-word; font-size: 15px; line-height: 1.6; box-shadow: var(--shadow); }
   .md { font-size: 15px; line-height: 1.7; word-wrap: break-word; }
   .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
   .md p { margin: 0 0 12px; }
-  .md h1, .md h2, .md h3, .md h4 { margin: 22px 0 10px; line-height: 1.3; font-weight: 650; }
-  .md h1 { font-size: 21px; } .md h2 { font-size: 18px; } .md h3 { font-size: 16px; } .md h4 { font-size: 15px; }
+  .md h1, .md h2, .md h3, .md h4, .md h5 { margin: 22px 0 10px; line-height: 1.3; font-weight: 650; }
+  .md h1 { font-size: 21px; } .md h2 { font-size: 18px; } .md h3 { font-size: 16px; } .md h4, .md h5 { font-size: 15px; }
   .md ul, .md ol { margin: 0 0 12px; padding-left: 24px; } .md li { margin: 3px 0; }
   .md li > p { margin: 0; }
   .md code { font-size: .86em; background: var(--sunken); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
@@ -1041,6 +1042,80 @@
   .mg-step.pending { color: var(--muted); }
   .mg-err { color: var(--warn); font-size: 12.5px; margin: 6px 0; overflow-wrap: anywhere; }
   .mg-res { font-size: 13px; margin: 6px 0 0; }
+  .mg-row .why.ex { color: var(--warn); }
+  .mg-row .tag2 { flex: none; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--sunken); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .mg-sub { font-size: 12px; font-weight: 600; color: var(--muted); margin: 12px 0 4px; display: flex; align-items: center; gap: 8px; }
+  .mg-sub .n { font-weight: 500; }
+  .mg-ex { margin: 2px -6px 10px; padding: 2px 6px; max-height: min(30vh, 260px); overflow-y: auto; }
+  .mg-ex .mg-row { align-items: flex-start; padding: 7px 8px; min-height: 0; cursor: default; }
+  .mg-ex .mg-row > .eng { margin-top: 1px; }
+  .mg-ex .mg-row .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .mg-ex .mg-row .tx b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mg-ex .mg-row .tx small { color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+  .mg-ex .mg-row .inc { flex: none; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .mg-note { font-size: 12.5px; color: var(--muted); margin: -4px 0 10px; line-height: 1.5; }
+  .mg-parts { display: grid; gap: 6px; margin: 4px 0 10px; }
+  .mg-part { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--sunken); font-size: 13px; min-width: 0; }
+  .mg-part .k { font-size: 11px; color: var(--muted); flex: none; }
+  .mg-part .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mg-part .b { flex: none; }
+  .seg.mg-mode { margin: 2px 0 12px; }
+  .modal.mg { max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; }
+  .modal.mg .mg-list { max-height: min(34vh, 300px); }
+  .seg.mg-mode button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 合并 / 交接的上下文：文档卡片（不是聊天气泡） */
+  .doc-card { margin: 8px 0 22px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); overflow: hidden; }
+  .doc-h { width: 100%; display: flex; align-items: center; gap: 9px; padding: 11px 16px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; text-align: left; min-width: 0; }
+  .doc-h:hover { background: var(--hover); }
+  .doc-h > .i:first-child { width: 16px; height: 16px; color: var(--accent-ink); flex: none; }
+  .doc-h .dh { font-weight: 600; flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .doc-h .ds { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .doc-h .chev { margin-left: auto; width: 12px; height: 12px; color: var(--muted); flex: none; transition: transform .15s; }
+  .doc-card.open .doc-h .chev { transform: rotate(90deg); }
+  .doc-b { padding: 12px 20px 16px; border-top: 1px solid var(--line); }
+  .doc-b .md { font-size: 14px; }
+  .doc-card:not(.open) .doc-b { max-height: 190px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 50%, transparent); mask-image: linear-gradient(#000 50%, transparent); }
+  .doc-more { display: block; margin: -4px auto 10px; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 4px 10px; border-radius: 8px; }
+  .doc-more:hover { background: var(--hover); }
+  .doc-card.open .doc-more { display: none; }
+  /* 共享项目：哪个助手在回答、其他助手的轮次、加入的分隔线 */
+  .who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin: -8px 0 10px; }
+  .who .eng { width: 16px; height: 16px; }
+  .thr-div { margin: 14px 0 18px; }
+  .thr-div .eng { width: 15px; height: 15px; }
+  .thr-turn > .md { margin: 0 0 18px; }
+  .thr-tools { margin: 0 0 14px; }
+  .thr-tools pre { margin: 6px 0 0 10px; font-size: 12px; white-space: pre-wrap; word-break: break-word; color: var(--muted); }
+  .u.pending .bubble { opacity: .55; }
+  .u .qd { font-size: 11.5px; color: var(--muted); align-self: flex-end; margin-right: 8px; }
+  .thr-load { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 8px; margin: 0 0 16px; }
+  /* 报告阅读视图 */
+  .modal.sheet.report { width: min(940px, 100%); height: calc(100dvh - 32px); }
+  .rp-h { display: flex; align-items: center; gap: 10px; padding: 16px 14px 12px 22px; border-bottom: 1px solid var(--line); flex: none; }
+  .rp-h h3 { margin: 0; flex: none; }
+  .rp-h .rp-p { color: var(--muted); font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .rp-b { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 30px 30px; }
+  .rp-meta { font-size: 12px; color: var(--muted); margin: 12px 0 6px; overflow-wrap: anywhere; }
+  .report-md h2 { font-size: 24px; margin-top: 14px; } .report-md h3 { font-size: 19px; padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-top: 30px; }
+  .report-md h4 { font-size: 16.5px; } .report-md h5 { font-size: 15px; }
+  .report-md blockquote { font-size: 13px; }
+  @media (max-width: 600px) { .rp-b { padding: 2px 16px 22px; } .modal.sheet.report { height: calc(100dvh - 16px); } .rp-h { padding-left: 16px; } }
+  .np-seg { margin: 4px 0 14px; }
+  .np-f { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; font-size: 12px; color: var(--muted); }
+  .np-f .ac-in { width: 100%; margin: 0; }
+  .np-loc { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--card);
+    color: var(--text); font: inherit; font-size: 13px; cursor: pointer; text-align: left; min-width: 0; }
+  .np-loc:hover { background: var(--hover); }
+  .np-loc > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .np-loc .i { width: 15px; height: 15px; flex: none; color: var(--muted); }
+  .np-loc .np-chev { width: 11px; height: 11px; }
+  .np-hint { font-size: 12px; color: var(--muted); margin: -2px 0 4px; }
+  .np-path { display: block; margin-top: 4px; font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; overflow-wrap: anywhere; }
+  html.embed .side-foot:not(:has(a:not(.to-dash))) { display: none; }
+  /* 内嵌在 Dashboard 时：左上角小返回按钮，叫出收起的 Spark 导航（手机上 Dashboard 用底部标签栏，不需要） */
+  .nav-back { display: none; }
+  @media (min-width: 681px) { html.embed .nav-back { display: grid; } }
+  .nav-back svg { width: 17px; height: 17px; }
   .mg-ring { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border: 0; padding: 0; background: none; border-radius: 6px; cursor: pointer; color: var(--accent); }
   .mg-ring:hover { background: var(--hover); }
   .mg-ring svg { width: 15px; height: 15px; transform: rotate(-90deg); overflow: visible; }
@@ -1129,12 +1204,12 @@
     <div class="list" id="list"></div>
     <button class="arc-btn" id="arc-btn" data-archive></button>
     <div class="side-acct" id="side-acct"></div>
-    <div class="side-foot"><a class="to-dash" href="/#agents"><svg class="i"><use href="#i-back"/></svg><span data-t="dashboard"></span></a>
-      <a href="/open/opencode" target="_blank" style="margin-left:auto" title="opencode — coding agent on local models"><span class="oc-ic"><svg class="i"><use href="#i-term"/></svg></span>opencode</a></div>
+    <div class="side-foot"><a class="to-dash" href="/#agents"><svg class="i"><use href="#i-back"/></svg><span data-t="dashboard"></span></a></div>
   </aside>
 
   <section class="main">
     <header class="top">
+      <button class="ibtn nav-back" id="nav-back" aria-label="Show Spark navigation" aria-expanded="false"><svg class="i"><use href="#i-back"/></svg></button>
       <button class="ibtn menu-btn" id="menu-btn" aria-label="Sidebar" aria-controls="side" aria-expanded="true"><svg class="i"><use href="#i-sidebar"/></svg></button>
       <div id="top-info" style="display:flex;align-items:center;gap:10px;min-width:0"></div>
       <span class="grow"></span>
@@ -1376,6 +1451,7 @@ function inlineMd(s) {
   // [文字](本机/远程路径)：Codex 常用 [app.py](/abs/path/app.py:12)
   s = s.replace(/\[((?:[^\[\]]|\[[^\]]*\])+)\]\(<?([^)\s>]+(?: [^)\s>]+)*)>?\)/g, (all, text, href) => {
     if (/^https?:\/\//i.test(href)) return all;
+    if (/^\/agents\/#c=\w+:[\w-]+$/.test(href)) return `\u0003${links.push(`<a href="${esc(href)}" data-chatlink="${esc(href.split("#c=")[1])}">${esc(text)}</a>`) - 1}\u0003`;
     if (/^(#|mailto:)/i.test(href)) return `\u0003${links.push(href[0] === "#" ? esc(text) : `<a href="${esc(href)}">${esc(text)}</a>`) - 1}\u0003`;
     if (!looksLikePath(href, false)) return all;
     const label = esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
@@ -1427,7 +1503,7 @@ function mdInner(src) {
     }
     if (!l.trim()) { flush(); i++; continue; }
     if ((m = l.match(/^\s*\u0001(\d+)\u0001\s*$/)) && MATH[m[1]]?.[1]) { flush(); out += mathBlock(MATH[m[1]][0]); i++; continue; }
-    if ((m = l.match(/^(#{1,6})\s+(.*)/))) { flush(); const n = Math.min(m[1].length + 1, 4); out += `<h${n}>${inlineMd(m[2])}</h${n}>`; i++; continue; }
+    if ((m = l.match(/^(#{1,6})\s+(.*)/))) { flush(); const n = Math.min(m[1].length + 1, 5); out += `<h${n}>${inlineMd(m[2])}</h${n}>`; i++; continue; }
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { flush(); out += "<hr>"; i++; continue; }
     if (/^\s*>/.test(l)) {
       flush(); const buf = [];
@@ -1538,7 +1614,7 @@ function newConv(summary) {
   return { s: summary, events: 0, blocks: [], byKey: {}, tools: {}, todos: null, codexPlan: null, files: {}, turnDiff: null,
            usage: {}, rate: null, streamed: new Set(), pending: {}, ver: 0, cmds: [], model: summary.model };
 }
-function addBlock(c, b) { b.v = 1; c.blocks.push(b); if (b.key) c.byKey[b.key] = b; return b; }
+function addBlock(c, b) { b.v = 1; c.blocks.push(b); if (b.key) c.byKey[b.key] = b; if (b.kind === "user") c.nUser = (c.nUser || 0) + 1; return b; }
 function touch(b) { if (b) b.v = (b.v || 0) + 1; }
 function toolGroup(c) {  // 连续的工具调用放进同一个时间线
   const last = c.blocks[c.blocks.length - 1];
@@ -2037,9 +2113,75 @@ function askHtml(b, qs, engine) {
   return `<div class="perm"><h5>${ic("i-bot")}${esc(t("askTitle", ENG[engine]))}</h5>${qh}<div class="acts">` +
     `<button class="b primary" data-ask-send="${esc(b.rid)}">${t("submit")}</button><button class="b danger" data-perm="${esc(b.rid)}" data-d="${engine === "codex" ? "cancel" : "deny"}">${t("skip")}</button></div></div>`;
 }
+// ---- 合并 / 交接的上下文（[Spark merge] / [Spark handoff] 开头的用户消息）显示成文档卡片；共享项目里其他助手的轮次插在中间
+const SYNC_MARK = "[Spark handoff]", SEED_MARK = "[Spark merge]", USER_MARK = "\n[Spark user message]\n";
+function splitSync(text) {  // 交接消息 -> { user: 附带的用户原话, body: 交接的内容 }；不是交接消息返回 null
+  const s = String(text || "");
+  if (!s.startsWith(SYNC_MARK)) return null;
+  const i = s.lastIndexOf(USER_MARK);
+  const body = (i >= 0 ? s.slice(0, i) : s).slice(SYNC_MARK.length).replace(/<!-- spark:sync \{.*?\} -->/, "")
+    .replace(/\s*(Use this only as context:[^\n]*|Acknowledge in one sentence and wait for my next message\. Do not run any tools\.)\s*$/, "").trim();
+  return { user: i >= 0 ? s.slice(i + USER_MARK.length).trim() : "", body };
+}
+function parseSeed(text) {  // 合并后对话的第一条消息：去掉标记行和末尾给助手的说明
+  const s = String(text || ""), nl = s.indexOf("\n"), head = nl < 0 ? s : s.slice(0, nl);
+  const n = +(head.match(/from (\d+) earlier chat/)?.[1] || 0), part = (head.match(/\((?:part|goal): (.+?)\)\.?\s*$/) || [])[1] || "";
+  const body = (nl < 0 ? "" : s.slice(nl + 1)).replace(/\n*(?:---\n)?This is the starting context for this chat\.[\s\S]*$/, "").trim();
+  return { n, part, body };
+}
+let DOC_OPEN;
+try { DOC_OPEN = new Set(JSON.parse(localStorage.getItem("spark-agents-docs") || "[]")); } catch { DOC_OPEN = new Set(); }
+const hashStr = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+const docId = (c, b) => (c.s.native_id || c.s.id) + ":" + hashStr(String(b.text || "").slice(0, 400));
+function docCard(c, b, kind, info) {
+  const id = docId(c, b), open = DOC_OPEN.has(id);
+  const head = kind === "merge" ? L("Merged context", "合并后的上下文") + (info.n ? L(` · ${info.n} original chat${info.n === 1 ? "" : "s"}`, ` · ${info.n} 个原对话`) : "")
+    : L("Context from another agent", "其他助手交接来的上下文");
+  return `<div class="doc-card ${open ? "open" : ""}" data-doc="${esc(id)}"><button class="doc-h" data-doc-t aria-expanded="${open}">${ic("i-file")}<span class="dh">${esc(head)}</span>` +
+    `<span class="ds">${esc(info.part || "")}</span>${ic("i-chev", "i chev")}</button><div class="doc-b"><div class="md">${md(info.body || "")}</div></div>` +
+    `<button class="doc-more" data-doc-t>${esc(L("Show All", "展开全部"))}</button></div>`;
+}
+function toggleDoc(el) {
+  const card = el.closest("[data-doc]"); if (!card) return;
+  const id = card.dataset.doc, open = !card.classList.contains("open");
+  card.classList.toggle("open", open); card.querySelector(".doc-h")?.setAttribute("aria-expanded", open);
+  if (open) DOC_OPEN.add(id); else DOC_OPEN.delete(id);
+  try { localStorage.setItem("spark-agents-docs", JSON.stringify([...DOC_OPEN].slice(-400))); } catch {}
+}
+const whoHtml = e => `<div class="who">${engIc(e)}<span>${esc(ENG[e] || e)}</span></div>`;
+const bubbleHtml = (text, b) => `<div class="u ${b?.pending ? "pending" : ""}">${b?.queued ? `<span class="qd">${esc(L("Queued", "排队中"))}</span>` : ""}<div class="bubble">${esc(cleanCmdTags(text))}</div></div>`;
+function segHtml(seg) {  // 其他成员的轮次（只读）：用户消息 + 谁回答的 + 回答；工具调用折叠成一行
+  return `<div class="thr-seg">` + (seg.turns || []).map(tn => {
+    let h = (tn.u ? bubbleHtml(tn.u) : "") + whoHtml(tn.engine), tools = [];
+    const flushTools = () => { if (tools.length) h += `<details class="fold thr-tools"><summary>${ic("i-chev", "i chev")}${esc(L(`${tools.length} tool step${tools.length === 1 ? "" : "s"}`, `${tools.length} 个工具步骤`))}</summary><pre>${esc(tools.join("\n"))}</pre></details>`; tools = []; };
+    (tn.parts || []).forEach(x => { if (x.tool != null) tools.push(x.tool); else { flushTools(); h += `<div class="md">${md(x.text)}</div>`; } });
+    flushTools();
+    return `<div class="thr-turn">${h}</div>`;
+  }).join("") + `</div>`;
+}
+function userHtml(c, b) {
+  const tm = thrMode(c), text = b.text || "", pre = b.thrSeg && tm ? segHtml(b.thrSeg) : "";
+  if (text.startsWith(SEED_MARK)) return pre + docCard(c, b, "merge", parseSeed(text));
+  const sy = splitSync(text);
+  if (sy) {
+    const first = c.blocks.find(x => x.kind === "user") === b;
+    const head = tm ? `<div class="sys thr-div">${engIc(c.s.engine)}<span>${esc(first ? L(`${ENG[c.s.engine]} joined the conversation`, `${ENG[c.s.engine]} 加入了对话`) : L(`Continued with ${ENG[c.s.engine]}`, `换成 ${ENG[c.s.engine]} 继续`))}</span></div>`
+      : docCard(c, b, "handoff", { body: sy.body });
+    return pre + head + (sy.user ? bubbleHtml(sy.user, b) + (tm ? whoHtml(c.s.engine) : "") : "");
+  }
+  return pre + bubbleHtml(text, b) + (b.pending ? (b.to && !b.queued ? whoHtml(b.to) : "") : tm ? whoHtml(c.s.engine) : "");
+}
+// 共享项目里，交接消息之后助手的确认（"好的，已了解"）不显示
+function isAck(c, i) {
+  for (let k = i - 1, n = 0; k >= 0 && n < 400; k--, n++) {
+    const x = c.blocks[k];
+    if (x.kind === "user") { const sy = splitSync(x.text); return !!sy && !sy.user; }
+  }
+  return false;
+}
 function blockHtml(c, b) {
   switch (b.kind) {
-    case "user": return `<div class="u"><div class="bubble">${esc(cleanCmdTags(b.text))}</div></div>`;
+    case "user": return userHtml(c, b);
     case "btw": return `<div class="btw ${b.status === "error" ? "err" : ""}"><div class="bq"><b>/btw</b><span>${esc(b.q)}</span></div>` +
       (b.status === "run" ? `<div class="working" style="margin:0"><span class="spin"></span><span class="shimmer">${t("thinking")}…</span></div>` : `<div class="md">${md(b.text)}</div>`) + `</div>`;
     case "note": return `<div class="note-blk"><div class="nh">${esc(b.head || "")}</div><div class="md">${md(b.text)}</div></div>`;
@@ -2064,7 +2206,7 @@ const WIN = 60, MORE = 60;
 let rendered = { id: null, els: [], vers: [], start: 0 };
 function paintBlock(c, i, el) {
   const b = c.blocks[i];
-  try { el.innerHTML = blockHtml(c, b); } catch (err) { console.error(err); el.innerHTML = `<div class="err-blk">render error: ${esc(err.message)}</div>`; }
+  try { el.innerHTML = b.kind !== "user" && thrMode(c) && isAck(c, i) ? "" : blockHtml(c, b); } catch (err) { console.error(err); el.innerHTML = `<div class="err-blk">render error: ${esc(err.message)}</div>`; }
   rendered.vers[i] = b.v;
 }
 function moreButton(host) {
@@ -2096,6 +2238,7 @@ function renderConv(force) {
   }
   const sc = $("scroller");
   let atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120;
+  if (c.thr && c.thrApplied !== c.nUser) thrApply(c);  // 新的用户消息：重新定位其他成员的轮次
   const fresh = force || rendered.id !== S.cur;
   if (fresh) { host.innerHTML = ""; rendered = { id: S.cur, els: [], vers: [], start: Math.max(0, c.blocks.length - WIN) }; atBottom = true; }
   moreButton(host);
@@ -2104,6 +2247,20 @@ function renderConv(force) {
     if (!el) { el = document.createElement("div"); el.className = "blk"; host.appendChild(el); rendered.els[i] = el; rendered.vers[i] = -1; }
     if (rendered.vers[i] !== c.blocks[i].v) paintBlock(c, i, el);
   }
+  // 共享项目：最上面"正在载入其他助手的轮次"；最后是这个成员还没看到的轮次（在排队 / 待发的消息之前）
+  const tm = thrMode(c);
+  let ld = $("thr-load");
+  if (tm && c.thrLoading && !c.thr) {
+    if (!ld) { ld = document.createElement("div"); ld.id = "thr-load"; ld.className = "thr-load"; ld.innerHTML = `<span class="spin"></span><span>${esc(L("Loading the rest of the conversation…", "正在载入对话的其他部分…"))}</span>`; }
+    host.insertBefore(ld, host.firstChild);
+  } else if (ld) ld.remove();
+  let tl = $("thr-tail");
+  if (tm && c.thrTail) {
+    if (!tl) { tl = document.createElement("div"); tl.id = "thr-tail"; }
+    if (tl.dataset.v !== String(c.thrV)) { tl.innerHTML = segHtml(c.thrTail); tl.dataset.v = String(c.thrV); }
+    const pi = c.blocks.findIndex(b => b.pending), before = pi >= 0 ? rendered.els[pi] : null;
+    if (before) { if (tl.nextSibling !== before) host.insertBefore(tl, before); } else host.appendChild(tl);
+  } else if (tl) tl.remove();
   if (fresh) {  // 进入对话：直接停在末尾（图片 / 公式稍后撑高页面时再贴一次底）
     const stick = () => { if ($("scroller") === sc && rendered.id === c.s.id && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 400) sc.scrollTop = sc.scrollHeight; };
     requestAnimationFrame(stick); setTimeout(stick, 250); setTimeout(stick, 800);
@@ -2117,7 +2274,7 @@ function renderConv(force) {
       : `${ic("i-x", "i bad-ic")}<span>${esc(t("disconnectedNote"))}${c.s.error ? " — " + esc(c.s.error) : ""}</span> <button class="b" data-revive>${t("reconnect")}</button>`;
     host.appendChild(rc);
   } else if (rc) rc.remove();
-  const busy = c.s.status === "running" && !Object.keys(c.pending).length;
+  const busy = (c.s.status === "running" || c.thrBusy) && !Object.keys(c.pending).length;
   const lastLive = c.blocks.some(b => b.live) || c.blocks.some(b => b.kind === "tools" && b.items.some(x => x.status === "run"));
   if (busy && !lastLive) {
     if (!w) { w = document.createElement("div"); w.id = "working"; w.className = "working"; }
@@ -2186,13 +2343,13 @@ function chatRow(c, gkey, shared) {
   const tip = [c.title || t("newChat"), [who, tilde(c.cwd), ago(c.mtime), c.active ? t(c.status) : ""].filter(Boolean).join(" · "),
     c.id && !c.movable ? L("Antigravity chats can't be moved to another folder.", "Antigravity 的对话不能移到别的文件夹。") : ""].filter(Boolean).join("\n");
   const gl = shared ? (engs.length > 1 ? `<span class="stack">${engs.map(engIc).join("")}</span>` : engIc(c.engine)) : "";
-  const drag = c.id && c.movable && !(c.members?.length > 1) ? ` draggable="true"` : "";
+  const drag = c.id && membersOf(c).every(m => m.movable !== false && m.engine !== "antigravity") ? ` draggable="true"` : "";
   return `<div class="item ch ${on ? "on" : ""}" data-c="${i}" data-dz="${esc(gkey || "")}"${drag} title="${esc(tip)}" role="button" tabindex="0"><div class="t">${gl}<span>${esc(c.title || t("newChat"))}</span>` +
     `<small class="when">${esc(agoShort(c.mtime))}</small>${c.active ? `<i class="dot ${dc}" aria-label="${esc(t(c.status))}"></i>` : ""}</div>` +
     `<button class="more" data-cm="${i}" title="${esc(L("More", "更多"))}" aria-label="${esc(L("More", "更多"))}">${ic("i-dots")}</button></div>`;
 }
 function renderEngSeg() {
-  const cur = S.conv[S.cur]?.s.engine || S.engine;
+  const c = S.conv[S.cur], cur = c && !thrMode(c) ? c.s.engine : S.engine;
   $("engseg").innerHTML = ENGINES.map(e => `<button role="tab" aria-selected="${cur === e}" class="${cur === e ? "on" : ""}" data-eng="${e}" title="${ENG[e]}${engOk(e, S.target) ? "" : " — " + L("this Spark only", "仅限本机")}" ${engOk(e, S.target) ? "" : "disabled"}>${engIc(e)}<span class="lb">${ENG[e]}</span></button>`).join("");
 }
 function renderTop() {
@@ -2207,7 +2364,7 @@ function renderTop() {
   const s = c.s;
   // 顶栏只放"在哪"的最短形式：文件夹名（远程机器再加机器名）；完整路径在悬停提示里，窄了就整个藏起来
   const cwd = c.info?.cwd || s.cwd || "";
-  $("top-info").innerHTML = `${engIc(s.engine)}<span class="title" title="${esc(s.title || "")}">${esc(s.title || t("newChat"))}</span>` +
+  $("top-info").innerHTML = `${engIc(thrMode(c) ? S.engine : s.engine)}<span class="title" title="${esc(s.title || "")}">${esc(s.title || t("newChat"))}</span>` +
     `<span class="tag" title="${esc(tname(s.target) + " · " + tilde(cwd))}">${ic(s.target === "local" ? "i-folder" : "i-server")}<span>${esc(fpName(tilde(cwd)))}</span></span>`;
   const dc = s.status === "running" ? "run" : s.status === "waiting" ? "wait" : s.status === "error" ? "bad" : s.status === "disconnected" ? "" : "ok";
   let meter = "";
@@ -2251,10 +2408,12 @@ function renderView() {
 function composerHtml(inConv) {
   return `<div class="composer-wrap"><div class="composer"><div class="atts" id="atts"></div><textarea id="input" rows="1"></textarea><div class="cbar" id="cbar"></div></div></div>`;
 }
-function curEngine() { const c = S.conv[S.cur]; return c ? c.s.engine : S.engine; }
+function curEngine() { const c = S.conv[S.cur]; return c && !thrMode(c) ? c.s.engine : S.engine; }
+// 输入栏的模式 / 模型 / 推理改的是哪个会话：共享项目里选了另一个助手时改草稿（下一条消息由它回答）
+function ownConv() { const c = S.conv[S.cur]; return c && curEngine() === c.s.engine ? c : null; }
 function curTarget() { const c = S.conv[S.cur]; return c ? c.s.target : S.target; }
 function renderComposerBar() {
-  const c = S.conv[S.cur], eng = curEngine(), tg = curTarget();
+  const cv = S.conv[S.cur], c = ownConv(), eng = curEngine(), tg = curTarget();
   const mode = c ? c.s.mode : S.draft.mode[eng];
   const md_ = MODES[eng].find(m => m[0] === mode) || MODES[eng][0];
   const mlist = S.models[`${tg}|${eng}`] || [];
@@ -2264,9 +2423,9 @@ function renderComposerBar() {
   const efforts = (mObj || mlist.find(m => !m.id || m.default) || {}).efforts || [];
   const effort = c ? (c.s.effort || "") : (S.draft.effort[eng] || "");
   // 欢迎页：机器 / 助手 / 目录放在输入框上方（"在哪、用谁"）；输入框底部一行：模式 · 模型 · 推理 … 附件 · 发送
-  const ctx = c ? "" : pill("machine", ic(S.target === "local" ? "i-laptop" : "i-server") + `<span>${esc(tname(S.target))}</span>`) +
+  const ctx = cv ? "" : pill("machine", ic(S.target === "local" ? "i-laptop" : "i-server") + `<span>${esc(tname(S.target))}</span>`) +
     `<button class="pill" data-pill="folder" title="${esc(S.draft.cwd ? tilde(S.draft.cwd) : NO_PROJ_D())}">${ic(S.draft.cwd ? "i-folder" : "i-tray")}<span>${esc(folderName(S.draft.cwd))}</span>${ic("i-down", "i chev")}</button>`;
-  const running = c && (c.s.status === "running" || c.s.status === "waiting");
+  const running = cv && (cv.s.status === "running" || cv.s.status === "waiting");
   // 药丸上只放短名（去掉括号里的补充说明）；完整名称在悬停提示里。窄屏时模型 / 推理只留图标（见 CSS 容器查询）
   const mShort = mName.replace(/\s*[(（][^)）]*[)）]\s*$/, "") || mName;
   const effLb = effort ? t("eff_" + effort) : t("effort");
@@ -2287,7 +2446,7 @@ function renderComposerBar() {
     const restore = keepFocus(cx); cx.innerHTML = ctx; cx.dataset.h = ctx; restore();
   }
   const inp = $("input");
-  if (inp) inp.placeholder = c && c.s.status === "running" ? t("placeholderRun") : t("placeholder");
+  if (inp) inp.placeholder = cv && cv.s.status === "running" ? t("placeholderRun") : cv && thrMode(cv) && !c ? L(`Message ${ENG[eng]}…`, `发消息给 ${ENG[eng]}…`) : t("placeholder");
 }
 function findModel(list, id) {
   if (!id) return list.find(m => !m.id) || list.find(m => m.default);
@@ -2386,7 +2545,7 @@ function fpTop(target, adding) {
   return out;
 }
 // onPick：添加项目时用（拿到绝对路径）；没有就是给新对话选目录
-function folderPicker(anchor, onPick) {
+function folderPicker(anchor, onPick, verb) {
   closePops();
   const target = S.target;
   const pop = document.createElement("div"); pop.className = "pop on fpick"; pop._anchor = anchor;
@@ -2436,7 +2595,7 @@ function folderPicker(anchor, onPick) {
     const hi0 = home && d.path.startsWith(home) ? home.split("/").filter(Boolean).length : 0;
     crumbs.innerHTML = (hi0 ? segs.slice(hi0) : segs).join(`<i>/</i>`) + (d.parent ? `<span style="flex:1"></span><button data-cd="${esc(d.parent)}" title="${esc(L("Enclosing folder", "上一级"))}">${ic("i-up")}</button>` : "");
     const nm = fpName(fpTilde(d.path, home));
-    use.textContent = onPick ? L(`Add “${nm}”`, `添加“${nm}”`) : L(`Use “${nm}”`, `选择“${nm}”`);
+    use.textContent = verb ? `${verb} “${nm}”` : onPick ? L(`Add “${nm}”`, `添加“${nm}”`) : L(`Use “${nm}”`, `选择“${nm}”`);
     draw(d, !keepQ && !filter && my === 1 ? fpTop(target, !!onPick) : []);
   }
   // 输入：以 / 或 ~ 开头当路径（进入父目录并按最后一段过滤），否则过滤当前目录
@@ -2474,7 +2633,7 @@ function folderPicker(anchor, onPick) {
   fpList(target, start).then(d => open(d.ok ? start : "~")).catch(() => open("~"));
 }
 async function onPill(kind, el) {
-  const c = S.conv[S.cur], eng = curEngine(), tg = curTarget();
+  const c = ownConv(), eng = curEngine(), tg = curTarget();
   if (kind === "folder") return folderPicker(el);
   if (kind === "machine") {
     popMenu(el, S.targets.map(x => ({ v: x.target, on: x.target === S.target, label: tname(x.target),
@@ -2543,7 +2702,7 @@ function exportMd(c) {
 }
 function openPanel(p) { $("app").classList.add("panel-on"); $("panel-btn")?.classList.add("on"); S.panel = p; renderPanel(); }
 async function setOpt(kind, arg) {
-  const c = S.conv[S.cur], eng = curEngine(), tg = curTarget();
+  const c = ownConv(), eng = curEngine(), tg = curTarget();
   if (!arg) { document.querySelector(`[data-pill="${kind}"]`)?.click(); return; }
   if (kind === "model") {
     await loadModels(tg, eng);
@@ -2748,6 +2907,8 @@ async function sendMsg() {
   const text = atts.length ? `${typed || t("seeAttached")}\n\n${t("attachedLabel")}\n${atts.map(a => `- ${a.path}`).join("\n")}` : typed;
   const kept = S.atts; S.atts = []; renderAtts();
   inp.value = ""; autosize();
+  // 共享项目：选中的助手不是这个对话的助手、这个成员落后了，或上一条还在准备 -> 交给服务器（无感切换）
+  if (c && thrMode(c) && c.s.native_id && (S.engine !== c.s.engine || c.thr?.behind > 0 || c.thrJob)) return threadSend(c, text);
   try {
     if (!c) {
       saveDraft();
@@ -2781,9 +2942,11 @@ function sendAnswers(rid) {
 // 打开侧栏里的一个对话：已在 Spark 里打开的直接切过去，否则从历史恢复（用它自己的账户）
 function openChat(c) {
   if (narrow.matches) toggleSide(false);
-  // 共享项目：最近的成员是别的助手 -> 交给当前助手（已有成员就补上新增的轮次）
-  const latest = c.members?.[0] || c;
-  if (!c.direct && c.id && latest.engine !== S.engine && sharedAt(c.cwd) && engOk(S.engine, S.target)) return handoff({ ...latest, title: c.title });
+  // 共享项目里的一个话题：打开选中助手的那个成员（没有就打开最近的成员）；显示的都是整段对话，回答的是顶部选中的助手
+  if (!c.direct && c.members?.length > 1) {
+    const m = c.members.find(x => x.engine === S.engine) || c.members[0];
+    c = { ...c, ...m, members: c.members };
+  }
   const s = c.sid && S.sessions.find(y => y.id === c.sid);
   if (s) return openSession(s);
   if (c.id) resume(c);
@@ -2838,37 +3001,53 @@ function toggleGroup(k) {
   renderSide();
 }
 const chatRef = c => ({ target: S.target, engine: c.engine, account: c.account, id: c.id });
+async function openChatRef(eng, id) {  // 报告 / CHATS.md 里的链接：在这里打开那个对话
+  if (!ENGINES.includes(eng)) return;
+  S.engine = eng; saveDraft(); S.view = null;
+  await loadSidebar(true);
+  openById(eng, id);
+}
+// 共享项目里一行是一个话题：改名 / 归档 / 移动 / 删除作用于它在所有助手里的成员
+const membersOf = c => c.members?.length > 1 ? c.members.map(m => ({ ...c, ...m, members: null })) : [c];
 function chatMenu(anchor, c) {
-  const items = [];
-  (c.members?.length > 1 ? c.members : []).forEach(m => { if (engOk(m.engine, S.target)) items.push({ v: "open:" + m.engine + ":" + m.id, label: L(`Open in ${ENG[m.engine]}`, `在 ${ENG[m.engine]} 中打开`) }); });
+  const items = [], ms = membersOf(c), multi = ms.length > 1;
+  ms.forEach(m => { if (multi && engOk(m.engine, S.target)) items.push({ v: "open:" + m.engine + ":" + m.id, label: L(`Open ${ENG[m.engine]}'s Copy`, `打开 ${ENG[m.engine]} 里的这份`) }); });
   if (items.length) items.push({ sep: 1 });
   if (c.id) items.push({ v: "rename", label: L("Rename…", "重命名…") });
-  if (c.id && c.movable && !(c.members?.length > 1)) items.push({ v: "move", label: L("Move to…", "移动到…") });
-  if (c.id && !c.active) items.push({ v: "archive", label: L("Archive", "归档") });
-  if (c.sid) items.push({ v: "close", label: t("closeChat") });
-  if (c.id && !c.sid) items.push({ sep: 1 }, { v: "delete", label: L("Delete…", "删除…"), danger: true });
+  if (c.id && ms.every(m => m.movable !== false && m.engine !== "antigravity")) items.push({ v: "move", label: L("Move to…", "移动到…") });
+  if (c.id && !ms.some(m => m.active)) items.push({ v: "archive", label: L("Archive", "归档"), desc: multi ? L(`In all ${ms.length} agents`, `在全部 ${ms.length} 个助手里`) : "" });
+  const sids = ms.map(m => m.sid).filter(Boolean);
+  if (sids.length) items.push({ v: "close", label: t("closeChat") });
+  if (c.id && !ms.some(m => m.active)) items.push({ sep: 1 }, { v: "delete", label: L("Delete…", "删除…"), danger: true });
   if (!items.length) return;
   anchor.setAttribute("aria-expanded", "true");
+  const each = async fn => { for (const m of ms) await fn(m); };
   popMenu(anchor, items, async v => {
     try {
-      if (v.startsWith("open:")) { const [, e, id] = v.split(":"); const m = c.members.find(x => x.engine === e && x.id === id); return m && openChat({ ...c, ...m, members: null, direct: true }); }
+      if (v.startsWith("open:")) { const [, e, id] = v.split(":"); const m = ms.find(x => x.engine === e && x.id === id); return m && openChat({ ...m, direct: true }); }
       if (v === "move") return moveMenu(anchor, c);
-      if (v === "rename") return formDialog(L("Rename Chat", "重命名对话"), "", [{ value: c.title, ph: L("Title", "标题") }], L("Rename", "重命名"), async ([title]) => {
-        try { await api("/chats/rename", { ...chatRef(c), title }); if (c.sid && S.conv[c.sid] && title) S.conv[c.sid].s.title = title; loadSidebar(); render(); }
-        catch (e) { toast(e.message, 5000); }
+      if (v === "rename") return formDialog(L("Rename Chat", "重命名对话"), multi ? L(`Renames it in all ${ms.length} agents.`, `会在全部 ${ms.length} 个助手里改名。`) : "", [{ value: c.title, ph: L("Title", "标题") }], L("Rename", "重命名"), async ([title]) => {
+        try {
+          await each(m => api("/chats/rename", { ...chatRef(m), title }));
+          ms.forEach(m => { if (m.sid && S.conv[m.sid] && title) S.conv[m.sid].s.title = title; });
+          loadSidebar(); render();
+        } catch (e) { toast(e.message, 5000); }
       });
-      if (v === "archive") { await api("/archive/set", { ...chatRef(c), archived: true }); toast(L("Moved to the archive", "已移到归档")); return loadSidebar(); }
-      if (v === "close") return closeSession(c.sid);
-      if (v === "delete") return confirmDialog(L("Delete Chat?", "删除对话？"), t("confirmDelete", (c.title || "").slice(0, 80)), t("delete"), async () => {
-        try { await api("/history/delete", chatRef(c)); loadSidebar(); } catch (e) { toast(e.message, 5000); }
+      if (v === "archive") { await each(m => api("/archive/set", { ...chatRef(m), archived: true })); toast(L("Moved to the archive", "已移到归档")); return loadSidebar(); }
+      if (v === "close") { for (const id of sids) await closeSession(id); return; }
+      if (v === "delete") return confirmDialog(L("Delete Chat?", "删除对话？"),
+        multi ? L(`“${(c.title || "").slice(0, 80)}” is deleted in all ${ms.length} agents (${ms.map(m => ENG[m.engine]).join(", ")}). This can't be undone.`,
+                  `「${(c.title || "").slice(0, 80)}」会在全部 ${ms.length} 个助手（${ms.map(m => ENG[m.engine]).join("、")}）里删除，无法撤销。`) : t("confirmDelete", (c.title || "").slice(0, 80)), t("delete"), async () => {
+        try { for (const id of sids) await closeSession(id); await each(m => api("/history/delete", chatRef(m))); loadSidebar(); } catch (e) { toast(e.message, 5000); loadSidebar(); }
       });
     } catch (e) { toast(e.message, 5000); }
   });
 }
 function projMenu(anchor, p) {
   const items = [{ v: "new", label: L("New Chat Here", "在这里新建对话") }, { v: "rename", label: L("Rename…", "重命名…") }, { v: "copy", label: L("Copy Path", "复制路径") },
-    { sep: 1 }, { v: "merge", label: L("Merge & Compact…", "合并整理…"), desc: L("Compact this project's chats and merge them by goal", "压缩这个项目的对话并按目标合并") },
-    { v: "share", label: L("Share Across Agents", "所有助手共享"), on: !!p.shared, desc: L("Every agent sees these chats and can continue them", "每个助手都能看到并接着这些对话") }];
+    { sep: 1 }, { v: "merge", label: L("Merge & Compact…", "合并整理…"), desc: L("Write a project report from these chats and merge them into a few chats", "把这些对话整理成项目报告，并合并成几个对话") },
+    ...(p.report ? [{ v: "report", label: L("Open Report", "打开报告") }] : []),
+    { v: "share", label: L("Share Across Agents", "所有助手共享"), on: !!p.shared, desc: L("One chat list for every agent; switching the agent keeps the chat and only changes who answers", "所有助手看到同一份对话列表；切换助手时对话不变，只换回答的助手") }];
   if (!p.chats.length) items.push({ sep: 1 }, { v: "remove", label: L("Remove from Sidebar", "从侧栏移除") });
   anchor.setAttribute("aria-expanded", "true");
   popMenu(anchor, items, async v => {
@@ -2879,9 +3058,19 @@ function projMenu(anchor, p) {
     });
     if (v === "remove") { try { await api("/projects/remove", { target: S.target, path: p.path }); loadSidebar(); } catch (e) { toast(e.message, 5000); } }
     if (v === "merge") return mergeSheet(p);
+    if (v === "report") return openReport(S.target, p.path, p.name);
     if (v === "share") {
-      try { await api("/projects/share", { target: S.target, path: p.path, shared: !p.shared }); toast(p.shared ? L("No longer shared", "已取消共享") : L("Shared across agents", "已在所有助手间共享")); loadSidebar(); }
-      catch (e) { toast(e.message, 5000); }
+      try {
+        await api("/projects/share", { target: S.target, path: p.path, shared: !p.shared });
+        toast(p.shared ? L("No longer shared: each agent shows its own chats again", "已取消共享：每个助手只显示自己的对话") : L("Shared across agents", "已在所有助手间共享"));
+        Object.keys(S.side).forEach(k => { if (k.startsWith(S.target + "|")) S.side[k]?.projects.forEach(x => { if (x.path === p.path) x.shared = !p.shared; }); });
+        Object.values(S.conv).forEach(c => { c.thr = null; c.thrTail = null; c.blocks.forEach(b => { if (b.thrSeg) { delete b.thrSeg; touch(b); } }); });
+        const cc = S.conv[S.cur];
+        if (cc && p.shared && cc.s.engine !== S.engine && absPath(cc.s.cwd) === p.path) { S.engine = cc.s.engine; saveDraft(); }  // 取消共享：回到这个对话自己的助手
+        if (cc && !p.shared) loadThread(cc);
+        rendered.id = null; S.side = Object.fromEntries(Object.entries(S.side).filter(([k]) => k === sideKey()));
+        loadSidebar(true); render();
+      } catch (e) { toast(e.message, 5000); }
     }
   });
 }
@@ -2902,6 +3091,7 @@ function moveMenu(anchor, c) {
 }
 const placeName = (p, home) => !p || p.startsWith((home || sideHome()) + "/.spark/chats/") ? L("Unfiled", "未分类") : projectOf(p)?.name || fpName(p);
 async function moveChat(c, to, undo) {
+  if (!undo && c.members?.length > 1) return moveThread(c, to);
   toast(undo ? L("Moving back…", "正在移回…") : L("Moving…", "正在移动…"), 60000, null, true);
   try {
     const r = await api("/chats/move", undo || { ...chatRef(c), to });
@@ -2917,13 +3107,27 @@ async function moveChat(c, to, undo) {
     toast(L(`Moved to ${placeName(r.to)}`, `已移到 ${placeName(r.to)}`) + files, 9000, { label: L("Undo", "撤销"), fn: () => moveChat(c, null, r.undo) });
   } catch (e) { toast(e.message, 7000); loadSidebar(true); }
 }
+async function moveThread(c, to) {  // 共享项目里的话题：每个成员都移过去（不提供撤销）
+  const ms = membersOf(c);
+  toast(L("Moving…", "正在移动…"), 60000, null, true);
+  try {
+    let last = null;
+    for (const m of ms) {
+      const r = await api("/chats/move", { ...chatRef(m), to });
+      if (r.session && r.old_sid) { drop(r.old_sid); delete S.conv[r.old_sid]; if (S.cur === r.old_sid) { S.cur = null; await loadSessions(); openSession(r.session); } }
+      last = r.to || last;
+    }
+    await loadSessions(); await loadSidebar(true);
+    toast(L(`Moved to ${placeName(last || to)}`, `已移到 ${placeName(last || to)}`), 6000);
+  } catch (e) { toast(e.message, 7000); loadSidebar(true); }
+}
 let DRAG = null;
 const dzOf = el => el?.closest?.("[data-dz]")?.dataset.dz ?? null;
 const rowGroup = c => c.unfiled ? UNFILED : absPath(c.cwd);
 function dzClear() { document.querySelectorAll(".dz-on").forEach(x => x.classList.remove("dz-on")); }
 $("list").addEventListener("dragstart", e => {
   const r = e.target.closest?.(".item.ch[data-c]"), c = r && ROWS[+r.dataset.c];
-  if (!c || !c.movable) return;
+  if (!c || !c.movable || !r.draggable) return;
   DRAG = c; r.classList.add("dragging");
   e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.title || c.id);
   requestAnimationFrame(() => $("list").classList.add("dragging"));
@@ -2950,58 +3154,174 @@ function dzEnd() {
 }
 $("list").addEventListener("dragend", dzEnd);
 
-// ---- 共享项目：换助手 = 交接（服务器补上对方新增的轮次，或新建一个带压缩摘要的对话）
-async function handoff(src, eng = S.engine) {
-  if (!engOk(eng, S.target)) return toast(L(`${ENG[eng]} runs on this Spark only`, `${ENG[eng]} 仅限本机`));
-  toast(L(`Handing off to ${ENG[eng]}…`, `正在交给 ${ENG[eng]}…`), 600000, null, true);
-  try {
-    let j = await api("/chats/handoff", { target: S.target, engine: src.engine, account: src.account, id: src.id,
-                                          to: { engine: eng, model: S.draft.model[eng], mode: S.draft.mode[eng], effort: S.draft.effort[eng] } });
-    while (["running", "cancelling"].includes(j.state)) { await sleep(1500); j = await api(`/jobs/${j.id}`); }
-    if (j.state !== "done") throw new Error(j.error || j.state);
-    await loadSessions();
-    const s = j.result?.session;
-    if (s) openSession(S.sessions.find(x => x.id === s.id) || s);
-    toast(j.result?.created ? L(`Continuing in ${ENG[eng]}`, `已在 ${ENG[eng]} 中继续`) :
-      j.result?.synced ? L(`Synced ${j.result.synced} new turn(s) to ${ENG[eng]}`, `已把 ${j.result.synced} 轮新对话同步给 ${ENG[eng]}`) : L(`Opened in ${ENG[eng]}`, `已在 ${ENG[eng]} 中打开`));
-    loadSidebar(true);
-  } catch (e) { toast(e.message, 7000); }
+// ---- 共享项目（所有助手共享）：话题的所有成员合成一段对话；换助手只换回答的助手，对话不变
+// 项目是否共享：先看当前助手的侧栏，没加载时看这台机器上已加载的其他侧栏（切换助手时不会闪一下变回普通模式）
+function sharedAt(cwd, tg = S.target) {
+  const a = absPath(cwd);
+  if (!a) return false;
+  const own = (S.side[sideKey(tg)]?.projects || []).find(p => p.path === a);
+  if (own) return !!own.shared;
+  for (const [k, d] of Object.entries(S.side)) if (k.startsWith(tg + "|") && d) { const p = d.projects.find(x => x.path === a); if (p) return !!p.shared; }
+  return false;
 }
-const sharedAt = cwd => !!projectOf(cwd)?.shared;
+const thrMode = c => !!c && c.s.target === S.target && engOk(S.engine, S.target) && sharedAt(c.info?.cwd || c.s.cwd, c.s.target);
+async function loadThread(c) {
+  if (!c?.s.native_id || c.thrLoading || !thrMode(c)) return;
+  c.thrLoading = true; if (S.cur === c.s.id) schedule();
+  try {
+    const q = new URLSearchParams({ target: c.s.target, engine: c.s.engine, account: c.s.account || "", id: c.s.native_id });
+    c.thr = await api(`/threads/view?${q}`); c.thrApplied = -1;
+  } catch { c.thr = c.thr || { segments: [] }; }
+  c.thrLoading = false;
+  if (S.cur === c.s.id) { thrApply(c); rendered.id = null; schedule(); }
+}
+// 把其他成员的轮次挂到这个成员自己的用户消息上（按服务器给的位置；先按文字核对，对不上再按序号）
+function thrApply(c) {
+  c.thrApplied = c.nUser;
+  c.blocks.forEach(b => { if (b.thrSeg) { delete b.thrSeg; touch(b); } });
+  c.thrTail = null; c.thrV = (c.thrV || 0) + 1;
+  const d = c.thr;
+  if (!d?.segments?.length) return;
+  const norm = x => String(x || "").split(/\s+/).filter(Boolean).join(" ").slice(0, 60);
+  const users = [];
+  c.blocks.forEach((b, i) => { if (b.kind !== "user" || b.pending) return; const sy = splitSync(b.text); users.push({ i, b, sync: !!sy && !sy.user, text: sy ? sy.user : b.text }); });
+  const own = users.filter(u => !u.sync);
+  let from = 0;
+  const tail = [];
+  for (const seg of d.segments) {
+    let k = seg.before < (d.own ?? own.length) ? own.findIndex((u, j) => j >= from && seg.before_text && norm(u.text) === norm(seg.before_text)) : -1;
+    if (k < 0 && seg.before < (d.own ?? own.length) && seg.before < own.length && seg.before >= from) k = seg.before;
+    if (k < 0) { tail.push(...seg.turns); continue; }
+    const ob = own[k], prev = k > 0 ? own[k - 1].i : -1;
+    const anchor = users.find(u => u.sync && u.i > prev && u.i < ob.i) || ob;  // 交接消息在前时挂在交接消息上
+    anchor.b.thrSeg = { turns: [...(anchor.b.thrSeg?.turns || []), ...seg.turns] }; touch(anchor.b);
+    from = k + 1;
+  }
+  if (tail.length) c.thrTail = { turns: tail };
+}
+function removeBlock(c, b) {
+  const i = c.blocks.indexOf(b);
+  if (i < 0) return;
+  c.blocks.splice(i, 1); if (b.kind === "user") c.nUser--;
+  if (S.cur === c.s.id) rendered.id = null;
+}
+// 交给服务器：选中的助手还没有这个话题的成员就悄悄新建一个（带整段对话的摘要），有就补上它没看到的轮次，然后发出这条消息。
+// 准备期间只显示"思考中"；这时再发的消息排队，准备好后按顺序发给同一个助手
+async function threadSend(c, text) {
+  const b = addBlock(c, { kind: "user", text, pending: true, queued: !!c.thrJob, to: S.engine });
+  c.thrBusy = true; schedule();
+  if (c.thrJob) { (c.thrQueue ||= []).push({ text, b }); return; }
+  c.thrJob = true;
+  const eng = S.engine;
+  try {
+    let j = await api("/threads/send", { target: c.s.target, engine: c.s.engine, account: c.s.account, id: c.s.native_id, text,
+                                         to: { engine: eng, model: S.draft.model[eng], mode: S.draft.mode[eng], effort: S.draft.effort[eng] } });
+    while (["running", "cancelling"].includes(j.state)) { await sleep(700); j = await api(`/jobs/${j.id}`); }
+    if (j.state !== "done") throw new Error(j.error || j.state);
+    const queued = c.thrQueue || [];
+    c.thrQueue = []; c.thrJob = false; c.thrBusy = false;
+    removeBlock(c, b); queued.forEach(q => removeBlock(c, q.b));
+    await loadSessions();
+    const sv = j.result.session, ns = S.sessions.find(x => x.id === sv.id) || sv;
+    if (ns.id === c.s.id) loadThread(c);
+    if (S.cur === c.s.id || ns.id === c.s.id) openSession(ns);
+    const nc = S.conv[ns.id];
+    if (nc && ns.id !== c.s.id) loadThread(nc);
+    if (nc && queued.length) { queued.forEach(q => (nc.queue ||= []).push(addBlock(nc, { kind: "user", text: q.text, pending: true, queued: true }))); flushQueue(nc); }
+    loadSidebar(true);
+  } catch (e) {
+    c.thrJob = false; c.thrBusy = false;
+    removeBlock(c, b); (c.thrQueue || []).forEach(q => removeBlock(c, q.b)); c.thrQueue = [];
+    toast(e.message, 7000);
+    const inp = $("input"); if (inp && !inp.value) { inp.value = text; autosize(); }
+    schedule();
+  }
+}
+async function flushQueue(c) {  // 排队的消息：等上一轮结束再发
+  if (c.flushing) return;
+  c.flushing = true;
+  try {
+    while (c.queue?.length) {
+      for (let i = 0; i < 7200 && !(c.s.status === "idle" && !c.thrBusy); i++) await sleep(500);
+      const b = c.queue.shift(); removeBlock(c, b); schedule();
+      await api(`/sessions/${c.s.id}/send`, { text: b.text });
+      await sleep(800);
+    }
+  } catch (e) { toast(e.message, 6000); }
+  c.flushing = false;
+}
+
 
 // ---- 合并整理（项目菜单）：选对话和工作的助手 -> 后台任务，进度在同一个面板里
-const MG_STEPS = { compact: ["Compact each chat", "逐个压缩"], group: ["Group by goal", "按目标分组"], create: ["Create merged chats", "建立合并后的对话"],
-                   index: ["Write CHATS.md", "写 CHATS.md"], archive: ["Archive the originals", "归档原对话"], prepare: ["Prepare context", "准备上下文"], open: ["Open the chat", "打开对话"] };
+const MG_STEPS = { compact: ["Compact each chat", "逐个压缩"], filter: ["Leave out chats not about the project", "筛掉与项目无关的对话"],
+                   group: ["Plan the report", "规划报告结构"], report: ["Write the report", "撰写报告"], create: ["Create merged chats", "建立合并后的对话"],
+                   index: ["Save the report", "保存报告"], archive: ["Archive the originals", "归档原对话"],
+                   prepare: ["Prepare context", "准备上下文"], open: ["Open the chat", "打开对话"], send: ["Send", "发送"] };
 const stIcon = st => st === "done" ? ic("i-check", "i ok-ic") : st === "running" ? `<span class="spin"></span>` : st === "error" ? ic("i-x", "i bad-ic") : st === "partial" ? ic("i-warn", "i") : "";
-async function mergeSheet(p) {
+const KIND_L = { method: ["Method", "方法"], experiments: ["Experiments", "实验"], data: ["Data", "数据"], other: ["Other", "其他"] };
+const CAT_L = { environment: ["environment", "环境"], deployment: ["deployment", "部署"], tooling: ["tooling", "工具"], cleanup: ["cleanup", "清理"], qa: ["Q&A", "问答"], other: ["other", "其他"] };
+const mgKey = c => `${c.engine}:${c.account}:${c.id}`;
+function stepDetail(st) {  // 步骤右侧的说明（服务器只给数字）
+  const d = st.detail || "", m = /^(\d+)\/(\d+)$/.exec(d);
+  if (st.key === "filter" && m) return L(`${m[1]} kept · ${+m[2] - +m[1]} left out`, `保留 ${m[1]} · 筛掉 ${+m[2] - +m[1]}`);
+  if (st.key === "group" && /^\d+$/.test(d)) return L(`${d} part${d === "1" ? "" : "s"}`, `${d} 个部分`);
+  if (st.key === "archive" && /^\d+$/.test(d)) return L(`${d} archived`, `已归档 ${d}`);
+  return d;
+}
+// 合并整理（项目菜单）：选对话和工作的助手 -> 后台任务（压缩 -> 筛选 -> 规划 -> 写报告 -> 建对话 -> 保存 -> 归档），进度在同一个面板里
+// opts: { redo, include }：从完成面板"仍然合并这些"进来时预先选好
+async function mergeSheet(p, opts = {}) {
   const tg = S.target;
-  const bg = modal(`<h3 class="plain">${esc(L("Merge & Compact", "合并整理"))}</h3><p>${esc(p.name)} · ${esc(tilde(p.path))}</p><div data-mg><div class="arc-empty" style="padding:30px"><span class="spin" style="display:inline-block"></span></div></div>`, "wide", L("Merge & Compact", "合并整理"));
+  const bg = modal(`<h3 class="plain">${esc(L("Merge & Compact", "合并整理"))}</h3><p>${esc(p.name)} · ${esc(tilde(p.path))}</p><div data-mg><div class="arc-empty" style="padding:30px"><span class="spin" style="display:inline-block"></span></div></div>`, "wide mg", L("Merge & Compact", "合并整理"));
   const box = bg.querySelector("[data-mg]");
   let jobs = [];
   try { jobs = await api(`/jobs?target=${encodeURIComponent(tg)}`); } catch {}
   const run = jobs.find(j => j.kind === "merge" && j.params?.path === p.path && ["running", "cancelling", "interrupted"].includes(j.state));
-  if (run) return mergeProgress(bg, box, run, p);
-  let rows = [];
-  try { rows = (await api(`/projects/chats?target=${encodeURIComponent(tg)}&path=${encodeURIComponent(p.path)}`)).chats; }
+  if (run && !opts.redo) return mergeProgress(bg, box, run, p);
+  let data;
+  try { data = await api(`/projects/chats?target=${encodeURIComponent(tg)}&path=${encodeURIComponent(p.path)}`); }
   catch (e) { box.innerHTML = `<p class="mg-err">${esc(e.message)}</p>`; return; }
-  const sel = new Set(rows.filter(c => !c.active).map(c => c.engine + ":" + c.id));
+  const cur = data.chats || [], origs = data.originals || [], exLast = data.excluded_last || {};
+  const prev = cur.filter(c => c.merged_from), canRedo = !!(prev.length || origs.length);
+  let redo = canRedo && opts.redo !== false;
+  const listFor = () => redo ? [...origs, ...cur.filter(c => !c.merged_from)] : cur;
+  let rows = listFor();
+  const sel = new Set(), inc = new Set(opts.include || []);
+  const resetSel = () => { sel.clear(); rows.forEach(c => { if (!c.active) sel.add(mgKey(c)); }); };
+  resetSel();
   const engs = ENGINES.filter(e => engOk(e, tg));
   let weng = engs.includes(S.engine) ? S.engine : engs[0], wmodel = S.draft.model[weng] || "";
   const xk = "spark.mgExtra:" + tg + ":" + p.path;
   let extra = localStorage.getItem(xk) || "", starting = false;
   bg.addEventListener("input", e => { if (e.target.hasAttribute("data-mg-extra")) { extra = e.target.value; localStorage.setItem(xk, extra); } });
+  const rowHtml = (c, i) => {
+    const k = mgKey(c), ex = exLast[k];
+    const tag = c.archived ? `<span class="tag2">${esc(L("original", "原对话"))}</span>` : c.merged_from ? `<span class="tag2">${esc(L("merge result", "合并结果"))}</span>` : "";
+    return `<label class="mg-row ${c.active ? "off" : ""}" title="${esc([c.title, ENG[c.engine], ago(c.mtime), ex ? L("Left out last time: ", "上次未纳入：") + ex.reason : ""].filter(Boolean).join(" · "))}">` +
+      `<input type="checkbox" data-mk="${i}" ${c.active ? "disabled" : sel.has(k) ? "checked" : ""} aria-label="${esc(c.title)}">${engIc(c.engine)}<span class="tt">${esc(c.title || t("newChat"))}</span>` +
+      (c.active ? `<span class="why">${esc(L("Open in Spark — close it to include", "正在 Spark 里打开，关掉后才能选"))}</span>` : ex && !inc.has(k) ? `<span class="why ex">${esc(L("left out last time", "上次未纳入"))}</span>` : tag || `<span class="tm">${esc(agoShort(c.mtime))}</span>`) + `</label>`;
+  };
   const draw = async () => {
-    const n = sel.size;
-    box.innerHTML = (rows.length ? `<p>${esc(L("Each selected chat is compacted on a copy (the original is not changed), then the chats are merged by goal into new chats that keep the complete conclusions and key steps. CHATS.md in the project indexes them, and the originals move to the Archive, where you can restore them.",
-      "每个选中的对话先在副本上压缩（原对话不变），再按目标合并成新的对话，保留完整的结论和关键步骤。项目里的 CHATS.md 会列出它们；原对话移到归档，可以在那里恢复。"))}</p>` +
-      `<label class="ckl" style="margin:0 0 4px 8px"><input type="checkbox" data-mg-all ${n && n === rows.filter(c => !c.active).length ? "checked" : ""}>${esc(L("Select All", "全选"))}</label>` +
-      `<div class="mg-list">${rows.map((c, i) => `<label class="mg-row ${c.active ? "off" : ""}" title="${esc([c.title, ENG[c.engine], ago(c.mtime)].join(" · "))}"><input type="checkbox" data-mk="${i}" ${c.active ? "disabled" : sel.has(c.engine + ":" + c.id) ? "checked" : ""} aria-label="${esc(c.title)}">` +
-        `${engIc(c.engine)}<span class="tt">${esc(c.title || t("newChat"))}</span>${c.active ? `<span class="why">${esc(L("Open in Spark — close it to include", "正在 Spark 里打开，关掉后才能选"))}</span>` : `<span class="tm">${esc(agoShort(c.mtime))}</span>`}</label>`).join("")}</div>` +
+    const n = [...sel].length, avail = rows.filter(c => !c.active).length;
+    const exRows = rows.filter(c => exLast[mgKey(c)] && sel.has(mgKey(c)));
+    box.innerHTML = (canRedo ? `<div class="seg mg-mode" role="tablist" aria-label="${esc(L("What to merge", "合并哪些对话"))}">` +
+        `<button role="tab" aria-selected="${redo}" class="${redo ? "on" : ""}" data-mg-redo="1">${esc(L("Re-run on the Original Chats", "用原对话重新合并"))}</button>` +
+        `<button role="tab" aria-selected="${!redo}" class="${!redo ? "on" : ""}" data-mg-redo="0">${esc(L("Merge Current Chats", "合并当前的对话"))}</button></div>` : "") +
+      (rows.length ? `<p>${esc(redo ? L("Starts again from the chats that were merged before (read from the Archive), plus newer chats here. Chats about environment setup, model deployment, tooling or cleanup are left out of the report and stay where they are.",
+          "从之前合并过的原对话（在归档里）和这里较新的对话重新开始。环境配置、模型部署、工具、清理之类的对话不写进报告，留在原处。")
+        : L("Each chat is compacted on a copy (the original is not changed). Chats about environment setup, model deployment, tooling or cleanup are left out and stay where they are. The rest becomes PROJECT_REPORT.md — method by component, all experiments with settings, result tables and conclusions — and a few merged chats, one per part of the report. The originals move to the Archive, where you can restore them.",
+          "每个对话先在副本上压缩（原对话不变）。环境配置、模型部署、工具、清理之类的对话会被筛掉、留在原处。其余的整理成 PROJECT_REPORT.md：方法按部分写，实验放在一起并标明设置、结果表格和结论；再按报告的部分合并成几个对话。原对话移到归档，可以在那里恢复。"))}</p>` +
+      (redo && prev.length ? `<p class="mg-note">${esc(L(`The ${prev.length} chat${prev.length === 1 ? "" : "s"} from the previous merge will be archived as “superseded” when this finishes (restorable).`, `完成后，上一次合并出来的 ${prev.length} 个对话会以“已被取代”归档（可以恢复）。`))}</p>` : "") +
+      `<label class="ckl" style="margin:0 0 4px 8px"><input type="checkbox" data-mg-all ${n && n === avail ? "checked" : ""}>${esc(L("Select All", "全选"))}</label>` +
+      `<div class="mg-list">${rows.map(rowHtml).join("")}</div>` +
+      (exRows.length ? `<div class="mg-sub">${esc(L("Left out last time", "上次未纳入的对话"))}<span class="n">· ${esc(L("they'll be checked again unless you include them", "除非选择仍然合并，否则会再次判断"))}</span></div><div class="mg-ex">` +
+        exRows.map(c => { const k = mgKey(c), ex = exLast[k]; return `<div class="mg-row">${engIc(c.engine)}<span class="tx"><b>${esc(c.title || t("newChat"))}</b><small>${esc(ex.reason || L(CAT_L[ex.category]?.[0] || "", CAT_L[ex.category]?.[1] || ""))}</small></span>` +
+          `<label class="inc"><input type="checkbox" data-mg-inc="${esc(k)}" ${inc.has(k) ? "checked" : ""}>${esc(L("Include anyway", "仍然合并"))}</label></div>`; }).join("") + `</div>` : "") +
       `<div class="mg-opts"><label>${esc(L("Agent that does the work", "做整理的助手"))}<select class="mg-sel" data-mg-eng>${engs.map(e => `<option value="${e}" ${e === weng ? "selected" : ""}>${esc(ENG[e])}</option>`).join("")}</select></label>` +
       `<label>${esc(L("Model", "模型"))}<select class="mg-sel" data-mg-model><option value="">${esc(L("Default", "默认"))}</option></select></label></div>` +
-      `<label class="mg-extra">${esc(L("Extra requirements (optional)", "额外要求（可选）"))}<textarea data-mg-extra maxlength="4000" rows="3" placeholder="${esc(L("e.g. Keep every benchmark number; write the summaries in Chinese; put the vLLM work in its own chat", "例如：保留所有 benchmark 数字；摘要用中文写；vLLM 相关的单独成一个对话"))}">${esc(extra)}</textarea></label>`
+      `<label class="mg-extra">${esc(L("Your requirements (optional, followed first)", "你的要求（可选，最优先）"))}<textarea data-mg-extra maxlength="4000" rows="3" placeholder="${esc(L("e.g. Group the method by module; put all experiments together with settings, result tables and conclusions; write in Chinese", "例如：方法按模块分类；实验放在一起，标注 setting、结果表格和结论；用中文写"))}">${esc(extra)}</textarea></label>`
       : `<p>${esc(L("This project has no chats to merge.", "这个项目没有可以合并的对话。"))}</p>`) +
-      `<div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b primary" data-mg-go ${n ? "" : "disabled"}>${esc(n ? L(`Merge ${n} Chat${n === 1 ? "" : "s"}`, `合并 ${n} 个对话`) : L("Merge", "合并"))}</button></div>`;
+      `<div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b primary" data-mg-go ${n ? "" : "disabled"}>${esc(n ? (redo ? L(`Re-run on ${n} Chat${n === 1 ? "" : "s"}`, `用 ${n} 个对话重新合并`) : L(`Merge ${n} Chat${n === 1 ? "" : "s"}`, `合并 ${n} 个对话`)) : L("Merge", "合并"))}</button></div>`;
     const ms = box.querySelector("[data-mg-model]");
     if (ms) {
       const k = `${tg}|${weng}`;
@@ -3013,22 +3333,26 @@ async function mergeSheet(p) {
   };
   bg.addEventListener("change", e => {
     const x = e.target;
-    if (x.dataset.mk != null) { const c = rows[+x.dataset.mk], k = c.engine + ":" + c.id; x.checked ? sel.add(k) : sel.delete(k); return draw(); }
-    if (x.hasAttribute("data-mg-all")) { sel.clear(); if (x.checked) rows.forEach(c => c.active || sel.add(c.engine + ":" + c.id)); return draw(); }
+    if (x.dataset.mk != null) { const k = mgKey(rows[+x.dataset.mk]); x.checked ? sel.add(k) : sel.delete(k); return draw(); }
+    if (x.dataset.mgInc != null) { x.checked ? inc.add(x.dataset.mgInc) : inc.delete(x.dataset.mgInc); return draw(); }
+    if (x.hasAttribute("data-mg-all")) { sel.clear(); if (x.checked) rows.forEach(c => c.active || sel.add(mgKey(c))); return draw(); }
     if (x.hasAttribute("data-mg-eng")) { weng = x.value; wmodel = S.draft.model[weng] || ""; return draw(); }
     if (x.hasAttribute("data-mg-model")) wmodel = x.value;
   });
   bg.onclick = async e => {
     if (e.target.closest("[data-x]")) return bg._close();
+    const md_ = e.target.closest("[data-mg-redo]");
+    if (md_ && !starting) { redo = md_.dataset.mgRedo === "1"; rows = listFor(); resetSel(); return draw(); }
     const go = e.target.closest("[data-mg-go]");
     if (!go || !sel.size || starting) return;
     starting = true;  // 点了马上有反应：按钮转圈，表单锁住
     go.disabled = true;
     go.innerHTML = `<span class="spin"></span>${esc(L("Starting…", "正在开始…"))}`;
-    box.querySelectorAll("input,select,textarea").forEach(x => x.disabled = true);
+    box.querySelectorAll("input,select,textarea,.seg button").forEach(x => x.disabled = true);
     try {
-      const j = await api("/merge", { target: tg, path: p.path, chats: rows.filter(c => sel.has(c.engine + ":" + c.id)).map(c => ({ engine: c.engine, account: c.account, id: c.id })),
-                                      worker: { engine: weng, model: wmodel }, instructions: extra.trim() });
+      const pick = rows.filter(c => sel.has(mgKey(c)));
+      const j = await api("/merge", { target: tg, path: p.path, chats: pick.map(c => ({ engine: c.engine, account: c.account, id: c.id })), redo,
+                                      include: [...inc].filter(k => pick.some(c => mgKey(c) === k)), worker: { engine: weng, model: wmodel }, instructions: extra.trim() });
       mergeProgress(bg, box, j, p);
     } catch (err) { starting = false; toast(err.message, 7000); draw(); }
   };
@@ -3069,7 +3393,12 @@ function watchJob(j, sub) {  // 每个任务只轮询一次；sub 收到每次�
     }
     w.on = false;
     const j = w.j, shown = [...w.subs].some(f => f.visible?.());
-    if (j.state === "done") { toast(L(`${j.params?.name || "Project"}: merged into ${j.goals?.length || 0} chat(s) · CHATS.md updated`, `${j.params?.name || "项目"}：已合并成 ${j.goals?.length || 0} 个对话 · CHATS.md 已更新`), 6000); loadSidebar(true, j.target); }
+    if (j.state === "done") {
+      const n = j.plan?.parts?.length || j.goals?.length || 0, rp = (j.result?.report || "").split("/").pop();
+      toast(L(`${j.params?.name || "Project"}: ${rp || "report"} written · ${n} merged chat(s)`, `${j.params?.name || "项目"}：已写好 ${rp || "报告"} · 合并成 ${n} 个对话`), 9000,
+        j.result?.report && !shown ? { label: L("Open Report", "打开报告"), fn: () => openReport(j.target, j.params?.path, j.params?.name) } : null);
+      loadSidebar(true, j.target);
+    }
     else if (["error", "cancelled"].includes(j.state) && !shown) toast(L("Merge stopped: ", "合并停止：") + (j.error || j.state), 7000);
     w.subs.forEach(f => f(j)); ringUpdate(j);
   })();
@@ -3082,8 +3411,8 @@ async function watchMerges(tg) {  // 页面打开 / 换服务器时：接上正�
   try { (await api(`/jobs?target=${encodeURIComponent(tg)}`)).filter(j => j.kind === "merge" && ["running", "cancelling"].includes(j.state)).forEach(j => watchJob(j)); }
   catch { mjSeen.delete(tg); }
 }
-const MG_W = { compact: 60, group: 15, create: 15, index: 5, archive: 5 };
-function mergePct(j) {  // 总进度：各步按权重，压缩 / 建立按已完成的个数
+const MG_W = { compact: 40, filter: 6, group: 6, report: 30, create: 10, index: 4, archive: 4 };
+function mergePct(j) {  // 总进度：各步按权重，压缩 / 写报告 / 建立按已完成的个数
   let pct = 0;
   for (const st of j.steps || []) {
     const w = MG_W[st.key] || 0;
@@ -3098,29 +3427,45 @@ function mergeProgress(bg, box, j, p) {
     if (j.state === "cancelling") return L("Cancelling…", "正在取消…");
     if (!st) return "";
     const c = st.key === "compact" && (j.chats || []).find(x => x.status === "running");
-    const lbl = L(...(MG_STEPS[st.key] || [st.key, st.key]));
-    return c ? L(`Compacting “${c.title || c.id}”`, `正在压缩「${c.title || c.id}」`) : lbl + (st.detail ? ` · ${st.detail}` : "");
+    if (c) return L(`Compacting “${c.title || c.id}”`, `正在压缩「${c.title || c.id}」`);
+    if (st.key === "filter") return L("Checking which chats are about the project…", "正在判断哪些对话与项目有关…");
+    if (st.key === "report") return L(`Writing the report · ${st.detail || ""}`, `正在撰写报告 · ${st.detail || ""}`);
+    return L(...(MG_STEPS[st.key] || [st.key, st.key])) + (st.detail ? ` · ${stepDetail(st)}` : "");
   };
   const tick = () => {  // 每秒更新耗时，不重画整个面板
     const el = box.querySelector("[data-mg-el]");
     if (el) el.textContent = mgDur(Date.now() / 1000 - (j.created || Date.now() / 1000));
   };
   const timer = setInterval(() => { if (!bg.isConnected) clearInterval(timer); else tick(); }, 1000);
+  const inc = new Set();
   const draw = () => {
-    const live = ["running", "cancelling"].includes(j.state);
-    const chats = j.chats || [];
-    const pct = j.state === "done" ? 100 : mergePct(j);
+    const live = ["running", "cancelling"].includes(j.state), done = j.state === "done";
+    const chats = j.chats || [], left = chats.filter(c => c.relevant === false), used = chats.filter(c => c.relevant !== false);
+    const parts = j.plan?.parts || [];
+    const pct = done ? 100 : mergePct(j);
+    const chatRow = c => `<div class="mg-row" title="${esc([c.title, c.method || "", c.error || ""].filter(Boolean).join("\n"))}"><span class="st">${stIcon(c.status)}</span>${engIc(c.engine)}<span class="tt">${esc(c.title || c.id)}</span>` +
+      (c.error ? `<span class="why">${esc(L("failed", "失败"))}</span>` : c.category === "forced" ? `<span class="tag2">${esc(L("included by you", "你选择保留"))}</span>` : c.archived_done ? `<span class="why">${esc(L("archived", "已归档"))}</span>` : "") + `</div>`;
     box.innerHTML = (live ? `<div class="mg-now"><span class="spin"></span><span class="tx">${esc(nowText())}</span><span class="el" data-mg-el></span></div>` : "") +
       `<div class="mg-bar ${live && !pct ? "ind" : ""}" role="progressbar" aria-label="${esc(L("Merge progress", "合并进度"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>` +
-      (j.params?.instructions ? `<div class="mg-quote" title="${esc(L("Extra requirements", "额外要求"))}">${esc(j.params.instructions)}</div>` : "") +
-      `<div class="mg-steps">${(j.steps || []).map(st => `<div class="mg-step ${st.status}"><span class="st">${stIcon(st.status)}</span>${esc(L(...(MG_STEPS[st.key] || [st.key, st.key])))}<span class="dt">${esc(st.detail || "")}</span></div>`).join("")}</div>` +
+      (j.params?.instructions ? `<div class="mg-quote" title="${esc(L("Your requirements", "你的要求"))}">${esc(j.params.instructions)}</div>` : "") +
+      (done ? `<p class="mg-note">${esc(L(`Wrote ${(j.result?.report || "").split("/").pop() || "the report"} and ${parts.length} merged chat${parts.length === 1 ? "" : "s"} from ${used.filter(c => !c.error).length} chats.` + (left.length ? ` ${left.length} chat${left.length === 1 ? " was" : "s were"} left out and stay where they are.` : ""),
+        `已从 ${used.filter(c => !c.error).length} 个对话写出 ${(j.result?.report || "").split("/").pop() || "报告"} 和 ${parts.length} 个合并后的对话。` + (left.length ? `${left.length} 个对话未纳入，留在原处。` : "")))}</p>` : "") +
+      `<div class="mg-steps">${(j.steps || []).map(st => `<div class="mg-step ${st.status}"><span class="st">${stIcon(st.status)}</span>${esc(L(...(MG_STEPS[st.key] || [st.key, st.key])))}<span class="dt">${esc(stepDetail(st))}</span></div>`).join("")}</div>` +
       (j.error ? `<p class="mg-err">${esc(j.error)}</p>` : "") +
       (j.state === "cancelled" ? `<p class="mg-err">${esc(L("Cancelled. Nothing was archived; steps already done are kept and can be continued.", "已取消。没有归档任何对话；已完成的步骤保留，可以继续。"))}</p>` : "") +
       (j.state === "interrupted" ? `<p class="mg-err">${esc(L("Interrupted by a restart. Continue picks up where it stopped.", "因重启中断。继续会从中断处接着做。"))}</p>` : "") +
-      `<div class="mg-sub">${esc(L("Chats", "对话"))}</div><div class="mg-list">${chats.map(c => `<div class="mg-row" title="${esc([c.title, c.method || "", c.error || ""].filter(Boolean).join("\n"))}"><span class="st">${stIcon(c.status)}</span>${engIc(c.engine)}<span class="tt">${esc(c.title || c.id)}</span>${c.error ? `<span class="why">${esc(L("failed", "失败"))}</span>` : c.archived ? `<span class="why">${esc(L("archived", "已归档"))}</span>` : ""}</div>`).join("")}</div>` +
-      (j.goals?.length ? `<div class="mg-sub">${esc(L("Merged chats", "合并后的对话"))}</div><ul class="mg-res">${j.goals.map(g => `<li>${g.chat ? engIc(g.chat.engine) + " " : ""}${esc(g.title)} <span style="color:var(--muted)">· ${esc(L(`${g.originals.length} chat(s)`, `${g.originals.length} 个对话`))}</span></li>`).join("")}</ul>` : "") +
+      (parts.length ? `<div class="mg-sub">${esc(L("Report parts and merged chats", "报告的部分与合并后的对话"))}</div><div class="mg-parts">${parts.map(x => `<div class="mg-part"><span class="k">${esc(L(...(KIND_L[x.kind] || KIND_L.other)))}</span>` +
+        `<span class="tt">${esc(x.title)}</span><span class="k">${esc(L(`${x.originals?.length || 0} chats`, `${x.originals?.length || 0} 个对话`))}</span>` +
+        (x.chat?.id ? `<button class="b sm" data-mg-open="${esc(x.chat.engine + ":" + x.chat.id)}">${engIc(x.chat.engine)}${esc(L("Open", "打开"))}</button>` : "") + `</div>`).join("")}</div>` : "") +
+      (left.length ? `<div class="mg-sub">${esc(L("Left out — not about the project", "未纳入：与项目无关"))}<span class="n">· ${esc(L("not merged, not archived", "不合并、不归档"))}</span></div><div class="mg-ex">` +
+        left.map(c => `<div class="mg-row">${engIc(c.engine)}<span class="tx"><b>${esc(c.title || c.id)}</b><small>${esc(c.reason || L(CAT_L[c.category]?.[0] || "", CAT_L[c.category]?.[1] || ""))}</small></span>` +
+          (done ? `<label class="inc"><input type="checkbox" data-mg-inc="${esc(c.key)}" ${inc.has(c.key) ? "checked" : ""}>${esc(L("Include anyway", "仍然合并"))}</label>` : "") + `</div>`).join("") + `</div>` : "") +
+      `<div class="mg-sub">${esc(L("Chats", "对话"))}<span class="n">· ${used.length}</span></div><div class="mg-list">${used.map(chatRow).join("")}</div>` +
       `<div class="acts">${live ? `<button class="b" data-mg-cancel ${j.state === "cancelling" ? "disabled" : ""}>${esc(j.state === "cancelling" ? L("Cancelling…", "正在取消…") : L("Cancel Merge", "取消合并"))}</button><button class="b primary" data-x>${esc(L("Run in Background", "在后台运行"))}</button>`
-        : `${["interrupted", "error", "cancelled"].includes(j.state) ? `<button class="b" data-mg-resume>${esc(L("Continue", "继续"))}</button>` : ""}<button class="b primary" data-x>${esc(L("Done", "完成"))}</button>`}</div>`;
+        : `${["interrupted", "error", "cancelled"].includes(j.state) ? `<button class="b" data-mg-resume>${esc(L("Continue", "继续"))}</button>` : ""}` +
+          (done && inc.size ? `<button class="b" data-mg-rerun>${esc(L(`Re-run Including ${inc.size}…`, `重新合并（加上 ${inc.size} 个）…`))}</button>` : "") +
+          (done && j.result?.report ? `<button class="b" data-mg-report>${esc(L("Open Report", "打开报告"))}</button>` : "") +
+          `<button class="b primary" data-x>${esc(L("Done", "完成"))}</button>`}</div>`;
     tick();
   };
   bg.onclick = async e => {
@@ -3131,17 +3476,81 @@ function mergeProgress(bg, box, j, p) {
     try {
       if (e.target.closest("[data-mg-cancel]")) { j = await api(`/jobs/${j.id}/cancel`, {}); draw(); watchJob(j, sub); }
       if (e.target.closest("[data-mg-resume]")) { j = await api(`/jobs/${j.id}/resume`, {}); draw(); watchJob(j, sub); }
+      if (e.target.closest("[data-mg-report]")) return openReport(j.target, j.params?.path, j.params?.name);
+      if (e.target.closest("[data-mg-rerun]")) { bg._close(); return mergeSheet(p, { redo: true, include: [...inc] }); }
+      const o = e.target.closest("[data-mg-open]");
+      if (o) { bg._close(); const [eng, id] = o.dataset.mgOpen.split(":"); return openChatRef(eng, id); }
     } catch (err) { toast(err.message, 6000); }
   };
+  bg.addEventListener("change", e => { const k = e.target.dataset?.mgInc; if (k != null) { e.target.checked ? inc.add(k) : inc.delete(k); draw(); } });
   const sub = x => { if (!bg.isConnected) return MJ[x.id]?.subs.delete(sub); j = x; draw(); };  // 面板关掉后只剩侧栏的圆圈在跟
   sub.visible = () => bg.isConnected;
   draw(); watchJob(j, sub);
 }
-function addProject(anchor) {
-  const tg = S.target;
-  folderPicker(anchor, async path => {
-    try { await api("/projects/add", { target: tg, path }); toast(L("Project added", "已添加项目")); loadSidebar(); } catch (e) { toast(e.message, 5000); }
+// 报告阅读视图：项目根目录里 Spark 生成的报告，用 md() 渲染（表格、公式）；里面的对话链接直接在这里打开
+async function openReport(tg, path, name) {
+  const title = L("Project Report", "项目报告");
+  const bg = modal(`<div class="rp-h"><h3 class="plain">${esc(title)}</h3><span class="rp-p">${esc(name || fpName(tilde(path)))}</span>` +
+    `<button class="ibtn" data-x title="${esc(L("Close", "关闭"))}" aria-label="${esc(L("Close", "关闭"))}">${ic("i-x")}</button></div>` +
+    `<div class="rp-b" data-rp><div class="arc-empty" style="padding:40px"><span class="spin" style="display:inline-block"></span></div></div>`, "sheet report", title);
+  bg.onclick = e => { if (e.target.closest("[data-x]")) bg._close(); if (e.target.closest("[data-rp-copy]")) copyText(e.target.closest("[data-rp-copy]").dataset.rpCopy).then(() => toast(t("copied"))); };
+  const body = bg.querySelector("[data-rp]");
+  try {
+    const r = await api(`/projects/report?target=${encodeURIComponent(tg)}&path=${encodeURIComponent(path)}`);
+    if (!r.path) { body.innerHTML = `<div class="arc-empty">${ic("i-file")}<b>${esc(L("No report yet", "还没有报告"))}</b>${esc(L("Run Merge & Compact on this project to write one.", "对这个项目运行“合并整理”就会生成报告。"))}</div>`; return; }
+    body.innerHTML = `<div class="rp-meta">${esc(tilde(r.path))}${r.mtime ? " · " + esc(ago(r.mtime)) : ""} <button class="b sm" style="margin-left:8px" data-rp-copy="${esc(r.path)}">${esc(L("Copy Path", "复制路径"))}</button></div>` +
+      `<article class="md report-md">${md(String(r.text || "").replace(/<!--[\s\S]*?-->\s*/g, ""))}</article>`;
+  } catch (e) { body.innerHTML = `<p class="mg-err" style="padding:16px">${esc(e.message)}</p>`; }
+}
+// 新建项目：新建文件夹（默认）或选已有文件夹；项目名可填，留空 = 文件夹名
+function addProject() {
+  const tg = S.target, home = sideHome() || "";
+  let mode = "new", parent = localStorage.getItem("spark.newProjParent:" + tg) || "~/Projects", existing = "";
+  const bg = modal(`<h3 class="plain">${esc(L("New Project", "新建项目"))}</h3>` +
+    `<div class="seg np-seg" role="tablist"><button data-np-mode="new" role="tab">${esc(L("New Folder", "新建文件夹"))}</button><button data-np-mode="pick" role="tab">${esc(L("Existing Folder", "已有文件夹"))}</button></div>` +
+    `<div class="np-body"></div><div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b primary" data-np-ok>${esc(L("Create Project", "创建项目"))}</button></div>`, "small", L("New Project", "新建项目"));
+  const body = bg.querySelector(".np-body"), okb = bg.querySelector("[data-np-ok]");
+  let folder = "", name = "";
+  const path = () => mode === "new" ? (folder.trim() ? parent.replace(/\/+$/, "") + "/" + folder.trim() : "") : existing;
+  const sync = () => {
+    const p = path(), nm = p ? fpName(p) : "";
+    const ni = body.querySelector("[data-np-name]");
+    if (ni) ni.placeholder = nm || L("Project name", "项目名称");
+    const pv = body.querySelector("[data-np-path]");
+    if (pv) pv.textContent = p || "";
+    okb.disabled = !p || (mode === "new" && !/^[\w.+@ -]+$/.test(folder.trim()));
+  };
+  const draw = () => {
+    bg.querySelectorAll("[data-np-mode]").forEach(b => { b.classList.toggle("on", b.dataset.npMode === mode); b.setAttribute("aria-selected", b.dataset.npMode === mode); });
+    body.innerHTML = (mode === "new"
+      ? `<label class="np-f"><span>${esc(L("Location", "位置"))}</span><button class="np-loc" data-np-loc>${ic("i-folder")}<span>${esc(parent)}</span>${ic("i-chev", "i np-chev")}</button></label>` +
+        `<label class="np-f"><span>${esc(L("Folder Name", "文件夹名"))}</span><input class="ac-in" data-np-folder value="${esc(folder)}" placeholder="${esc(L("my-project", "my-project"))}" spellcheck="false" autocomplete="off"></label>`
+      : `<label class="np-f"><span>${esc(L("Folder", "文件夹"))}</span><button class="np-loc" data-np-pick>${ic("i-folder")}<span>${esc(existing || L("Choose a Folder…", "选择文件夹…"))}</span>${ic("i-chev", "i np-chev")}</button></label>`) +
+      `<label class="np-f"><span>${esc(L("Project Name", "项目名称"))}</span><input class="ac-in" data-np-name value="${esc(name)}" spellcheck="false" autocomplete="off"></label>` +
+      `<p class="np-hint">${esc(L("Leave the name empty to use the folder name.", "名称留空则使用文件夹名。"))}${mode === "new" ? ` <span class="np-path" data-np-path></span>` : ""}</p>`;
+    sync();
+    body.querySelector(mode === "new" ? "[data-np-folder]" : "[data-np-name]")?.focus();
+  };
+  bg.addEventListener("input", e => {
+    if (e.target.hasAttribute("data-np-folder")) folder = e.target.value;
+    if (e.target.hasAttribute("data-np-name")) name = e.target.value;
+    sync();
   });
+  bg.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input") && !okb.disabled) { e.preventDefault(); okb.click(); } });
+  bg.onclick = async e => {
+    let x;
+    if (e.target.closest("[data-x]")) return bg._close();
+    if ((x = e.target.closest("[data-np-mode]"))) { mode = x.dataset.npMode; return draw(); }
+    if ((x = e.target.closest("[data-np-loc]"))) return folderPicker(x, p => { parent = fpTilde(p, home) || p; localStorage.setItem("spark.newProjParent:" + tg, parent); draw(); }, L("Choose", "选择"));
+    if ((x = e.target.closest("[data-np-pick]"))) return folderPicker(x, p => { existing = fpTilde(p, home) || p; draw(); }, L("Choose", "选择"));
+    if (!e.target.closest("[data-np-ok]") || okb.disabled) return;
+    okb.disabled = true;
+    try {
+      await api("/projects/add", { target: tg, path: path(), name: name.trim(), create: mode === "new" });
+      bg._close(); toast(L("Project created", "已创建项目")); loadSidebar();
+    } catch (err) { okb.disabled = false; toast(err.message, 5000); }
+  };
+  draw();
 }
 
 // ---- 归档（主区域）：这台机器上所有助手的归档对话；可恢复、删除所选或全部
@@ -3184,7 +3593,7 @@ function renderArchive() {
     ARC.forEach((c, i) => {
       const b = arcBucket(c.mtime || 0);
       if (b !== last) { h += `<h4>${esc(b)}</h4>`; last = b; }
-      const k = arcKey(c), on = S.arcSel.has(k), fd = (c.reason === "merged" ? L("Merged · ", "已合并 · ") : "") + (c.unfiled ? L("Unfiled", "未分类") : tilde(c.cwd || ""));
+      const k = arcKey(c), on = S.arcSel.has(k), fd = (c.reason === "merged" ? L("Merged · ", "已合并 · ") : c.reason === "superseded" ? L("Superseded · ", "已被取代 · ") : "") + (c.unfiled ? L("Unfiled", "未分类") : tilde(c.cwd || ""));
       h += `<label class="arc-row ${on ? "sel" : ""}" title="${esc([c.title, [ENG[c.engine], tilde(c.cwd || ""), ago(c.mtime)].filter(Boolean).join(" · ")].join("\n"))}">` +
         `<input type="checkbox" data-ak="${i}" ${on ? "checked" : ""} aria-label="${esc(c.title)}">${engIc(c.engine)}<span class="tt">${esc(c.title || t("newChat"))}</span>` +
         `<span class="fd"><bdi>${esc(fd)}</bdi></span><span class="tm">${esc(agoShort(c.mtime))}</span><button class="b sm" data-arc-restore="${i}">${esc(L("Restore", "恢复"))}</button></label>`;
@@ -3223,8 +3632,10 @@ async function closeSession(id) {
 const streams = {};
 function openSession(s) {
   S.cur = s.id; S.view = null;
-  if (S.engine !== s.engine || S.target !== s.target) { S.engine = s.engine; S.target = s.target; saveDraft(); loadSidebar(); }
+  const shared = s.target === S.target && engOk(S.engine, S.target) && sharedAt(s.cwd, s.target);  // 共享项目：顶部选中的助手不变
+  if ((S.engine !== s.engine && !shared) || S.target !== s.target) { S.engine = s.engine; S.target = s.target; saveDraft(); loadSidebar(); }
   if (!S.conv[s.id]) S.conv[s.id] = newConv(s);
+  if (shared && !S.conv[s.id].thr) loadThread(S.conv[s.id]);
   history.replaceState(null, "", "#s=" + s.id);
   connect(s.id);
   if (!S.sessions.find(x => x.id === s.id)) S.sessions.unshift(s);
@@ -3247,6 +3658,7 @@ function connect(id) {
     const d = JSON.parse(ev.data), n = d.n; delete d.n; delete d.since;
     Object.assign(c.s, d);
     if (n > c.events + 200) c.catchTo = n;  // 历史较多：传完再画
+    if (!c.thr && thrMode(c)) loadThread(c);
     maybeRevive(c); schedule();
   });
   const caughtUp = () => { if (c.catchTo && c.events >= c.catchTo) { c.catchTo = 0; if (S.cur === id) { rendered.id = null; schedule(); } } };
@@ -3262,7 +3674,11 @@ function connect(id) {
     const n = Number(ev.lastEventId);
     if (n && n <= c.events) return;
     c.events = n || c.events + 1;
-    try { onEvent(c, JSON.parse(ev.data)); } catch (err) { console.error(err); }
+    try {
+      const x = JSON.parse(ev.data); onEvent(c, x);
+      // 共享项目：一轮结束后重新取一次整段对话（新成员刚加入时，它自己的记录可能还没写好）
+      if (x.type === "spark_status" && x.status === "idle" && c.thr && c.thrTail) { clearTimeout(c.thrT); c.thrT = setTimeout(() => loadThread(c), 800); }
+    } catch (err) { console.error(err); }
     caughtUp();
     S.panelDirty = true;
     if (S.cur === id) schedule();
@@ -3313,6 +3729,8 @@ async function loadSidebar(refresh, tg = S.target, eng = S.engine) {
   try { S.side[k] = await api(`/sidebar?target=${encodeURIComponent(tg)}&engine=${eng}${refresh ? "&refresh=1" : ""}`); }
   catch { if (!S.side[k]) S.side[k] = null; }
   if (k === sideKey()) { renderSide(); renderRecent(); renderComposerBar(); }
+  const cc = S.conv[S.cur];  // 页面刚打开时会话比侧栏先到：侧栏到了才知道是不是共享项目
+  if (cc && !cc.thr && !cc.thrLoading && thrMode(cc)) { rendered.id = null; loadThread(cc); schedule(); }
   watchMerges(tg);
 }
 async function loadModels(tg = curTarget(), eng = curEngine()) {
@@ -3374,11 +3792,10 @@ document.addEventListener("click", e => {
     return render();
   }
   if ((x = el.closest("[data-eng]"))) {
-    const cc = S.conv[S.cur];  // 共享项目里开着对话时换助手：交接给新助手
-    if (cc && cc.s.native_id && cc.s.engine !== x.dataset.eng && sharedAt(cc.s.cwd) && !["running", "waiting"].includes(cc.s.status)) {
-      const src = { engine: cc.s.engine, account: cc.s.account, id: cc.s.native_id, title: cc.s.title };
-      S.engine = x.dataset.eng; saveDraft(); loadSidebar();
-      return handoff(src, x.dataset.eng);
+    const cc = S.conv[S.cur];  // 共享项目里开着对话时换助手：对话不变，只换回答下一条消息的助手（发送时服务器再准备）
+    if (cc && thrMode(cc) && engOk(x.dataset.eng, S.target)) {
+      S.engine = x.dataset.eng; saveDraft(); loadSidebar(); loadModels(S.target, S.engine);
+      rendered.id = null; return render();
     }
     S.engine = x.dataset.eng; saveDraft(); loadSidebar();
     if (S.cur && S.conv[S.cur]?.s.engine !== S.engine) { S.cur = null; history.replaceState(null, "", "#"); }
@@ -3386,6 +3803,8 @@ document.addEventListener("click", e => {
     return render();
   }
   if ((x = el.closest("[data-c]"))) return openChat(ROWS[+x.dataset.c]);
+  if ((x = el.closest("[data-doc-t]"))) return toggleDoc(x);
+  if ((x = el.closest("a[data-chatlink]"))) { e.preventDefault(); const [eng, id] = x.dataset.chatlink.split(":"); x.closest(".modal-bg")?._close(); return openChatRef(eng, id); }
   if ((x = el.closest("[data-gmerge]"))) { const p = S.side[sideKey()]?.projects.find(y => y.path === x.dataset.gmerge); return p && mergeSheet(p); }
   if ((x = el.closest("[data-gmore]"))) { S.sideMore.add(x.dataset.gmore); return renderSide(); }
   if ((x = el.closest("[data-gt]"))) return toggleGroup(x.dataset.gt);
@@ -3491,6 +3910,9 @@ try { if (localStorage.getItem("spark-agents-side") === "0") $("app").classList.
 new MutationObserver(syncSideBtn).observe($("app"), { attributes: true, attributeFilter: ["class"] });
 narrow.addEventListener("change", () => { $("app").classList.remove("side-on"); syncSideBtn(); });
 $("menu-btn").onclick = () => toggleSide();
+$("nav-back").title = $("nav-back").ariaLabel = L("Show Spark Navigation", "显示 Spark 导航");
+$("nav-back").onclick = () => parent.postMessage({ spark: "nav" }, location.origin);
+addEventListener("message", e => { if (e.origin === location.origin && e.data?.spark === "nav-state") $("nav-back").setAttribute("aria-expanded", e.data.open); });
 $("side-scrim").onclick = () => { toggleSide(false); if (panelOverlay.matches) togglePanel(false); };
 $("side-x").onclick = () => toggleSide(false);
 // 手机：在边栏上向左滑动收起
