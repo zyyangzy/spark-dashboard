@@ -1041,6 +1041,15 @@
   .mg-step.pending { color: var(--muted); }
   .mg-err { color: var(--warn); font-size: 12.5px; margin: 6px 0; overflow-wrap: anywhere; }
   .mg-res { font-size: 13px; margin: 6px 0 0; }
+  .mg-ring { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border: 0; padding: 0; background: none; border-radius: 6px; cursor: pointer; color: var(--accent); }
+  .mg-ring:hover { background: var(--hover); }
+  .mg-ring svg { width: 15px; height: 15px; transform: rotate(-90deg); overflow: visible; }
+  .mg-ring circle { fill: none; stroke-width: 2.4; }
+  .mg-ring .bgc { stroke: var(--line-strong); }
+  .mg-ring .fgc { stroke: currentColor; stroke-linecap: round; transition: stroke-dasharray .4s ease; }
+  .mg-ring.ind svg { animation: mgspin 1s linear infinite; }
+  @keyframes mgspin { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+  @media (prefers-reduced-motion: reduce) { .mg-ring.ind svg { animation: none; } .mg-ring .fgc { transition: none; } }
   .mg-extra { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); margin-top: 10px; }
   .mg-extra textarea { min-height: 64px; max-height: 30vh; resize: vertical; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--card);
     padding: 8px 10px; font-size: 13px; line-height: 1.45; }
@@ -2152,7 +2161,7 @@ function renderSide() {
         "没有选项目文件夹的对话，各自放在 ~/.spark/chats 下的单独目录里；30 天没动过会自动移到归档。");
       const shr = g.p?.shared ? `<svg class="shr" aria-label="${esc(L("Shared across agents", "所有助手共享"))}"><title>${esc(L("Shared across agents", "所有助手共享"))}</title><use href="#i-share"/></svg>` : "";
       h += `<div class="grp-h ${closed ? "closed" : ""} ${g.p ? "has-m" : "unf"}" data-gt="${esc(g.key)}" data-dz="${esc(g.key)}" title="${esc(tip)}" role="button" tabindex="0" aria-expanded="${!closed}">${ic("i-chev", "i chev")}` +
-        `${g.p ? "" : ic("i-tray")}<span class="nm">${esc(name)}</span>${shr}${closed && g.chats.some(c => c.active) ? `<i class="dot ok"></i>` : ""}<span class="n">${g.chats.length || ""}</span>` +
+        `${g.p ? "" : ic("i-tray")}<span class="nm">${esc(name)}</span>${shr}${closed && g.chats.some(c => c.active) ? `<i class="dot ok"></i>` : ""}${g.p ? mergeRing(S.target, g.p.path) : ""}<span class="n">${g.chats.length || ""}</span>` +
         (g.p ? `<button class="more" data-gm="${esc(g.key)}" title="${esc(L("Project Actions", "项目操作"))}" aria-label="${esc(L("Project Actions", "项目操作"))}">${ic("i-dots")}</button>` : "") + `</div>`;
       if (closed) return;
       (more ? chats.slice(0, SIDE_N) : chats).forEach(c => { h += chatRow(c, g.key, !!g.p?.shared); });
@@ -3026,6 +3035,53 @@ async function mergeSheet(p) {
   draw();
 }
 const mgDur = s => { s = Math.max(0, Math.floor(s)); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}` : `${m}:${String(s % 60).padStart(2, "0")}`; };
+// ---- 合并任务的全局轮询：侧栏项目标题的进度圆圈和合并面板共用（面板关掉后台继续，刷新页面后从 /jobs 接上）
+const MJ = {};  // job id -> { j, subs:Set, on }
+const mjFor = (tg, path) => Object.values(MJ).find(w => w.j.target === tg && w.j.params?.path === path && ["running", "cancelling"].includes(w.j.state));
+function mergeRing(tg, path) {
+  const w = mjFor(tg, path);
+  if (!w) return "";
+  const pct = mergePct(w.j), C = 2 * Math.PI * 6;
+  const tip = L(`Merging… ${pct}% — show progress`, `合并中… ${pct}% · 点击查看进度`);
+  return `<button class="mg-ring ${pct ? "" : "ind"}" data-gmerge="${esc(path)}" title="${esc(tip)}" aria-label="${esc(tip)}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">` +
+    `<svg viewBox="0 0 16 16"><circle class="bgc" cx="8" cy="8" r="6"/><circle class="fgc" cx="8" cy="8" r="6" stroke-dasharray="${(pct ? pct / 100 : .25) * C} ${C}"/></svg></button>`;
+}
+function ringUpdate(j) {  // 原地更新圆圈；出现 / 消失时重画侧栏
+  if (j.target !== S.target) return;
+  const h = document.querySelector(`.grp-h[data-gt="${CSS.escape(j.params?.path || "")}"]`);
+  const old = h?.querySelector(".mg-ring"), html = mergeRing(j.target, j.params?.path);
+  if (!h) return;
+  if (!old !== !html) return renderSide();
+  if (old && html) old.outerHTML = html;
+}
+function watchJob(j, sub) {  // 每个任务只轮询一次；sub 收到每次更新
+  const w = MJ[j.id] || (MJ[j.id] = { j, subs: new Set(), on: false });
+  if (!(w.j.updated > j.updated)) w.j = j;
+  if (sub) w.subs.add(sub);
+  ringUpdate(w.j);
+  if (w.on) return w;
+  w.on = true;
+  (async () => {
+    while (["running", "cancelling"].includes(w.j.state)) {
+      await sleep(1500);
+      try { w.j = await api(`/jobs/${w.j.id}`); } catch { continue; }
+      w.subs.forEach(f => f(w.j)); ringUpdate(w.j);
+    }
+    w.on = false;
+    const j = w.j, shown = [...w.subs].some(f => f.visible?.());
+    if (j.state === "done") { toast(L(`${j.params?.name || "Project"}: merged into ${j.goals?.length || 0} chat(s) · CHATS.md updated`, `${j.params?.name || "项目"}：已合并成 ${j.goals?.length || 0} 个对话 · CHATS.md 已更新`), 6000); loadSidebar(true, j.target); }
+    else if (["error", "cancelled"].includes(j.state) && !shown) toast(L("Merge stopped: ", "合并停止：") + (j.error || j.state), 7000);
+    w.subs.forEach(f => f(j)); ringUpdate(j);
+  })();
+  return w;
+}
+const mjSeen = new Set();
+async function watchMerges(tg) {  // 页面打开 / 换服务器时：接上正在跑的合并
+  if (mjSeen.has(tg)) return;
+  mjSeen.add(tg);
+  try { (await api(`/jobs?target=${encodeURIComponent(tg)}`)).filter(j => j.kind === "merge" && ["running", "cancelling"].includes(j.state)).forEach(j => watchJob(j)); }
+  catch { mjSeen.delete(tg); }
+}
 const MG_W = { compact: 60, group: 15, create: 15, index: 5, archive: 5 };
 function mergePct(j) {  // 总进度：各步按权重，压缩 / 建立按已完成的个数
   let pct = 0;
@@ -3037,7 +3093,6 @@ function mergePct(j) {  // 总进度：各步按权重，压缩 / 建立按已�
   return Math.min(100, Math.round(pct));
 }
 function mergeProgress(bg, box, j, p) {
-  let polling = false;
   const nowText = () => {
     const st = (j.steps || []).find(x => x.status === "running");
     if (j.state === "cancelling") return L("Cancelling…", "正在取消…");
@@ -3074,23 +3129,13 @@ function mergeProgress(bg, box, j, p) {
       return bg._close();
     }
     try {
-      if (e.target.closest("[data-mg-cancel]")) { j = await api(`/jobs/${j.id}/cancel`, {}); draw(); }
-      if (e.target.closest("[data-mg-resume]")) { j = await api(`/jobs/${j.id}/resume`, {}); draw(); poll(); }
+      if (e.target.closest("[data-mg-cancel]")) { j = await api(`/jobs/${j.id}/cancel`, {}); draw(); watchJob(j, sub); }
+      if (e.target.closest("[data-mg-resume]")) { j = await api(`/jobs/${j.id}/resume`, {}); draw(); watchJob(j, sub); }
     } catch (err) { toast(err.message, 6000); }
   };
-  const poll = async () => {  // 面板关掉（在后台运行）后继续轮询，结束时提示并刷新侧栏
-    if (polling) return;
-    polling = true;
-    while (["running", "cancelling"].includes(j.state)) {
-      await sleep(1500);
-      try { j = await api(`/jobs/${j.id}`); } catch { continue; }
-      if (bg.isConnected) draw();
-    }
-    if (j.state === "done") { toast(L(`Merged into ${j.goals?.length || 0} chat(s) · CHATS.md updated`, `已合并成 ${j.goals?.length || 0} 个对话 · CHATS.md 已更新`), 6000); loadSidebar(true); }
-    else if (["error", "cancelled"].includes(j.state) && !bg.isConnected) toast(L("Merge stopped: ", "合并停止：") + (j.error || j.state), 7000);
-    polling = false;
-  };
-  draw(); poll();
+  const sub = x => { if (!bg.isConnected) return MJ[x.id]?.subs.delete(sub); j = x; draw(); };  // 面板关掉后只剩侧栏的圆圈在跟
+  sub.visible = () => bg.isConnected;
+  draw(); watchJob(j, sub);
 }
 function addProject(anchor) {
   const tg = S.target;
@@ -3268,6 +3313,7 @@ async function loadSidebar(refresh, tg = S.target, eng = S.engine) {
   try { S.side[k] = await api(`/sidebar?target=${encodeURIComponent(tg)}&engine=${eng}${refresh ? "&refresh=1" : ""}`); }
   catch { if (!S.side[k]) S.side[k] = null; }
   if (k === sideKey()) { renderSide(); renderRecent(); renderComposerBar(); }
+  watchMerges(tg);
 }
 async function loadModels(tg = curTarget(), eng = curEngine()) {
   const key = `${tg}|${eng}`;
@@ -3340,6 +3386,7 @@ document.addEventListener("click", e => {
     return render();
   }
   if ((x = el.closest("[data-c]"))) return openChat(ROWS[+x.dataset.c]);
+  if ((x = el.closest("[data-gmerge]"))) { const p = S.side[sideKey()]?.projects.find(y => y.path === x.dataset.gmerge); return p && mergeSheet(p); }
   if ((x = el.closest("[data-gmore]"))) { S.sideMore.add(x.dataset.gmore); return renderSide(); }
   if ((x = el.closest("[data-gt]"))) return toggleGroup(x.dataset.gt);
   if ((x = el.closest("[data-archive]"))) return openArchive();
