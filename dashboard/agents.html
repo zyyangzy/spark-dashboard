@@ -1041,6 +1041,20 @@
   .mg-step.pending { color: var(--muted); }
   .mg-err { color: var(--warn); font-size: 12.5px; margin: 6px 0; overflow-wrap: anywhere; }
   .mg-res { font-size: 13px; margin: 6px 0 0; }
+  .mg-extra { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .mg-extra textarea { min-height: 64px; max-height: 30vh; resize: vertical; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--card);
+    padding: 8px 10px; font-size: 13px; line-height: 1.45; }
+  .mg-extra textarea:focus-visible { border-color: var(--accent); }
+  .mg-bar { height: 6px; border-radius: 3px; background: var(--hover); overflow: hidden; margin: 4px 0 6px; }
+  .mg-bar > i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .4s ease; }
+  .mg-bar.ind > i { width: 30% !important; animation: mgind 1.3s ease-in-out infinite; }
+  @keyframes mgind { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  @media (prefers-reduced-motion: reduce) { .mg-bar > i { transition: none; } .mg-bar.ind > i { animation: none; width: 100% !important; opacity: .4; } }
+  .mg-now { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 10px; min-width: 0; }
+  .mg-now .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mg-now .el { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .mg-quote { font-size: 12px; color: var(--muted); border-left: 2px solid var(--line-strong); padding: 2px 0 2px 8px; margin: 0 0 10px; white-space: pre-wrap; max-height: 5.5em; overflow: auto; }
+  .b .spin { width: 12px; height: 12px; vertical-align: -1px; margin-right: 6px; display: inline-block; }
   .mg-res li { margin: 2px 0; }
   .mg-sub { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 2px; }
 </style>
@@ -2964,6 +2978,9 @@ async function mergeSheet(p) {
   const sel = new Set(rows.filter(c => !c.active).map(c => c.engine + ":" + c.id));
   const engs = ENGINES.filter(e => engOk(e, tg));
   let weng = engs.includes(S.engine) ? S.engine : engs[0], wmodel = S.draft.model[weng] || "";
+  const xk = "spark.mgExtra:" + tg + ":" + p.path;
+  let extra = localStorage.getItem(xk) || "", starting = false;
+  bg.addEventListener("input", e => { if (e.target.hasAttribute("data-mg-extra")) { extra = e.target.value; localStorage.setItem(xk, extra); } });
   const draw = async () => {
     const n = sel.size;
     box.innerHTML = (rows.length ? `<p>${esc(L("Each selected chat is compacted on a copy (the original is not changed), then the chats are merged by goal into new chats that keep the complete conclusions and key steps. CHATS.md in the project indexes them, and the originals move to the Archive, where you can restore them.",
@@ -2972,7 +2989,8 @@ async function mergeSheet(p) {
       `<div class="mg-list">${rows.map((c, i) => `<label class="mg-row ${c.active ? "off" : ""}" title="${esc([c.title, ENG[c.engine], ago(c.mtime)].join(" · "))}"><input type="checkbox" data-mk="${i}" ${c.active ? "disabled" : sel.has(c.engine + ":" + c.id) ? "checked" : ""} aria-label="${esc(c.title)}">` +
         `${engIc(c.engine)}<span class="tt">${esc(c.title || t("newChat"))}</span>${c.active ? `<span class="why">${esc(L("Open in Spark — close it to include", "正在 Spark 里打开，关掉后才能选"))}</span>` : `<span class="tm">${esc(agoShort(c.mtime))}</span>`}</label>`).join("")}</div>` +
       `<div class="mg-opts"><label>${esc(L("Agent that does the work", "做整理的助手"))}<select class="mg-sel" data-mg-eng>${engs.map(e => `<option value="${e}" ${e === weng ? "selected" : ""}>${esc(ENG[e])}</option>`).join("")}</select></label>` +
-      `<label>${esc(L("Model", "模型"))}<select class="mg-sel" data-mg-model><option value="">${esc(L("Default", "默认"))}</option></select></label></div>`
+      `<label>${esc(L("Model", "模型"))}<select class="mg-sel" data-mg-model><option value="">${esc(L("Default", "默认"))}</option></select></label></div>` +
+      `<label class="mg-extra">${esc(L("Extra requirements (optional)", "额外要求（可选）"))}<textarea data-mg-extra maxlength="4000" rows="3" placeholder="${esc(L("e.g. Keep every benchmark number; write the summaries in Chinese; put the vLLM work in its own chat", "例如：保留所有 benchmark 数字；摘要用中文写；vLLM 相关的单独成一个对话"))}">${esc(extra)}</textarea></label>`
       : `<p>${esc(L("This project has no chats to merge.", "这个项目没有可以合并的对话。"))}</p>`) +
       `<div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b primary" data-mg-go ${n ? "" : "disabled"}>${esc(n ? L(`Merge ${n} Chat${n === 1 ? "" : "s"}`, `合并 ${n} 个对话`) : L("Merge", "合并"))}</button></div>`;
     const ms = box.querySelector("[data-mg-model]");
@@ -2993,21 +3011,54 @@ async function mergeSheet(p) {
   });
   bg.onclick = async e => {
     if (e.target.closest("[data-x]")) return bg._close();
-    if (!e.target.closest("[data-mg-go]") || !sel.size) return;
+    const go = e.target.closest("[data-mg-go]");
+    if (!go || !sel.size || starting) return;
+    starting = true;  // 点了马上有反应：按钮转圈，表单锁住
+    go.disabled = true;
+    go.innerHTML = `<span class="spin"></span>${esc(L("Starting…", "正在开始…"))}`;
+    box.querySelectorAll("input,select,textarea").forEach(x => x.disabled = true);
     try {
       const j = await api("/merge", { target: tg, path: p.path, chats: rows.filter(c => sel.has(c.engine + ":" + c.id)).map(c => ({ engine: c.engine, account: c.account, id: c.id })),
-                                      worker: { engine: weng, model: wmodel } });
+                                      worker: { engine: weng, model: wmodel }, instructions: extra.trim() });
       mergeProgress(bg, box, j, p);
-    } catch (err) { toast(err.message, 7000); }
+    } catch (err) { starting = false; toast(err.message, 7000); draw(); }
   };
   draw();
 }
+const mgDur = s => { s = Math.max(0, Math.floor(s)); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}` : `${m}:${String(s % 60).padStart(2, "0")}`; };
+const MG_W = { compact: 60, group: 15, create: 15, index: 5, archive: 5 };
+function mergePct(j) {  // 总进度：各步按权重，压缩 / 建立按已完成的个数
+  let pct = 0;
+  for (const st of j.steps || []) {
+    const w = MG_W[st.key] || 0;
+    if (st.status === "done" || st.status === "partial") pct += w;
+    else if (st.status === "running") { const m = /^(\d+)\/(\d+)$/.exec(st.detail || ""); pct += m && +m[2] ? w * (+m[1] + .5) / +m[2] : w * .4; }
+  }
+  return Math.min(100, Math.round(pct));
+}
 function mergeProgress(bg, box, j, p) {
   let polling = false;
+  const nowText = () => {
+    const st = (j.steps || []).find(x => x.status === "running");
+    if (j.state === "cancelling") return L("Cancelling…", "正在取消…");
+    if (!st) return "";
+    const c = st.key === "compact" && (j.chats || []).find(x => x.status === "running");
+    const lbl = L(...(MG_STEPS[st.key] || [st.key, st.key]));
+    return c ? L(`Compacting “${c.title || c.id}”`, `正在压缩「${c.title || c.id}」`) : lbl + (st.detail ? ` · ${st.detail}` : "");
+  };
+  const tick = () => {  // 每秒更新耗时，不重画整个面板
+    const el = box.querySelector("[data-mg-el]");
+    if (el) el.textContent = mgDur(Date.now() / 1000 - (j.created || Date.now() / 1000));
+  };
+  const timer = setInterval(() => { if (!bg.isConnected) clearInterval(timer); else tick(); }, 1000);
   const draw = () => {
     const live = ["running", "cancelling"].includes(j.state);
     const chats = j.chats || [];
-    box.innerHTML = `<div class="mg-steps">${(j.steps || []).map(st => `<div class="mg-step ${st.status}"><span class="st">${stIcon(st.status)}</span>${esc(L(...(MG_STEPS[st.key] || [st.key, st.key])))}<span class="dt">${esc(st.detail || "")}</span></div>`).join("")}</div>` +
+    const pct = j.state === "done" ? 100 : mergePct(j);
+    box.innerHTML = (live ? `<div class="mg-now"><span class="spin"></span><span class="tx">${esc(nowText())}</span><span class="el" data-mg-el></span></div>` : "") +
+      `<div class="mg-bar ${live && !pct ? "ind" : ""}" role="progressbar" aria-label="${esc(L("Merge progress", "合并进度"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>` +
+      (j.params?.instructions ? `<div class="mg-quote" title="${esc(L("Extra requirements", "额外要求"))}">${esc(j.params.instructions)}</div>` : "") +
+      `<div class="mg-steps">${(j.steps || []).map(st => `<div class="mg-step ${st.status}"><span class="st">${stIcon(st.status)}</span>${esc(L(...(MG_STEPS[st.key] || [st.key, st.key])))}<span class="dt">${esc(st.detail || "")}</span></div>`).join("")}</div>` +
       (j.error ? `<p class="mg-err">${esc(j.error)}</p>` : "") +
       (j.state === "cancelled" ? `<p class="mg-err">${esc(L("Cancelled. Nothing was archived; steps already done are kept and can be continued.", "已取消。没有归档任何对话；已完成的步骤保留，可以继续。"))}</p>` : "") +
       (j.state === "interrupted" ? `<p class="mg-err">${esc(L("Interrupted by a restart. Continue picks up where it stopped.", "因重启中断。继续会从中断处接着做。"))}</p>` : "") +
@@ -3015,9 +3066,13 @@ function mergeProgress(bg, box, j, p) {
       (j.goals?.length ? `<div class="mg-sub">${esc(L("Merged chats", "合并后的对话"))}</div><ul class="mg-res">${j.goals.map(g => `<li>${g.chat ? engIc(g.chat.engine) + " " : ""}${esc(g.title)} <span style="color:var(--muted)">· ${esc(L(`${g.originals.length} chat(s)`, `${g.originals.length} 个对话`))}</span></li>`).join("")}</ul>` : "") +
       `<div class="acts">${live ? `<button class="b" data-mg-cancel ${j.state === "cancelling" ? "disabled" : ""}>${esc(j.state === "cancelling" ? L("Cancelling…", "正在取消…") : L("Cancel Merge", "取消合并"))}</button><button class="b primary" data-x>${esc(L("Run in Background", "在后台运行"))}</button>`
         : `${["interrupted", "error", "cancelled"].includes(j.state) ? `<button class="b" data-mg-resume>${esc(L("Continue", "继续"))}</button>` : ""}<button class="b primary" data-x>${esc(L("Done", "完成"))}</button>`}</div>`;
+    tick();
   };
   bg.onclick = async e => {
-    if (e.target.closest("[data-x]")) return bg._close();
+    if (e.target.closest("[data-x]")) {
+      if (["running", "cancelling"].includes(j.state)) toast(L("Merge continues in the background — you'll be told when it's done", "合并在后台继续，完成后会提示你"), 5000);
+      return bg._close();
+    }
     try {
       if (e.target.closest("[data-mg-cancel]")) { j = await api(`/jobs/${j.id}/cancel`, {}); draw(); }
       if (e.target.closest("[data-mg-resume]")) { j = await api(`/jobs/${j.id}/resume`, {}); draw(); poll(); }

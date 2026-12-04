@@ -2763,6 +2763,12 @@ SUMMARY_SPEC = ("Write a compact but complete summary of this conversation in Ma
                 "Keep exact commands, paths, names and numbers. Do not invent anything.")
 
 
+def with_extra(spec, extra):
+    """用户在合并整理里填的额外要求，接在摘要 / 分组说明后面。"""
+    extra = (extra or "").strip()
+    return spec + ("\n\nAdditional requirements from the user (follow them):\n" + extra if extra else "")
+
+
 def shared_rows(target, engine, home, meta, shared):
     """共享项目里其他助手（及当前助手的其他账户）的对话：只用已缓存的历史（不等其他引擎），没缓存的在后台取。"""
     out = []
@@ -2857,6 +2863,7 @@ class Job:
             st["detail"] = detail
         if status == "running":
             self.data["stage"] = key
+            st.setdefault("at", time.time())
         self.save()
 
     def check(self):
@@ -2868,7 +2875,7 @@ class Job:
         d["chats"] = [{k: v for k, v in c.items() if k not in ("summary", "acct")} for c in self.data.get("chats") or []]
         d["goals"] = [{k: v for k, v in g.items() if k != "summary_markdown"} for g in self.data.get("goals") or []] or None
         pp = self.data.get("params") or {}
-        d["params"] = {"path": pp.get("path"), "name": pp.get("name"), "cwd": pp.get("cwd"),
+        d["params"] = {"path": pp.get("path"), "name": pp.get("name"), "cwd": pp.get("cwd"), "instructions": pp.get("instructions") or "",
                        **{k: {x: y for x, y in (pp.get(k) or {}).items() if x != "acct"} for k in ("worker", "src", "to") if pp.get(k)}}
         return d
 
@@ -3177,11 +3184,11 @@ def chunk_text(text, size=CHUNK, max_chunks=MAX_CHUNKS):
 
 # ---- 摘要：同一个助手优先用官方的 fork + 压缩，否则导出文字让工作助手摘要
 
-def official_summary(target, engine, acct, hid, cwd, model=None):
+def official_summary(target, engine, acct, hid, cwd, model=None, spec=SUMMARY_SPEC):
     """在分叉出来的副本上做官方压缩并读出摘要，原对话不变；副本随后删除。返回 (摘要, 方式)。"""
     if engine == "claude":
         args = ["-p", "--resume", hid, "--fork-session", "--output-format", "json", *(["--model", model] if model else []),
-                "/compact " + SUMMARY_SPEC]
+                "/compact " + spec]
         r = subprocess.run(tool_cmd(target, "claude", cwd or "~", args, acct), input="", capture_output=True, text=True, errors="replace",
                            timeout=900, env={**os.environ, "PATH": LOCAL_PATH, "TERM": "dumb"})
         fork = None
@@ -3214,7 +3221,7 @@ def official_summary(target, engine, acct, hid, cwd, model=None):
             sink.done.wait(600)
         finally:
             srv.threads.pop(fid, None)
-        return _codex_turn(srv, fid, SUMMARY_SPEC + "\n\nSummarize the whole conversation so far. Do not run tools.", 900), \
+        return _codex_turn(srv, fid, spec + "\n\nSummarize the whole conversation so far. Do not run tools.", 900), \
             "codex: ephemeral thread/fork + thread/compact/start + summary turn"
     if engine == "opencode":
         f = (oc_req("POST", f"/api/session/{hid}/fork", {}).get("data") or {}).get("id")
@@ -3255,7 +3262,7 @@ def official_summary(target, engine, acct, hid, cwd, model=None):
             if any(m["id"] == "plan" for m in o["modes"]):
                 c.request("session/set_mode", {"sessionId": sid, "modeId": "plan"}, timeout=30)
             parts.clear()
-            c.request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": SUMMARY_SPEC + "\n\nDo not run tools."}]}, timeout=900)
+            c.request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": spec + "\n\nDo not run tools."}]}, timeout=900)
             txt = "".join(((u.get("content") or {}).get("text") or "") for u in parts if u.get("sessionUpdate") == "agent_message_chunk").strip()
             if not txt or "quota" in txt.lower()[:200]:
                 raise RuntimeError(txt[:200] or "no summary")
@@ -3270,7 +3277,7 @@ def official_summary(target, engine, acct, hid, cwd, model=None):
     raise ValueError("unknown engine")
 
 
-def text_summary(target, worker, turns, title, cwd, check=lambda: None):
+def text_summary(target, worker, turns, title, cwd, check=lambda: None, spec=SUMMARY_SPEC):
     """导出的文字交给工作助手摘要；长对话分段摘要后再合并。"""
     text = render_turns(turns)
     if not text.strip():
@@ -3281,20 +3288,20 @@ def text_summary(target, worker, turns, title, cwd, check=lambda: None):
         check()
         head = f"Conversation title: {title}\n" + (f"(part {i + 1} of {len(parts)})\n" if len(parts) > 1 else "")
         sums.append(llm_once(target, worker["engine"], worker["acct"], cwd, worker.get("model"),
-                             f"{SUMMARY_SPEC}\nAnswer with the summary only.\n\n{head}\n<transcript>\n{part}\n</transcript>"))
+                             f"{spec}\nAnswer with the summary only.\n\n{head}\n<transcript>\n{part}\n</transcript>"))
     if len(sums) == 1:
         return sums[0]
     check()
     return llm_once(target, worker["engine"], worker["acct"], cwd, worker.get("model"),
                     f"These are summaries of consecutive parts of one long conversation titled {title!r}. Combine them into one summary. "
-                    f"{SUMMARY_SPEC}\nAnswer with the summary only.\n\n" + "\n\n---\n\n".join(sums))
+                    f"{spec}\nAnswer with the summary only.\n\n" + "\n\n---\n\n".join(sums))
 
 
-def summarize_chat(target, chat, worker, check=lambda: None):
+def summarize_chat(target, chat, worker, check=lambda: None, extra=""):
     """返回 (摘要, 方式)。和工作助手是同一个助手时先试官方 fork + 压缩；失败或其他助手的对话：导出文字再摘要。"""
     if chat["engine"] == worker["engine"]:
         try:
-            return official_summary(target, chat["engine"], chat["acct"], chat["id"], chat.get("cwd"), worker.get("model"))
+            return official_summary(target, chat["engine"], chat["acct"], chat["id"], chat.get("cwd"), worker.get("model"), with_extra(SUMMARY_SPEC, extra))
         except Exception as e:
             err = str(e)[-200:]
         else:
@@ -3303,7 +3310,7 @@ def summarize_chat(target, chat, worker, check=lambda: None):
         err = None
     check()
     turns = export_turns(target, chat["engine"], chat["acct"], chat["id"])
-    s = text_summary(target, worker, turns, chat.get("title") or "", chat.get("cwd"), check)
+    s = text_summary(target, worker, turns, chat.get("title") or "", chat.get("cwd"), check, with_extra(SUMMARY_SPEC, extra))
     return s, "transcript export + summary" + (f" (official failed: {err})" if err else "")
 
 
@@ -3365,12 +3372,12 @@ def validate_goals(obj, ids):
     return out, missing
 
 
-def group_goals(target, worker, cwd, items, check=lambda: None):
+def group_goals(target, worker, cwd, items, check=lambda: None, extra=""):
     """items: [{sid: "c1", title, engine, date, summary}] -> goals。坏的 JSON 重试一次。"""
     body = "\n\n".join(f"<chat id=\"{c['sid']}\" title={json.dumps(c['title'])} agent=\"{ENGINE_NAME.get(c['engine'])}\" date=\"{c['date']}\">\n"
                        f"{_clip_text(c['summary'], 20000)}\n</chat>" for c in items)
     ids = [c["sid"] for c in items]
-    prompt = GROUP_PROMPT.format(n=len(items), ids=", ".join(ids), chats=body)
+    prompt = with_extra(GROUP_PROMPT.format(n=len(items), ids=", ".join(ids), chats=body), extra)
     err = None
     for attempt in range(2):
         check()
@@ -3480,7 +3487,7 @@ def md_excerpt(md, n=6):
     return lines[:n]
 
 
-def project_chats(target, path):
+def project_chats(target, path, fresh=True):
     """一个项目（文件夹）里这台机器上所有助手 / 账户的对话（合并整理的选择列表）。"""
     if target != "local":
         server(target)
@@ -3492,7 +3499,7 @@ def project_chats(target, path):
 
     def one(ea):
         try:
-            res[ea] = history(target, ea[0], True, ea[1])  # 要准：重新取
+            res[ea] = history(target, ea[0], fresh, ea[1])  # 选择列表要准：重新取；开始合并时用缓存（点了马上有反应）
         except Exception as e:
             errors.append({"engine": ea[0], "error": str(e)[-200:]})
     ts = [threading.Thread(target=one, args=(ea,), daemon=True) for ea in scope]
@@ -3517,7 +3524,7 @@ def merge_start(body):
     path = norm_path((body.get("path") or "").strip(), home)
     if not re.fullmatch(r"/[\w./ +@-]{1,300}", path) or is_unfiled(path, home):
         raise ValueError("pick a project folder")
-    rows, _ = project_chats(target, path)
+    rows, _ = project_chats(target, path, fresh=False)
     want = {(i.get("engine"), i.get("id")) for i in body.get("chats") or [] if isinstance(i, dict)}
     pick = [c for c in rows if (c["engine"], c["id"]) in want and not c["active"]]
     if not pick:
@@ -3533,8 +3540,11 @@ def merge_start(body):
     for j in Job.jobs.values():
         if j.data["kind"] == "merge" and j.data["target"] == target and j.data["params"].get("path") == path and j.data["state"] in ("running", "cancelling"):
             raise ValueError("a merge is already running for this project")
+    extra = str(body.get("instructions") or "").strip()
+    if len(extra) > 4000:
+        raise ValueError("extra requirements are too long (4000 characters max)")
     proj = (read_json(PROJ_FILE, {}).get(target) or {}).get(path) or {}
-    j = Job("merge", target, {"path": path, "name": proj.get("name") or short_path(path, home),
+    j = Job("merge", target, {"path": path, "name": proj.get("name") or short_path(path, home), "instructions": extra,
                               "worker": {"engine": we, "acct": wacct, "account": acct_id(we, target, wacct), "model": model}})
     j.data["chats"] = [{"key": chat_key(c["engine"], c["account"], c["id"]), "engine": c["engine"], "account": c["account"], "acct": c["_acct"],
                         "id": c["id"], "title": c["title"], "mtime": c["mtime"], "cwd": c["cwd"], "status": "pending"} for c in pick]
@@ -3558,7 +3568,8 @@ def run_merge(job):
         c["status"] = "running"
         job.save()
         try:
-            c["summary"], c["method"] = summarize_chat(target, c, worker, job.check)
+            c["started"] = time.time()
+            c["summary"], c["method"] = summarize_chat(target, c, worker, job.check, p.get("instructions"))
             c["status"] = "done"
         except JobCancelled:
             c["status"] = "pending"
@@ -3575,7 +3586,7 @@ def run_merge(job):
         job.step("group", "running")
         items = [{"sid": f"c{i + 1}", "title": c["title"], "engine": c["engine"], "date": date(c["mtime"]), "summary": c["summary"]}
                  for i, c in enumerate(ok)]
-        goals = group_goals(target, worker, path, items, job.check)
+        goals = group_goals(target, worker, path, items, job.check, p.get("instructions"))
         by = {f"c{i + 1}": c for i, c in enumerate(ok)}
         for g in goals:
             g["originals"] = [{"key": by[x]["key"], "engine": by[x]["engine"], "id": by[x]["id"], "title": by[x]["title"],
