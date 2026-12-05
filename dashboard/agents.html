@@ -1307,6 +1307,70 @@
   .np-why:empty { display: none; }
   .more-tools { display: block; margin: 2px 0 8px; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: 12.5px; cursor: pointer; padding: 2px 0; }
   .md-pre > :last-child { margin-bottom: 1em; } .md-tail > :first-child { margin-top: 0; }
+  /* ================= 浮动玻璃面板 v2（参考：三块悬浮的玻璃板，板间留缝，透出底下的环境光） =================
+     侧栏、对话区、右侧面板都是独立的圆角玻璃板：没有贴边的直线分割。材质 = 较薄的填充 + 强模糊提饱和 + 渐变镜面边 + 柔和大投影。 */
+  :root, [data-theme="light"] {
+    --bg: #eceef4;
+    --amb-1: rgba(0,113,227,.30); --amb-2: rgba(48,209,160,.24); --amb-3: rgba(175,82,222,.24); --amb-4: rgba(255,149,0,.16);
+    --pane: rgba(255,255,255,.52); --pane-main: rgba(255,255,255,.66);
+    --pane-fx: blur(44px) saturate(1.9);
+    --pane-rim-1: rgba(255,255,255,.95); --pane-rim-2: rgba(255,255,255,.35); --pane-rim-3: rgba(255,255,255,.12);
+    --pane-shadow: 0 0 0 .5px rgba(30,40,70,.07), 0 18px 50px -12px rgba(30,40,90,.22), 0 2px 6px rgba(30,40,90,.06);
+    --pane-fade: rgba(250,250,253,.94);
+  }
+  [data-theme="dark"] {
+    --bg: #0d0e12;
+    --amb-1: rgba(10,132,255,.34); --amb-2: rgba(48,209,160,.18); --amb-3: rgba(191,90,242,.28); --amb-4: rgba(255,159,10,.12);
+    --pane: rgba(40,42,50,.48); --pane-main: rgba(28,29,35,.58);
+    --pane-fx: blur(44px) saturate(1.7);
+    --pane-rim-1: rgba(255,255,255,.32); --pane-rim-2: rgba(255,255,255,.1); --pane-rim-3: rgba(255,255,255,.03);
+    --pane-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 20px 60px -10px rgba(0,0,0,.6);
+    --pane-fade: rgba(24,25,30,.94);
+  }
+  @media (prefers-contrast: more) {
+    :root, [data-theme="light"] { --pane: rgba(255,255,255,.95); --pane-main: rgba(255,255,255,.97); --pane-rim-1: rgba(0,0,0,.4); --pane-rim-2: rgba(0,0,0,.4); --pane-rim-3: rgba(0,0,0,.4); }
+    [data-theme="dark"] { --pane: rgba(28,28,30,.96); --pane-main: rgba(28,28,30,.97); --pane-rim-1: rgba(255,255,255,.45); --pane-rim-2: rgba(255,255,255,.45); --pane-rim-3: rgba(255,255,255,.45); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :root, [data-theme="light"] { --pane: #fbfbfd; --pane-main: #ffffff; --pane-fx: none; --pane-fade: #ffffff; }
+    [data-theme="dark"] { --pane: #1c1c1e; --pane-main: #1c1c1e; --pane-fx: none; --pane-fade: #1c1c1e; }
+  }
+  body { background: var(--bg); }
+  body::before {
+    background: radial-gradient(55vmax 45vmax at 6% 8%, var(--amb-1), transparent 68%),
+                radial-gradient(50vmax 45vmax at 96% 92%, var(--amb-2), transparent 68%),
+                radial-gradient(42vmax 38vmax at 72% 4%, var(--amb-3), transparent 68%),
+                radial-gradient(40vmax 34vmax at 30% 100%, var(--amb-4), transparent 70%); }
+  /* 三块板：同样的圆角、同样的缝 */
+  .side, .panel-in, .main { --r: 24px; }
+  .side { margin: 10px 0 10px 10px; border-radius: var(--r); background: var(--pane);
+          -webkit-backdrop-filter: var(--pane-fx); backdrop-filter: var(--pane-fx); box-shadow: var(--pane-shadow); }
+  .panel-in { position: relative; margin: 10px 10px 10px 0; height: calc(100% - 20px); border-radius: var(--r); background: var(--pane);
+              -webkit-backdrop-filter: var(--pane-fx); backdrop-filter: var(--pane-fx); box-shadow: var(--pane-shadow); }
+  .main { margin: 10px; border-radius: var(--r); background: var(--pane-main);
+          -webkit-backdrop-filter: var(--pane-fx); backdrop-filter: var(--pane-fx); box-shadow: var(--pane-shadow); }
+  #view { border-radius: 0 0 var(--r) var(--r); overflow: hidden; }
+  /* 镜面高光边：左上最亮、右下次亮，随圆角 */
+  .side::after, .panel-in::after, .main::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1px; z-index: 20;
+    background: linear-gradient(150deg, var(--pane-rim-1) 0%, var(--pane-rim-2) 18%, var(--pane-rim-3) 45%, var(--pane-rim-3) 65%, var(--pane-rim-2) 88%, var(--pane-rim-1) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+  /* 板内的滚动渐隐跟着板的圆角和底色走（不再是一条铺满整列的直边色带） */
+  .top::before { border-radius: var(--r) var(--r) 0 0; background: linear-gradient(var(--edge-fade) 68%, transparent);
+                 -webkit-mask-image: linear-gradient(#000 72%, transparent); mask-image: linear-gradient(#000 72%, transparent); }
+  :root, [data-theme="light"], [data-theme="dark"] { --edge-fade: var(--pane-fade); --edge-fade-wk: var(--pane-fade); }
+  html.wk .top::before { background: linear-gradient(var(--pane-fade) 45%, color-mix(in srgb, var(--pane-fade) 0%, transparent)); }
+  html.wk #view > .composer-wrap::before { background: linear-gradient(color-mix(in srgb, var(--pane-fade) 0%, transparent), var(--pane-fade) 60%); }
+  /* 板内的分隔线更轻 */
+  .side-foot { border-top: .5px solid color-mix(in srgb, var(--line) 70%, transparent); }
+  .item.on { background: color-mix(in srgb, var(--text) 8%, transparent); }
+  .side .search input { background: color-mix(in srgb, var(--text) 5%, transparent); }
+  @media (max-width: 900px) {
+    .main { margin: 0; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .main::after { display: none; } #view { border-radius: 0; }
+    .top::before { border-radius: 0; }
+  }
+
 </style>
 </head>
 <body>

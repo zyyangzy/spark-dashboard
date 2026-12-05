@@ -872,6 +872,37 @@
     .rrow input[type=number] { width: 84px; }
     .rc-lock { display: none; }
   }
+  /* ================= 浮动玻璃面板 v2（与 Agents 页一致）：更通透的填充、强模糊、渐变镜面边，背后环境光更饱满 ================= */
+  :root, [data-theme="light"] {
+    --amb-1: rgba(0,113,227,.26); --amb-2: rgba(48,209,160,.2); --amb-3: rgba(175,82,222,.2); --amb-4: rgba(255,149,0,.13);
+    --pane: rgba(255,255,255,.52); --pane-fx: blur(44px) saturate(1.9);
+    --pane-rim-1: rgba(255,255,255,.95); --pane-rim-2: rgba(255,255,255,.35); --pane-rim-3: rgba(255,255,255,.12);
+    --pane-shadow: 0 0 0 .5px rgba(30,40,70,.07), 0 18px 50px -12px rgba(30,40,90,.22), 0 2px 6px rgba(30,40,90,.06);
+  }
+  [data-theme="dark"] {
+    --amb-1: rgba(10,132,255,.3); --amb-2: rgba(48,209,160,.16); --amb-3: rgba(191,90,242,.24); --amb-4: rgba(255,159,10,.1);
+    --pane: rgba(40,42,50,.48); --pane-fx: blur(44px) saturate(1.7);
+    --pane-rim-1: rgba(255,255,255,.32); --pane-rim-2: rgba(255,255,255,.1); --pane-rim-3: rgba(255,255,255,.03);
+    --pane-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 20px 60px -10px rgba(0,0,0,.6);
+  }
+  @media (prefers-contrast: more) {
+    :root, [data-theme="light"] { --pane: rgba(255,255,255,.95); --pane-rim-1: rgba(0,0,0,.4); --pane-rim-2: rgba(0,0,0,.4); --pane-rim-3: rgba(0,0,0,.4); }
+    [data-theme="dark"] { --pane: rgba(28,28,30,.96); --pane-rim-1: rgba(255,255,255,.45); --pane-rim-2: rgba(255,255,255,.45); --pane-rim-3: rgba(255,255,255,.45); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :root, [data-theme="light"] { --pane: #fbfbfd; --pane-fx: none; } [data-theme="dark"] { --pane: #1c1c1e; --pane-fx: none; }
+  }
+  body::before {
+    background: radial-gradient(55vmax 45vmax at 6% 8%, var(--amb-1), transparent 68%),
+                radial-gradient(50vmax 45vmax at 96% 92%, var(--amb-2), transparent 68%),
+                radial-gradient(42vmax 38vmax at 72% 4%, var(--amb-3), transparent 68%),
+                radial-gradient(40vmax 34vmax at 30% 100%, var(--amb-4), transparent 70%); }
+  .appnav { background: var(--pane) !important; -webkit-backdrop-filter: var(--pane-fx) !important; backdrop-filter: var(--pane-fx) !important; box-shadow: var(--pane-shadow) !important; }
+  .appnav::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1px; z-index: 3;
+    background: linear-gradient(150deg, var(--pane-rim-1) 0%, var(--pane-rim-2) 18%, var(--pane-rim-3) 45%, var(--pane-rim-3) 65%, var(--pane-rim-2) 88%, var(--pane-rim-1) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+
 </style>
 </head>
 <body>
