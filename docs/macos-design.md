@@ -43,7 +43,7 @@ dashboard.
   conversation sidebar is a floating glass panel with the same structure as the web: New Chat, machine chips, search
   (titles and project names), Projects (collapsible, five most recent + "Show N More", ⋯ / context menu: New Chat Here,
   Rename…, Copy Path, Remove from Sidebar), Unfiled, and an Archive row that opens the archive (select, Delete
-  Selected / Delete All with confirmation, Restore). The server (`/agents/api/sidebar`, `/agents/api/archive`) does all
+  Selected with confirmation; only the confirmed list, matched by agent + account + id; Restore). The server (`/agents/api/sidebar`, `/agents/api/archive`) does all
   grouping and archiving; the app only renders it. New chats default to No Project (Unfiled).
 - **No inspector.** The plan is a collapsible panel just above the composer; file changes are a one-line bar
   ("3 files changed +12 −4 · Review") that opens a Review sheet; session details are an ⓘ toolbar popover.
@@ -56,6 +56,13 @@ dashboard.
   Settings › Usage (title, reset time, thin bar, "52% used"). Sign-in is a step sheet: open the page, then enter the
   one-time code (Codex) or paste the authorization code (Claude, Antigravity). Sign Out and Remove confirm.
 - Engine glyphs are SF Symbols tinted with the system accent; no brand logos or colors.
+- **Chat safety** (like the web): each chat (and the New Chat page) keeps its own draft text and attachments; Send and
+  Stop never stand in for each other (an empty Return does nothing); a failed upload blocks sending until it is retried
+  (Retry on the chip) or removed; a failed send puts the text and attachments back. Return never approves a permission
+  card; Esc in the message box denies the first pending request, otherwise stops the turn. Question cards keep
+  multi-select choices and the typed answer together. Export as Markdown rebuilds the chat from the server's full event
+  log. Files and images can be dropped anywhere in the Agents window (image data from browsers / Photos is written to a
+  temporary file first); a drop that can't be read always shows a message.
 
 ## Building
 

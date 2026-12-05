@@ -184,11 +184,24 @@ extension Agents {
     }
 }
 
+/// 很长的一组工具调用只显示最后 60 个，上面一个"显示更早的"按钮（和网页一致，长对话保持流畅）
 struct AgentsToolGroup: View {
     let block: Agents.Block
+    @State private var showAll = false
+    private static let cap = 60
+
     var body: some View {
+        let items = block.items
+        let hidden = showAll ? 0 : max(0, items.count - Self.cap)
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(block.items) { t in AgentsToolRow(tool: t) }
+            if hidden > 0 {
+                Button("Show \(hidden) Earlier Tool Calls") { showAll = true }
+                    .buttonStyle(.borderless)
+                    .font(.callout)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+            }
+            ForEach(items[hidden...]) { t in AgentsToolRow(tool: t) }
         }
     }
 }
@@ -352,10 +365,8 @@ struct AgentsPermView: View {
                     AgentsMarkdownView(nodes: Agents.MD.parse(p.input["plan"].str ?? ""))
                 } actions: {
                     Button("Keep Planning") { store.resolvePerm(block, "deny") }
-                        .keyboardShortcut(isFirst ? .cancelAction : nil)
                     Button("Approve Plan") { store.resolvePerm(block, "allow") }
                         .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(isFirst ? .defaultAction : nil)
                 }
             } else {
                 let (what, why) = describe(p)
@@ -363,13 +374,11 @@ struct AgentsPermView: View {
                     permBody(p)
                 } actions: {
                     Button("Deny", role: .destructive) { store.resolvePerm(block, "deny") }
-                        .keyboardShortcut(isFirst ? .cancelAction : nil)
                     if p.engine != .claude || !p.suggestions.array.isEmpty {
                         Button("Allow for This Session") { store.resolvePerm(block, "allow_session") }
                     }
                     Button("Allow") { store.resolvePerm(block, "allow") }
                         .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(isFirst ? .defaultAction : nil)
                 }
             }
         }
@@ -417,9 +426,9 @@ struct AgentsPermView: View {
                 let decision = kind == "allow_once" ? "allow" : kind == "allow_always" ? "allow_session" : "deny"
                 let action = { store.resolvePerm(block, decision, extra: ["option": o["optionId"].any]) }
                 if kind == "allow_once" {
-                    Button(name, action: action).buttonStyle(.borderedProminent).keyboardShortcut(isFirst ? .defaultAction : nil)
+                    Button(name, action: action).buttonStyle(.borderedProminent)
                 } else if kind == "reject_once" {
-                    Button(name, role: .destructive, action: action).keyboardShortcut(isFirst ? .cancelAction : nil)
+                    Button(name, role: .destructive, action: action)
                 } else {
                     Button(name, action: action)
                 }
@@ -500,8 +509,9 @@ struct AgentsPermView: View {
             }
             body()
             HStack(spacing: 8) {
+                // 没有键盘快捷键批准（回车不会落到"允许"上）；Esc 在输入框里拒绝，见 AgentsStore.escapeInComposer
                 if isFirst {
-                    Text("Return to allow · Esc to deny").font(.caption).foregroundStyle(.tertiary)
+                    Text("Esc to deny").font(.caption).foregroundStyle(.tertiary)
                 }
                 Spacer()
                 actions()
@@ -519,7 +529,6 @@ struct AgentsAskView: View {
     let block: Agents.Block
     let perm: Agents.Perm
     @State private var store = AgentsStore.shared
-    @State private var other: [String: String] = [:]
 
     var body: some View {
         let qs = perm.engine == .claude ? perm.input["questions"].array : perm.params["questions"].array
@@ -533,11 +542,11 @@ struct AgentsAskView: View {
                 Spacer()
                 Button("Skip") { store.resolvePerm(block, perm.engine == .codex ? "cancel" : "deny") }
                 Button("Submit") {
-                    for (k, v) in other where !v.trimmingCharacters(in: .whitespaces).isEmpty { block.sel[k] = v.trimmingCharacters(in: .whitespaces) }
+                    block.sel = block.composedAnswers()
                     store.sendAnswers(block)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(block.sel.isEmpty && other.values.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty })
+                .disabled(block.composedAnswers().isEmpty)
             }
         }
         .padding(14)
@@ -546,23 +555,33 @@ struct AgentsAskView: View {
         .overlay(RoundedRectangle(cornerRadius: Spark.cardRadius).strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 1))
     }
 
+    /// 单选：再点一次取消；多选：逐个切换。自己填的答案一直保留，提交时排在选项后面（和网页一致）
     @ViewBuilder private func question(_ q: AgentsJSON) -> some View {
         let key = perm.engine == .claude ? (q["question"].str ?? "") : (q["id"].string ?? "")
         let opts = q["options"].array
+        let multi = q["multiSelect"].bool == true
         VStack(alignment: .leading, spacing: 8) {
             if let h = q["header"].str, !h.isEmpty {
                 Text(h.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             }
-            Text(q["question"].str ?? "").fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(q["question"].str ?? "").fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+                if multi { Text("Choose any").font(.caption).foregroundStyle(.secondary) }
+            }
             ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
                 let label = o["label"].str ?? ""
-                let on = block.sel[key] == label
+                let on = (block.picks[key] ?? []).contains(label)
                 Button {
-                    block.sel[key] = label
-                    other[key] = ""
+                    var cur = block.picks[key] ?? []
+                    if multi {
+                        if on { cur.removeAll { $0 == label } } else { cur.append(label) }
+                    } else {
+                        cur = on ? [] : [label]
+                    }
+                    block.picks[key] = cur.isEmpty ? nil : cur
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: on ? "largecircle.fill.circle" : "circle")
+                        Image(systemName: multi ? (on ? "checkmark.square.fill" : "square") : (on ? "largecircle.fill.circle" : "circle"))
                             .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(label).foregroundStyle(.primary)
@@ -578,9 +597,10 @@ struct AgentsAskView: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
             if opts.isEmpty || q["isOther"].bool == true {
-                let binding = Binding(get: { other[key] ?? "" }, set: { other[key] = $0; if !$0.isEmpty { block.sel[key] = nil } })
+                let binding = Binding(get: { block.other[key] ?? "" }, set: { block.other[key] = $0 })
                 if q["isSecret"].bool == true {
                     SecureField("Your answer…", text: binding).textFieldStyle(.roundedBorder)
                 } else {
