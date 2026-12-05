@@ -274,6 +274,7 @@ extension Agents {
         .init(name: "rename", aliases: ["title"], arg: "<title>", engines: nil, detail: "Rename this chat"),
         .init(name: "export", aliases: ["save"], arg: "", engines: nil, detail: "Save this chat as Markdown"),
         .init(name: "copy", aliases: [], arg: "", engines: nil, detail: "Copy the last reply"),
+        .init(name: "track", aliases: ["jobs", "progress"], arg: "[what to watch]", engines: nil, detail: "Track a background job's progress"),
         .init(name: "diff", aliases: ["changes", "files"], arg: "", engines: nil, detail: "Show changed files"),
         .init(name: "todos", aliases: ["plan", "tasks"], arg: "", engines: nil, detail: "Show the plan / to-do list"),
         .init(name: "info", aliases: [], arg: "", engines: nil, detail: "Open the session info panel"),
@@ -654,6 +655,7 @@ final class AgentsStore {
             case .hello(let d):
                 let n = d["n"].int ?? 0
                 c.s.merge(d)
+                AgentsExtras.hello(id, n)
                 if n > c.events + 200 { c.catchTo = n }
                 maybeRevive(c)
                 changed = true
@@ -669,7 +671,8 @@ final class AgentsStore {
             case .message(let n, let e):
                 if let n, n <= c.events { continue }
                 c.events = n ?? c.events + 1
-                c.apply(e)
+                if !AgentsExtras.willApply(c, e) { c.apply(e) }
+                AgentsExtras.didApply(c)
                 if c.catchTo > 0 && c.events >= c.catchTo { c.catchTo = 0 }
                 changed = true
             case .closed:
@@ -791,7 +794,7 @@ final class AgentsStore {
     }
 
     func resolvePerm(_ b: Agents.Block, _ decision: String, extra: [String: Any] = [:]) {
-        guard let c = conv, let p = b.perm else { return }
+        guard let p = b.perm, let c = [conv, AgentsQuickQuestion.shared.conv].compactMap({ $0 }).first(where: { $0.blockByKey["p" + p.ridKey] === b }) else { return }
         Task {
             var body: [String: Any] = ["action": "permission", "request_id": p.rid.any, "decision": decision]
             for (k, v) in extra { body[k] = v }
@@ -1053,8 +1056,7 @@ final class AgentsStore {
     }
 
     private func note(_ c: Agents.Conversation, _ head: String, _ text: String) {
-        c.addBlock(.note, text: text) { $0.head = head }
-        c.version += 1
+        AgentsExtras.note(c, head, text)   // 旁问卡片（Side Notes），不进对话正文
     }
 
     func runCommand(_ text: String) async -> Agents.CmdResult {
@@ -1170,6 +1172,9 @@ final class AgentsStore {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(Agents.cleanCmdTags(r), forType: .string)
                 Toasts.shared.show("Copied the last reply")
+            case "track":
+                guard let c = needConv() else { return .handled }
+                await AgentsJobs.shared.slash(c, arg)
             case "diff": sheet = .review
             case "todos": planOpen = true; if needConv()?.todos == nil && conv?.codexPlan == nil { Toasts.shared.show("No plan yet") }
             case "info": showInfo = true
