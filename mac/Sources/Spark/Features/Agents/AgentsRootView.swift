@@ -119,15 +119,24 @@ struct AgentsRootView: View {
         ToolbarItem(placement: .principal) {
             AgentsEngineSwitcher(current: store.conv?.s.engine ?? store.engine, target: store.conv?.s.target ?? store.target) { store.setEngine($0) }
         }
-        ToolbarItemGroup(placement: .primaryAction) {
+        // 和网页一样：每个按钮是一颗独立的圆形玻璃按钮（不挤在一个胶囊里），细线图标、次要颜色
+        ToolbarItem(placement: .primaryAction) {
             AgentsJobsToolbarButton()
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) {
             Button { store.showInfo.toggle() } label: { Label("Session Info", systemImage: "info.circle") }
+                .modifier(AgentsTopIcon())
                 .help("Session Info")
                 .disabled(store.conv == nil)
                 .popover(isPresented: Binding(get: { store.showInfo && store.conv != nil }, set: { store.showInfo = $0 }), arrowEdge: .bottom) {
                     if let c = store.conv { AgentsInfoPopover(conv: c) }
                 }
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) {
             Button { store.newChat() } label: { Label("New Chat", systemImage: "square.and.pencil") }
+                .modifier(AgentsTopIcon())
                 .help("New Chat (⌘N)")
         }
     }
@@ -921,5 +930,12 @@ struct AgentsColumnDivider: View {
                 }
                 .onEnded { _ in start = nil })
             .accessibilityHidden(true)
+    }
+}
+
+/// 顶栏图标按钮：细线（regular 字重）、次要颜色，和网页的 .top .ibtn 一致
+struct AgentsTopIcon: ViewModifier {
+    func body(content: Content) -> some View {
+        content.fontWeight(.regular).foregroundStyle(.secondary)
     }
 }

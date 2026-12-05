@@ -430,8 +430,9 @@ struct AgentsJobsToolbarButton: View {
     var body: some View {
         let n = jobs.liveCount(store.conv)
         Button { jobs.showPopover.toggle() } label: {
-            Label("Jobs", systemImage: "chart.bar.xaxis")
+            Label { Text("Jobs") } icon: { JobsGlyph() }
         }
+        .modifier(AgentsTopIcon())
         .badge(n)
         .help(n > 0 ? "Jobs · \(n) running" : "Jobs")
         .popover(isPresented: $jobs.showPopover, arrowEdge: .bottom) {
@@ -848,5 +849,23 @@ struct AgentsJobSheet: View {
             if let c = AgentsStore.shared.convs[sid] { Task { await jobs.track(c, hint: h) } }
         }
         dismiss()
+    }
+}
+
+/// 顶栏 Jobs 图标：三根细竖线 + 底线，和网页的 i-chart（M4 20V10 M10 20V4 M16 20v-7 M22 20H2）同一个线稿
+struct JobsGlyph: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let k = size.width / 24
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
+            var p = Path()
+            p.move(to: pt(4, 20)); p.addLine(to: pt(4, 10))
+            p.move(to: pt(10, 20)); p.addLine(to: pt(10, 4))
+            p.move(to: pt(16, 20)); p.addLine(to: pt(16, 13))
+            p.move(to: pt(22, 20)); p.addLine(to: pt(2, 20))
+            ctx.stroke(p, with: .foreground, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: 20, height: 20)
+        .accessibilityHidden(true)
     }
 }
