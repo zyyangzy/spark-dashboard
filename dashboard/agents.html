@@ -4164,11 +4164,17 @@ async function qaRestore() {  // 刷新页面后接上之前的临时提问（�
 const BG_RX = /\bnohup\b|\bsetsid\b|[^&>]&\s*(?:disown\b[^\n]*)?(?:;|$)|\btmux\s+new|\bscreen\s+-\w*d|\bsbatch\b|\bdocker\s+(?:run|compose\s+up)\b[^|;\n]*\s-d\b|\bsystemd-run\b/m;
 const TRK_NO_KEY = "spark-agents-trk-no";
 const trkNo = new Set((() => { try { return JSON.parse(localStorage.getItem(TRK_NO_KEY) || "[]"); } catch { return []; } })());
+function shellSkeleton(cmd) {  // 只看真正执行的命令：去掉 heredoc 正文、引号里的字符串和注释（里面的 & 不算后台运行）
+  let s = String(cmd).replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, "<<HEREDOC");
+  s = s.replace(/'[^']*'/g, "''").replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  return s.split("\n").map(l => l.replace(/(^|\s)#.*$/, "")).join("\n");
+}
 function bgCommand(tl) {
   const i = tl.input || {}, cmd = String(i.command || "");
   if (!["Bash", "cmd"].includes(tl.name) || !cmd || tl.status === "err") return null;
   if (i.run_in_background) return cmd;
-  return BG_RX.test(cmd) && !/^\s*(?:kill|pkill|ps|tail|cat|ls|echo)\b/.test(cmd) ? cmd : null;
+  const sk = shellSkeleton(cmd);
+  return BG_RX.test(sk) && !/^\s*(?:kill|pkill|ps|tail|cat|ls|echo|curl)\b/.test(sk) ? cmd : null;
 }
 function trkScan(c) {  // 新完成的工具调用里有后台任务：记下来，输入框上方询问
   c.trkSeen = c.trkSeen || new Set();

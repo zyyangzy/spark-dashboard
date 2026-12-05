@@ -4511,6 +4511,15 @@ def track_design(t, s, out, hint, ctx):
                 err = str(e)[:200]
         if not spec:
             raise ValueError(f"the agent could not design a tracker ({err})")
+        src = spec["source"]
+        dup = next((x for x in list(trackers.values()) if x is not t and x.get("state") in ("running", "stalled", "designing")
+                    and (x.get("chat") == t["chat"] or x.get("sid") == t["sid"]) and x.get("source")
+                    and any(src.get(k) and x["source"].get(k) == src[k] for k in ("log", "tmux", "slurm"))), None)
+        if dup:  # 同一个对话已经在追踪同一个日志 / tmux / 作业：不重复建
+            with trk_lock:
+                trackers.pop(t["id"], None)
+            trk_save()
+            return
         t.update(spec)
         t["title"] = spec["title"] or t["title"]
         t["state"], t["started"] = "running", time.time()
