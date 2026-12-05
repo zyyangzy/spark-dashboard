@@ -903,6 +903,40 @@
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
     mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 
+  /* ================= 毛玻璃卡片 + 连贯的顶栏渐隐 ================= */
+  :root, [data-theme="light"] {
+    --bg: #eceef4;
+    --card-glass: rgba(255,255,255,.5); --card-fx: blur(28px) saturate(1.8);
+    --card-shadow: 0 0 0 .5px rgba(30,40,70,.06), 0 14px 40px -14px rgba(30,40,90,.2), 0 1px 3px rgba(30,40,90,.05);
+    --top-fade: rgba(236,238,244,.88);
+  }
+  [data-theme="dark"] {
+    --bg: #0b0c11;
+    --card-glass: rgba(42,44,54,.42); --card-fx: blur(28px) saturate(1.6);
+    --card-shadow: 0 0 0 .5px rgba(0,0,0,.55), 0 18px 50px -14px rgba(0,0,0,.65);
+    --top-fade: rgba(11,12,17,.85);
+    --amb-1: rgba(10,132,255,.34); --amb-2: rgba(48,209,160,.18); --amb-3: rgba(191,90,242,.3); --amb-4: rgba(255,159,10,.12);
+  }
+  @media (prefers-contrast: more) {
+    :root, [data-theme="light"] { --card-glass: rgba(255,255,255,.96); } [data-theme="dark"] { --card-glass: rgba(28,28,30,.97); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :root, [data-theme="light"] { --card-glass: #ffffff; --card-fx: none; --top-fade: #eceef4; }
+    [data-theme="dark"] { --card-glass: #1c1c1e; --card-fx: none; --top-fade: #0b0c11; }
+  }
+  .card { position: relative; background: var(--card-glass); -webkit-backdrop-filter: var(--card-fx); backdrop-filter: var(--card-fx); box-shadow: var(--card-shadow); }
+  .card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1px;
+    background: linear-gradient(150deg, var(--pane-rim-1) 0%, var(--pane-rim-2) 20%, var(--pane-rim-3) 48%, var(--pane-rim-3) 66%, var(--pane-rim-2) 90%, var(--pane-rim-1) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+  [data-theme="dark"] .card::after { opacity: .75; }
+  /* 卡片里的小块（芯片、徽标描边）跟着半透明 */
+  .ticon .badge { box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--text) 10%, transparent); }
+  /* 顶栏的滚动渐隐：从窗口最左边铺到最右边（侧栏浮在上面），不再在侧栏旁边留一条竖直的边 */
+  header.top::before { left: calc(-1 * var(--side-w)); background: linear-gradient(var(--top-fade) 40%, transparent); }
+  html.wk header.top::before { background: linear-gradient(var(--top-fade) 45%, transparent); }
+  @media (max-width: 680px) { header.top::before { left: 0; } }
+
 </style>
 </head>
 <body>
