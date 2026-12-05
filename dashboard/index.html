@@ -2249,7 +2249,8 @@ function rerender() {
     ...remoteData.filter(r => r.ready).map(r => `<li><span title="${esc(r.model)}"><i class="dot on"></i>${esc(baseName(r.model))}<span class="chip a">${r.engine === "vllm" ? "vLLM" : "Ollama"}</span><span class="chip" style="color:var(--mine)">@ ${esc(r.server)}</span></span><span>${portLinks([r.lport])}</span></li>`),
   ], t("noModels")));
   const running = s.containers.filter(c => c.state === "running");
-  put("ov-containers", rowsOr(running.map(c => `<li><span title="${esc(c.name)} · ${esc(c.image)}"><i class="dot on"></i>${esc(c.name)}</span><span>${portLinks(c.ports)}</span></li>`), t("noCtrs")));
+  const OVN = 12;  // 总览只列前 12 个，剩下的给个数（完整列表在容器页）
+  put("ov-containers", rowsOr(running.slice(0, OVN).map(c => `<li><span title="${esc(c.name)} · ${esc(c.image)}"><i class="dot on"></i>${esc(c.name)}</span><span>${portLinks(c.ports)}</span></li>`).concat(running.length > OVN ? [`<li class="muted small">${esc(lang === "zh" ? `还有 ${running.length - OVN} 个` : `${running.length - OVN} more`)}</li>`] : []), t("noCtrs")));
 }
 
 async function killGpu(pid, name, container) {

@@ -1289,6 +1289,9 @@
   @media (prefers-reduced-motion: reduce) { .bar2.indet i { animation: none; width: 100% !important; opacity: .35; } .trk-offer, .aside { animation: none; } }
   .att .retry { width: auto; padding: 0 8px; font-size: 11.5px; font-weight: 600; color: var(--accent-ink); }
   .ask-q .ask-m { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 6px; }
+  .to-h .to-more { margin-left: 8px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+  .more-tools { display: block; margin: 2px 0 8px; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: 12.5px; cursor: pointer; padding: 2px 0; }
+  .md-pre > :last-child { margin-bottom: 1em; } .md-tail > :first-child { margin-top: 0; }
 </style>
 </head>
 <body>
@@ -1763,7 +1766,8 @@ const MODES = {
 // ======================================================================= 会话事件 -> 视图模型
 function newConv(summary) {
   return { s: summary, events: 0, blocks: [], byKey: {}, tools: {}, todos: null, codexPlan: null, files: {}, turnDiff: null,
-           usage: {}, rate: null, streamed: new Set(), pending: {}, ver: 0, cmds: [], model: summary.model };
+           usage: {}, rate: null, streamed: new Set(), pending: {}, ver: 0, cmds: [], model: summary.model,
+           toolOrder: [], trkIdx: null, trkRun: null, trkOffers: [] };
 }
 function addBlock(c, b) { b.v = 1; c.blocks.push(b); if (b.key) c.byKey[b.key] = b; if (b.kind === "user") c.nUser = (c.nUser || 0) + 1; return b; }
 function touch(b) { if (b) b.v = (b.v || 0) + 1; }
@@ -1773,6 +1777,7 @@ function toolGroup(c) {  // 连续的工具调用放进同一个时间线
   return addBlock(c, { kind: "tools", key: "tg" + c.blocks.length, items: [] });
 }
 function addTool(c, tool) {
+  (c.toolOrder ||= []).push(tool.id);
   const g = toolGroup(c); tool.group = g; if (tool.status === "run") tool.t0 = Date.now(); g.items.push(tool); c.tools[tool.id] = tool; touch(g); return tool;
 }
 function updTool(c, tool) { touch(tool.group); }
@@ -2383,8 +2388,63 @@ const WIN = 60, MORE = 60;
 let rendered = { id: null, els: [], vers: [], start: 0 };
 function paintBlock(c, i, el) {
   const b = c.blocks[i];
-  try { el.innerHTML = b.kind !== "user" && thrMode(c) && isAck(c, i) ? "" : blockHtml(c, b); } catch (err) { console.error(err); el.innerHTML = `<div class="err-blk">render error: ${esc(err.message)}</div>`; }
+  try {
+    if (b.kind !== "user" && thrMode(c) && isAck(c, i)) el.innerHTML = "";
+    else if (b.kind === "tools") paintTools(el, b);
+    else if (b.kind === "text" && b.live) paintLiveText(el, b);
+    else el.innerHTML = blockHtml(c, b);
+  } catch (err) { console.error(err); el.innerHTML = `<div class="err-blk">render error: ${esc(err.message)}</div>`; }
   rendered.vers[i] = b.v;
+}
+// 工具调用组：只重画有变化的那一行；很长的组先显示最近 TOOLS_WIN 条，前面的点了再展开
+const TOOLS_WIN = 60;
+const toolSig = tl => `${tl.status}|${(tl.output || "").length}|${(tl.raw || "").length}|${JSON.stringify(tl.input || {}).length}|${tl.name}|${tl.ms || ""}|${tl.bg ? 1 : 0}|${openTools.has(tl.id) ? 1 : 0}`;
+function paintTools(el, b) {
+  let box = el.firstElementChild;
+  if (!box || !box._tools || box._of !== b) { el.innerHTML = `<div class="tools"></div>`; box = el.firstElementChild; box._tools = new Map(); box._of = b; }
+  el._blk = b;
+  const items = b.items, from = b.showAll ? 0 : Math.max(0, items.length - TOOLS_WIN), vis = new Set();
+  let more = box.querySelector(":scope > .more-tools");
+  if (from > 0) {
+    if (!more) { more = document.createElement("button"); more.className = "more-tools"; more.dataset.moreTools = "1"; box.prepend(more); }
+    more.textContent = L(`Show ${from} earlier tool calls`, `显示前面 ${from} 个工具调用`);
+  } else more?.remove();
+  const tmp = document.createElement("div");
+  for (let k = from; k < items.length; k++) {
+    const tl = items[k], sig = toolSig(tl); vis.add(tl.id);
+    let row = box._tools.get(tl.id);
+    if (row && row._sig === sig) continue;
+    tmp.innerHTML = toolHtml(tl, openTools.has(tl.id));
+    const nr = tmp.firstElementChild; nr._sig = sig;
+    if (row) row.replaceWith(nr); else box.appendChild(nr);
+    box._tools.set(tl.id, nr);
+  }
+  for (const [id, row] of box._tools) if (!vis.has(id)) { row.remove(); box._tools.delete(id); }
+  const r0 = box._tools.get(items[from]?.id);
+  if (r0 && (from > 0 ? box.querySelector(":scope > .more-tools").nextElementSibling : box.firstElementChild) !== r0)
+    for (let k = from; k < items.length; k++) box.appendChild(box._tools.get(items[k].id));  // 展开前面的之后按原顺序重排
+
+}
+// 流式回复：已经完整的段落（最后一个代码块 / 公式块之外的空行之前）只解析一次，之后只重画最后一段
+function liveCut(text) {
+  let cut = 0, fence = false, math = false;
+  const re = /```|~~~|\$\$|\n\n/g; let m;
+  while ((m = re.exec(text))) {
+    if (m[0] === "\n\n") { if (!fence && !math) cut = m.index + 2; }
+    else if (m[0] === "$$") { if (!fence) math = !math; }
+    else fence = !fence;
+  }
+  return cut;
+}
+function paintLiveText(el, b) {
+  let host = el.firstElementChild;
+  if (!host || !host._live || host._of !== b) {
+    el.innerHTML = `<div class="md cursor-host"><div class="md-pre"></div><div class="md-tail"></div><span class="cursor"></span></div>`;
+    host = el.firstElementChild; host._live = true; host._pre = null; host._of = b;
+  }
+  const text = b.text || "", cut = liveCut(text), pre = text.slice(0, cut);
+  if (pre !== host._pre) { host.children[0].innerHTML = pre ? md(pre) : ""; host._pre = pre; }
+  host.children[1].innerHTML = md(text.slice(cut));
 }
 function moreButton(host) {
   let more = $("more-above");
@@ -2434,7 +2494,12 @@ function renderConv(force) {
   let tl = $("thr-tail");
   if (tm && c.thrTail) {
     if (!tl) { tl = document.createElement("div"); tl.id = "thr-tail"; }
-    if (tl.dataset.v !== String(c.thrV)) { tl.innerHTML = segHtml(c.thrTail); tl.dataset.v = String(c.thrV); }
+    const all = c.thrTail.turns, show = c.thrTail.all ? all.length : Math.min(all.length, 40), tv = c.thrV + ":" + show;
+    if (tl.dataset.v !== tv) {  // 很长的交接尾部先只画最后 40 轮
+      tl.innerHTML = (show < all.length ? `<button class="more-tools" data-thr-all>${esc(L(`Show ${all.length - show} earlier turns`, `显示前面 ${all.length - show} 轮`))}</button>` : "") +
+        segHtml({ turns: all.slice(all.length - show) });
+      tl.dataset.v = tv;
+    }
     const pi = c.blocks.findIndex(b => b.pending), before = pi >= 0 ? rendered.els[pi] : null;
     if (before) { if (tl.nextSibling !== before) host.insertBefore(tl, before); } else host.appendChild(tl);
   } else if (tl) tl.remove();
@@ -2491,7 +2556,7 @@ function renderSide() {
       const chats = q && !all ? g.chats.filter(c => hit(c.title)) : g.chats;
       if (q && !chats.length && !all) return;
       shown++;
-      const closed = !q && sideCollapsed(g.key), more = !q && !S.sideMore.has(g.key) && chats.length > SIDE_N + 1;
+      const closed = !q && sideCollapsed(g.key), more = !S.sideMore.has(g.key) && chats.length > (q ? SIDE_N * 3 : SIDE_N) + 1;
       const tip = g.p ? tilde(g.p.path) : L("Chats started without a project folder. Each has its own folder in ~/.spark/chats; unused for 30 days, they move to the archive.",
         "没有选项目文件夹的对话，各自放在 ~/.spark/chats 下的单独目录里；30 天没动过会自动移到归档。");
       const shr = g.p?.shared ? `<svg class="shr" aria-label="${esc(L("Shared across agents", "所有助手共享"))}"><title>${esc(L("Shared across agents", "所有助手共享"))}</title><use href="#i-share"/></svg>` : "";
@@ -2501,8 +2566,9 @@ function renderSide() {
         (g.p ? `<button class="more" data-gm="${esc(g.key)}" title="${esc(L("Project Actions", "项目操作"))}" aria-label="${esc(L("Project Actions", "项目操作"))}">${ic("i-dots")}</button>` : "") + `</div>`;
       if (closed) return;
       const icons = !!g.p?.shared || g.chats.some(c => c.merged_from);  // 共享项目 / 有合并结果的项目：每行都显示助手图标（对齐）
-      (more ? chats.slice(0, SIDE_N) : chats).forEach(c => { h += chatRow(c, g.key, !!g.p?.shared, icons); });
-      if (more) h += `<button class="show-more" data-gmore="${esc(g.key)}">${esc(L(`Show ${chats.length - SIDE_N} more`, `再显示 ${chats.length - SIDE_N} 个`))}</button>`;
+      const cap = q ? SIDE_N * 3 : SIDE_N;  // 搜索时每组最多先列 3 倍，避免一次画几百行
+      (more ? chats.slice(0, cap) : chats).forEach(c => { h += chatRow(c, g.key, !!g.p?.shared, icons); });
+      if (more) h += `<button class="show-more" data-gmore="${esc(g.key)}">${esc(L(`Show ${chats.length - cap} more`, `再显示 ${chats.length - cap} 个`))}</button>`;
       if (g.p && !g.chats.length) h += `<div class="empty-note sub">${esc(L("No chats here yet", "还没有对话"))}</div>`;
     });
     if (!shown) h += `<div class="empty-note">${esc(q ? t("noMatch", $("q").value.trim()) : t("noHistory"))}</div>`;
@@ -3698,7 +3764,14 @@ async function mergeSheet(p, opts = {}) {
   };
   bg.addEventListener("change", e => {
     const x = e.target;
-    if (x.dataset.mk != null) { const k = rows[+x.dataset.mk].key; x.checked ? sel.add(k) : sel.delete(k); return draw(); }
+    if (x.dataset.mk != null) {
+      const k = rows[+x.dataset.mk].key; x.checked ? sel.add(k) : sel.delete(k);
+      if (exLast[k]) return draw();  // 会改变"上次未纳入"列表，才整个重画
+      const n = sel.size, avail = rows.filter(g => !g.active).length, all = box.querySelector("[data-mg-all]"), go = box.querySelector("[data-mg-go]");
+      if (all) all.checked = !!n && n === avail;
+      if (go) { go.disabled = !(countOk(cnt) && n); go.textContent = n ? (redo ? L(`Re-run on ${n} Chat${n === 1 ? "" : "s"}`, `用 ${n} 个对话重新开始`) : L(`Split & Merge ${n} Chat${n === 1 ? "" : "s"}`, `拆分合并 ${n} 个对话`)) : L("Split & Merge", "拆分合并"); }
+      return;
+    }
     if (x.dataset.mgInc != null) { x.checked ? inc.add(x.dataset.mgInc) : inc.delete(x.dataset.mgInc); return draw(); }
     if (x.hasAttribute("data-mg-all")) { sel.clear(); if (x.checked) rows.forEach(g => g.active || sel.add(g.key)); return draw(); }
     if (x.hasAttribute("data-mg-eng")) { weng = x.value; wmodel = S.draft.model[weng] || ""; return draw(); }
@@ -4165,8 +4238,9 @@ function qaPaint() {
     let el = QA.els[i];
     if (!el) { el = document.createElement("div"); el.className = "blk"; host.appendChild(el); QA.els[i] = el; QA.vers[i] = -1; }
     if (QA.vers[i] !== c.blocks[i].v) {
-      try { el.innerHTML = blockHtml(c, c.blocks[i]); } catch (err) { el.innerHTML = `<div class="err-blk">${esc(err.message)}</div>`; }
-      QA.vers[i] = c.blocks[i].v;
+      const b = c.blocks[i];
+      try { if (b.kind === "tools") paintTools(el, b); else if (b.kind === "text" && b.live) paintLiveText(el, b); else el.innerHTML = blockHtml(c, b); } catch (err) { el.innerHTML = `<div class="err-blk">${esc(err.message)}</div>`; }
+      QA.vers[i] = b.v;
     }
   }
   let wk = $("qa-working");
@@ -4250,27 +4324,34 @@ function bgCommand(tl) {
   const sk = shellSkeleton(cmd);
   return BG_RX.test(sk) && !/^\s*(?:kill|pkill|ps|tail|cat|ls|echo|curl)\b/.test(sk) ? cmd : null;
 }
-function trkScan(c) {  // 新完成的工具调用里有后台任务：记下来，输入框上方询问
-  c.trkSeen = c.trkSeen || new Set();
-  for (const tl of Object.values(c.tools)) {
-    if (tl.status === "run" || c.trkSeen.has(tl.id)) continue;
-    c.trkSeen.add(tl.id);
-    if (!c.trkLive) continue;  // 打开对话时重放的历史不问
+// 只看新出现的和还在运行的工具调用（不再每个事件都扫一遍全部工具）；打开对话时重放的历史不问
+function trkScan(c) {
+  if (!c.trkLive) return;
+  const order = c.toolOrder || [];
+  if (c.trkIdx == null) { c.trkIdx = order.length; c.trkRun = new Set(order.filter(id => c.tools[id]?.status === "run")); return; }
+  for (; c.trkIdx < order.length; c.trkIdx++) c.trkRun.add(order[c.trkIdx]);
+  for (const id of c.trkRun) {
+    const tl = c.tools[id];
+    if (tl && tl.status === "run") continue;
+    c.trkRun.delete(id);
+    if (!tl) continue;
     const cmd = bgCommand(tl), key = (c.s.native_id || c.s.id) + ":" + tl.id;
-    if (cmd && !trkNo.has(key) && !S.trackers.some(t => t.tool === tl.id)) { c.trkOffer = { tl, cmd, key }; S.panelDirty = true; }
+    if (cmd && !trkNo.has(key) && !S.trackers.some(t => t.tool === tl.id) && !(c.trkOffers ||= []).some(o => o.key === key)) {
+      c.trkOffers.push({ tl, cmd, key }); S.panelDirty = true;
+    }
   }
 }
 function trkDismiss(c) {
-  if (!c.trkOffer) return;
-  trkNo.add(c.trkOffer.key); try { localStorage.setItem(TRK_NO_KEY, JSON.stringify([...trkNo].slice(-300))); } catch {}
-  c.trkOffer = null; renderAbove();
+  const of = c.trkOffers?.[0]; if (!of) return;
+  trkNo.add(of.key); try { localStorage.setItem(TRK_NO_KEY, JSON.stringify([...trkNo].slice(-300))); } catch {}
+  c.trkOffers.shift(); renderAbove();
 }
 async function trkStart(c, offer, hint) {
   const tl = offer?.tl;
   try {
     const t = await api("/trackers", { sid: c.s.id, tool: tl?.id || "", command: offer?.cmd || "", output: String(tl?.output || "").slice(-6000),
       hint: hint || "", context: lastReply(c).slice(-3000), lang });
-    S.trackers.unshift(t); c.trkOffer = null; renderAbove(); openPanel("tasks");
+    S.trackers.unshift(t); if (offer && c.trkOffers?.[0] === offer) c.trkOffers.shift(); renderAbove(); openPanel("tasks");
   } catch (e) { toast(e.message, 5000); }
 }
 let trkPrev = {};
@@ -4411,11 +4492,11 @@ function renderAbove() {
   let ab = $("above");
   if (!ab) { ab = document.createElement("div"); ab.id = "above"; ab.className = "above"; wrap.prepend(ab); }
   // 追踪询问
-  const of = c.trkOffer, ok = of ? of.key : "";
+  const of = c.trkOffers?.[0], ok = of ? of.key : "", more = (c.trkOffers?.length || 1) - 1;
   let ob = $("trk-offer");
   if (ok && (!ob || ob.dataset.k !== ok)) {
     ob?.remove(); ob = document.createElement("div"); ob.id = "trk-offer"; ob.className = "trk-offer"; ob.dataset.k = ok;
-    ob.innerHTML = `<div class="to-h">${ic("i-chart")}<div><b>${esc(L("Track this background job?", "要追踪这个后台任务吗？"))}</b><code class="mono">${esc(of.cmd.replace(/\s+/g, " ").slice(0, 140))}</code></div></div>` +
+    ob.innerHTML = `<div class="to-h">${ic("i-chart")}<div><b>${esc(L("Track this background job?", "要追踪这个后台任务吗？"))}${more ? `<span class="to-more">${esc(L(`${more} more after this`, `后面还有 ${more} 个`))}</span>` : ""}</b><code class="mono">${esc(of.cmd.replace(/\s+/g, " ").slice(0, 140))}</code></div></div>` +
       `<div class="to-a"><input class="to-hint" placeholder="${esc(L("What to watch (optional)", "想看什么（可选）"))}"><button class="b" data-trk-no>${esc(L("Not Now", "不用"))}</button><button class="b primary" data-trk-yes>${esc(L("Track Progress", "追踪进度"))}</button></div>`;
     ob.querySelector(".to-hint").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); ob.querySelector("[data-trk-yes]").click(); } });
     ab.prepend(ob);
@@ -4458,7 +4539,7 @@ function renderAbove() {
 }
 document.addEventListener("click", e => {
   const el = e.target, c = S.conv[S.cur]; let x;
-  if ((x = el.closest("[data-trk-yes]")) && c) return trkStart(c, c.trkOffer, x.closest(".trk-offer").querySelector(".to-hint").value.trim());
+  if ((x = el.closest("[data-trk-yes]")) && c) return trkStart(c, c.trkOffers?.[0], x.closest(".trk-offer").querySelector(".to-hint").value.trim());
   if ((x = el.closest("[data-trk-no]")) && c) return trkDismiss(c);
   if ((x = el.closest("[data-trk-menu]"))) { e.stopImmediatePropagation(); const t = S.trackers.find(y => y.id === x.dataset.trkMenu); return t && trkMenu(x, t); }
   if ((x = el.closest("[data-trk-new]")) && c) return trkNew(c);
@@ -4470,6 +4551,8 @@ document.addEventListener("click", e => {
 // ======================================================================= SSE
 const streams = {};
 function openSession(s) {
+  // 浏览器对同一服务器最多同时 6 个连接：切走的对话关掉事件流（回来时按序号补发），只保持当前这一条
+  for (const id of Object.keys(streams)) if (id !== s.id) drop(id);
   S.cur = s.id; S.view = null;
   const shared = s.target === S.target && engOk(S.engine, S.target) && sharedAt(s.cwd, s.target);  // 共享项目：顶部选中的助手不变
   if ((S.engine !== s.engine && !shared) || S.target !== s.target) { S.engine = s.engine; S.target = s.target; saveDraft(); loadSidebar(); }
@@ -4628,6 +4711,8 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-ci]"))) { e.preventDefault(); return pickCmd(Number(x.dataset.ci), true); }
   if ((x = el.closest("[data-attach]"))) return pickFiles();
   if ((x = el.closest("[data-unattach]"))) { e.stopPropagation(); return unattach(Number(x.dataset.unattach)); }
+  if ((x = el.closest("[data-thr-all]"))) { const c = S.conv[S.cur]; if (c?.thrTail) { c.thrTail.all = true; schedule(); } return; }
+  if ((x = el.closest("[data-more-tools]"))) { const blk = x.closest(".blk")?._blk; if (blk) { blk.showAll = true; touch(blk); if (x.closest("#qa")) qaRender(); else schedule(); } return; }
   if ((x = el.closest("[data-reattach]"))) { e.stopPropagation(); const a = S.atts[Number(x.dataset.reattach)]; if (a) uploadAtt(a); return; }
   if ((x = el.closest("a[data-file]"))) { e.preventDefault(); return downloadFile(x.dataset.file, e.ctrlKey || e.metaKey); }
   if ((x = el.closest("[data-pill]"))) { e.stopPropagation(); if ([...document.querySelectorAll(".pop")].some(p => p._anchor === x)) return closePops(); return onPill(x.dataset.pill, x); }
@@ -4720,6 +4805,7 @@ document.addEventListener("keydown", e => {
 // 新对话：默认不选项目（未分类）；keep = 保留已选的目录（"在这里新建对话"、/clear）
 function newChat(keep) {
   if (keep !== true) { S.draft.cwd = ""; saveDraft(); }
+  for (const id of Object.keys(streams)) drop(id);  // 新对话页：不再保持其他对话的事件流
   S.cur = null; S.view = null; history.replaceState(null, "", "#"); $("app").classList.remove("side-on"); render(); setTimeout(() => $("input")?.focus(), 30);
 }
 $("new-btn").onclick = () => newChat();
@@ -4753,7 +4839,7 @@ $("list").addEventListener("contextmenu", e => { if (sideMenuAt(e.target)) e.pre
 $("list").addEventListener("keydown", e => {
   if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-c],[data-gt]")) { e.preventDefault(); e.target.click(); }
 });
-$("q").oninput = renderSide;
+$("q").oninput = () => { clearTimeout(renderSide.qt); renderSide.qt = setTimeout(renderSide, 120); };  // 输入停一下再筛选
 // 右侧检查器：宽（≥ 1200px）时是并排的一列（记住开关）；更窄时是覆盖层，点外面 / ✕ / Esc 关闭，加载时默认关闭
 const panelOverlay = matchMedia("(max-width: 1199px)");
 function togglePanel(force) {

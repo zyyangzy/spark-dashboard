@@ -2327,7 +2327,7 @@ def restore_index():
 _hist_cache = {}   # (机器, 引擎, 账户目录) -> (时间, 列表)
 _hist_locks = {}
 _hist_busy = set()
-HIST_LIMIT = 200   # 每个引擎 / 账户最多列出的对话数（归档要看得到 30 天以前的对话）
+HIST_LIMIT = 500   # 每个引擎 / 账户最多列出的对话数（归档要看得到 30 天以前的对话）
 HIST_TTL = 30
 
 
@@ -2660,7 +2660,24 @@ def is_shared(target, cwd):
     return bool(project_group_of(target, cwd)[1].get("shared"))
 
 
+_side_cache = {}   # (机器, 引擎, 账户, 写操作代数) -> (时间, 结果)：多个页面同时轮询时只算一次
+_side_gen = [0]    # 任何 POST 都加一，缓存立即失效
+SIDE_TTL = 2.0
+
+
 def sidebar(target, engine, acct, refresh=False):
+    key = (target, engine, acct, _side_gen[0], tuple(sorted((s.id, s.status) for s in list(sessions.values()))))
+    hit = _side_cache.get(key)
+    if hit and not refresh and time.time() - hit[0] < SIDE_TTL:
+        return hit[1]
+    out = _sidebar(target, engine, acct, refresh)
+    if len(_side_cache) > 32:
+        _side_cache.clear()
+    _side_cache[key] = (time.time(), out)
+    return out
+
+
+def _sidebar(target, engine, acct, refresh=False):
     """侧栏：当前机器 + 当前助手的全部对话，分成项目（按文件夹）和未归档；归档的不在这里，只给个数。"""
     if engine not in ENGINES:
         raise ValueError("unknown engine")
@@ -2737,12 +2754,20 @@ def archive_list(target, refresh=False):
     return items, errors
 
 
+_arc_n = {}
+
+
 def archive_count(target, home, meta):
-    """侧栏上的归档数：只用已缓存的历史，不等任何引擎（后台由 warm_archive 补齐）。"""
+    """侧栏上的归档数：只用已缓存的历史，不等任何引擎（后台由 warm_archive 补齐）。历史列表没换、30 秒内直接用上次的数。"""
+    sig = (_side_gen[0], tuple(sorted((k, id(v[1])) for k, v in list(_hist_cache.items()) if k[0] == target)))
+    hit = _arc_n.get(target)
+    if hit and hit[0] == sig and time.time() - hit[1] < 30:
+        return hit[2]
     n = 0
     for (t, e, a), (_, hist) in list(_hist_cache.items()):
         if t == target:
             n += sum(1 for c in chats_for(target, e, a, hist, home, meta) if c["archived"])
+    _arc_n[target] = (sig, time.time(), n)
     return n
 
 
@@ -6315,6 +6340,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.headers.get("X-Spark") != "1":  # 挡住跨站请求
             return self.send_error(403)
+        _side_gen[0] += 1
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             p = urlparse(self.path).path
