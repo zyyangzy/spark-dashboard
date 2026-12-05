@@ -208,6 +208,8 @@ class Session:
         self.pending = {}         # 待审批：请求 id -> 事件
         self.error = None
         self.acct = ""            # 账户目录（"" = 默认账户）
+        self.ephemeral = False    # 临时提问：不进对话列表，关掉后连记录一起删
+        self.watch, self.seen = 0, time.time()   # 正在看它的页面数 / 最后有人看的时间（临时提问没人看久了自动清理）
 
     def emit(self, ev):
         with self.cond:
@@ -243,7 +245,7 @@ class Session:
         return {"id": self.id, "engine": self.engine, "target": self.target, "cwd": self.cwd, "model": self.model, "effort": self.effort,
                 "mode": self.mode, "title": self.title, "created": self.created, "updated": self.updated,
                 "status": self.status, "native_id": self.native_id, "error": self.error, "pending": len(self.pending),
-                "acct": self.acct, "account": acct_id(self.engine, self.target, self.acct)}
+                "acct": self.acct, "account": acct_id(self.engine, self.target, self.acct), **({"ephemeral": True} if self.ephemeral else {})}
 
 
 BTW_PROMPT = ("[Side question asked with /btw while the main task continues. Answer briefly from the conversation so far. "
@@ -2227,6 +2229,7 @@ def new_session(body):
         cwd = "~" if resume else new_unfiled_dir(target)
     s = ENGINES[engine](engine, target, cwd, model, mode, body.get("title") or "", effort)
     s.acct = acct
+    s.ephemeral = bool(body.get("ephemeral")) and not resume
     s.native_id = resume  # 先记下：连点两次回到同一个会话；启动失败也能用 revive 重试
     with slock:
         sessions[s.id] = s
@@ -2316,6 +2319,7 @@ def restore_index():
             DEFAULT_MODE[d["engine"]], d.get("title") or "", d.get("effort"))
         s.id, s.native_id, s.created, s.updated = d["id"], d["native_id"], d.get("created", time.time()), d.get("updated", time.time())
         s.acct = d.get("acct") or ""
+        s.ephemeral = bool(d.get("ephemeral"))
         s.status, s.error = "disconnected", None
         sessions[s.id] = s
 
@@ -2518,7 +2522,8 @@ def chats_for(target, engine, acct, hist, home, meta, any_acct=False):
     now = time.time()
     live = [x for x in list(sessions.values()) if x.target == target and x.engine == engine and (any_acct or x.acct == acct)]
     by_nid = {x.native_id: x for x in live if x.native_id}
-    rows, seen = [], set()
+    rows, seen = [], set(ephemeral_ids(target, engine))   # 临时提问（进行中的和等着删的）不进列表
+    live = [x for x in live if not x.ephemeral]
 
     def row(hid, s, h):
         a = s.acct if s else acct
@@ -4334,6 +4339,74 @@ def wait_session(s, timeout=900, need_turn=True):
         time.sleep(0.5 if not need_turn else 1)
     return bool(s.native_id)
 
+# ---- 临时提问：在项目里随手问几句，不进对话列表；关掉（或页面关了 20 分钟没人看）后连引擎自己的记录一起删
+EPH_FILE = os.path.join(STATE, "ephemeral.json")   # 等着删的：[{target, engine, acct, id}]（删失败 / 服务重启时下次再删）
+EPH_IDLE = 20 * 60
+eph_lock = threading.Lock()
+
+
+def ephemeral_ids(target, engine):
+    out = {x.native_id for x in list(sessions.values()) if x.ephemeral and x.native_id and x.target == target and x.engine == engine}
+    with eph_lock:
+        out |= {d["id"] for d in read_json(EPH_FILE, []) if d.get("target") == target and d.get("engine") == engine}
+    return out
+
+
+def _eph_edit(d, add):
+    with eph_lock:
+        lst = [x for x in read_json(EPH_FILE, []) if not (x.get("id") == d["id"] and x.get("engine") == d["engine"] and x.get("target") == d["target"])]
+        write_json(EPH_FILE, lst + ([d] if add else []))
+
+
+def _eph_delete(d):
+    try:
+        delete_history(d["target"], d["engine"], d["id"], d.get("acct") or "")
+    except ValueError as e:
+        if "not found" not in str(e):
+            return False
+    except Exception:
+        return False
+    _eph_edit(d, False)
+    return True
+
+
+def ephemeral_drop(s):
+    """关掉临时提问：先记下要删（列表里马上消失），结束进程后删掉引擎的记录。"""
+    d = {"target": s.target, "engine": s.engine, "acct": s.acct, "id": s.native_id} if s.native_id else None
+    if d:
+        _eph_edit(d, True)
+    save_index()
+
+    def go():
+        try:
+            s.close()
+        except Exception:
+            pass
+        if d:
+            for wait in (1, 5, 30):  # Claude 进程退出 / Codex 退订后记录才放开
+                time.sleep(wait)
+                if _eph_delete(d):
+                    break
+    threading.Thread(target=go, daemon=True).start()
+
+
+def ephemeral_reaper():
+    while True:
+        time.sleep(60)
+        try:
+            for x in read_json(EPH_FILE, []):   # 之前没删掉的
+                if x.get("id") and not any(y.native_id == x["id"] for y in list(sessions.values())):
+                    _eph_delete(x)
+            now = time.time()
+            for s in [x for x in list(sessions.values()) if x.ephemeral]:
+                if s.watch <= 0 and now - max(s.seen, s.updated) > EPH_IDLE and s.status not in ("running", "waiting"):
+                    with slock:
+                        sessions.pop(s.id, None)
+                    ephemeral_drop(s)
+        except Exception:
+            pass
+
+
 def close_session(s):
     try:
         s.close()
@@ -5767,7 +5840,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
             elif p == "/agents/api/sessions":
-                self._json(sorted((s.summary() for s in sessions.values()), key=lambda x: -x["updated"]))
+                self._json(sorted((s.summary() for s in sessions.values() if q.get("all") == "1" or not s.ephemeral), key=lambda x: -x["updated"]))
             elif p == "/agents/api/history":
                 t, e = q.get("target", "local"), q.get("engine", "claude")
                 self._json(history(t, e, q.get("refresh") == "1", self._acct(q, e, t)))
@@ -5845,6 +5918,7 @@ class Handler(BaseHTTPRequestHandler):
             n = len(s.events)
             backlog = s.events[since:n]
         i = max(0, min(since, n))
+        s.watch += 1
         try:
             send(f"event: hello\ndata: {json.dumps({**s.summary(), 'n': n, 'since': i})}\n\n")
             if backlog:  # 历史一次发完：跳过可由完整消息重建的流式增量，超长输出截断
@@ -5870,6 +5944,9 @@ class Handler(BaseHTTPRequestHandler):
                     send(out)
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
+        finally:
+            s.watch -= 1
+            s.seen = time.time()
 
     def do_POST(self):
         if not self._host_ok():
@@ -5927,7 +6004,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(acct_update(body))
             if p == "/agents/api/accounts/add":
                 return self._json(acct_add(body))
-            m = re.fullmatch(r"/agents/api/sessions/(\w+)/(send|control|close|revive)", p)
+            m = re.fullmatch(r"/agents/api/sessions/(\w+)/(send|control|close|revive|keep)", p)
             if not m or m.group(1) not in sessions:
                 return self._json({"error": "no such session"}, 404)
             s = sessions[m.group(1)]
@@ -5956,12 +6033,18 @@ class Handler(BaseHTTPRequestHandler):
                     s.send(text)
             elif m.group(2) == "control":
                 s.control(body)
+            elif m.group(2) == "keep":  # 临时提问改成普通对话：留在项目里
+                s.ephemeral = False
+                save_index()
             else:  # 关闭：马上从列表里拿掉并回答，结束进程 / 退订在后台做（Codex 退订最长等 10 秒）
                 with slock:
                     sessions.pop(s.id, None)
-                remember_closed(s)
-                save_index()
-                threading.Thread(target=s.close, daemon=True).start()
+                if s.ephemeral:
+                    ephemeral_drop(s)
+                else:
+                    remember_closed(s)
+                    save_index()
+                    threading.Thread(target=s.close, daemon=True).start()
             self._json({"ok": True, **({} if m.group(2) == "close" else {"session": s.summary()})})
         except (ValueError, KeyError) as e:
             self._json({"error": str(e)}, 400)
@@ -5972,5 +6055,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     restore_index()
     jobs_restore()
+    threading.Thread(target=ephemeral_reaper, daemon=True).start()
     ThreadingHTTPServer.daemon_threads = True
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

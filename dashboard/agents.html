@@ -1175,6 +1175,48 @@
   .b .spin { width: 12px; height: 12px; vertical-align: -1px; margin-right: 6px; display: inline-block; }
   .mg-res li { margin: 2px 0; }
   .mg-sub { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 2px; }
+  /* 临时提问：右下角的悬浮小窗；可拖动标题栏、拖右下角改大小；最小化成一个胶囊 */
+  #qa { position: fixed; right: 20px; bottom: 20px; z-index: 70; width: 400px; height: min(560px, calc(100vh - 40px)); min-width: 300px; min-height: 260px;
+        max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); display: flex; flex-direction: column; overflow: hidden; resize: both;
+        background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-pop); animation: popIn .32s var(--ease); }
+  #qa.dragging { user-select: none; }
+  #qa .qa-h { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 8px 10px 14px; border-bottom: 1px solid var(--line); cursor: grab; }
+  #qa.dragging .qa-h { cursor: grabbing; }
+  #qa .qa-eng svg { width: 18px; height: 18px; display: block; }
+  #qa .qa-tt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+  #qa .qa-tt b { font-size: 13px; font-weight: 600; }
+  #qa .qa-tt span { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #qa .qa-h .ibtn.sm { width: 28px; height: 28px; }
+  #qa .qa-keep { height: 26px; padding: 0 10px; border-radius: 999px; border: 0; background: var(--fill); color: var(--text); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+  #qa .qa-keep:hover { background: var(--accent-soft); color: var(--accent-ink); }
+  #qa .qa-body { flex: 1; min-height: 0; overflow-y: auto; }
+  #qa .qa-conv { padding: 6px 16px 12px; font-size: 14px; }
+  #qa .qa-conv .u { margin: 14px 0 10px; }
+  #qa .qa-conv .u .bubble { max-width: 88%; }
+  #qa .qa-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 36px 18px 10px; }
+  #qa .qa-empty .qa-big { width: 30px; height: 30px; margin-bottom: 8px; }
+  #qa .qa-empty p { margin: 0; font-size: 13.5px; line-height: 1.5; }
+  #qa .qa-empty p.sub { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+  #qa .qa-empty .pill { display: inline-flex; align-items: center; gap: 6px; border-color: var(--line-strong); }
+  #qa .qa-empty .pill svg.gl { width: 14px; height: 14px; }
+  #qa .qa-comp { flex: none; display: flex; align-items: flex-end; gap: 6px; margin: 0 10px 10px; padding: 6px 6px 6px 12px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--card); }
+  #qa .qa-comp:focus-within { border-color: var(--accent); }
+  #qa .qa-comp textarea { flex: 1; border: 0; outline: none; resize: none; background: none; color: var(--text); font: inherit; font-size: 14px; line-height: 1.45; padding: 5px 0; max-height: 160px; }
+  #qa .qa-comp textarea::placeholder { color: var(--faint); }
+  #qa .qa-send { flex: none; width: 30px; height: 30px; border-radius: 999px; border: 0; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; cursor: pointer; }
+  #qa .qa-send svg { width: 15px; height: 15px; }
+  #qa .qa-pill { display: none; }
+  #qa.min { width: auto !important; height: auto !important; min-width: 0; min-height: 0; resize: none; border-radius: 999px; animation: none; }
+  #qa.min > :not(.qa-pill) { display: none; }
+  #qa.min .qa-pill { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; max-width: 320px; }
+  #qa.min .qa-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #qa.min .qa-pill .dot:not(.ok):not(.run):not(.wait) { background: var(--faint); }
+  .grp-h .qa-b svg { width: 15px; height: 15px; }
+  @media (max-width: 680px) {
+    #qa:not(.min) { left: 8px !important; right: 8px; top: auto !important; bottom: 8px; width: auto; height: 72vh; resize: none; }
+    #qa .qa-h { cursor: default; }
+  }
+  @media (prefers-reduced-motion: reduce) { #qa { animation: none; } }
 </style>
 </head>
 <body>
@@ -1214,6 +1256,7 @@
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M20.5 11.5a8 8 0 0 1-11.7 7.1L4 19.8l1.2-4.3a8 8 0 1 1 15.3-4z"/><path d="M10 9.4a2.3 2.3 0 1 1 3.2 2.1c-.6.3-1 .8-1 1.4v.3M12.2 15.6h.01"/></symbol>
   <symbol id="i-bot" viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
@@ -2376,6 +2419,7 @@ function renderSide() {
       const shr = g.p?.shared ? `<svg class="shr" aria-label="${esc(L("Shared across agents", "所有助手共享"))}"><title>${esc(L("Shared across agents", "所有助手共享"))}</title><use href="#i-share"/></svg>` : "";
       h += `<div class="grp-h ${closed ? "closed" : ""} ${g.p ? "has-m" : "unf"}" data-gt="${esc(g.key)}" data-dz="${esc(g.key)}" title="${esc(tip)}" role="button" tabindex="0" aria-expanded="${!closed}">${ic("i-chev", "i chev")}` +
         `${g.p ? "" : ic("i-tray")}<span class="nm">${esc(name)}</span>${shr}${closed && g.chats.some(c => c.active) ? `<i class="dot ok"></i>` : ""}${g.p ? mergeRing(S.target, g.p.path) : ""}<span class="n">${g.chats.length || ""}</span>` +
+        (g.p ? `<button class="more qa-b" data-gq="${esc(g.key)}" title="${esc(L("Quick Question", "临时提问"))}" aria-label="${esc(L("Quick Question", "临时提问"))}">${ic("i-ask")}</button>` : "") +
         (g.p ? `<button class="more" data-gm="${esc(g.key)}" title="${esc(L("Project Actions", "项目操作"))}" aria-label="${esc(L("Project Actions", "项目操作"))}">${ic("i-dots")}</button>` : "") + `</div>`;
       if (closed) return;
       const icons = !!g.p?.shared || g.chats.some(c => c.merged_from);  // 共享项目 / 有合并结果的项目：每行都显示助手图标（对齐）
@@ -2986,16 +3030,17 @@ async function waitReady(id) {
   }
 }
 async function interrupt() { const c = S.conv[S.cur]; if (!c) return; try { await api(`/sessions/${c.s.id}/control`, { action: "interrupt" }); } catch (e) { toast(e.message); } }
-async function resolvePerm(rid, decision, extra = {}) {
-  const c = S.conv[S.cur]; if (!c) return;
+const convAt = el => el?.closest?.("#qa") ? QA.c : S.conv[S.cur];  // 点在临时提问窗里：那个会话
+async function resolvePerm(rid, decision, extra = {}, c = S.conv[S.cur]) {
+  if (!c) return;
   try { await api(`/sessions/${c.s.id}/control`, { action: "permission", request_id: isNaN(rid) ? rid : Number(rid), decision, ...extra }); }
   catch (e) { toast(e.message); }
 }
-function sendAnswers(rid) {
-  const c = S.conv[S.cur], b = c?.byKey["p" + rid]; if (!b) return;
+function sendAnswers(rid, c = S.conv[S.cur]) {
+  const b = c?.byKey["p" + rid]; if (!b) return;
   document.querySelectorAll(`[data-ask-in="${CSS.escape(rid)}"]`).forEach(inp => { if (inp.value.trim()) b.sel[inp.dataset.q] = inp.value.trim(); });
-  if (b.engine === "claude") resolvePerm(rid, "allow", { input: { ...(b.input || {}), answers: b.sel } });
-  else resolvePerm(rid, "answer", { answers: b.sel });
+  if (b.engine === "claude") resolvePerm(rid, "allow", { input: { ...(b.input || {}), answers: b.sel } }, c);
+  else resolvePerm(rid, "answer", { answers: b.sel }, c);
 }
 // 打开侧栏里的一个对话：已在 Spark 里打开的直接切过去，否则从历史恢复（用它自己的账户）
 function openChat(c) {
@@ -3130,7 +3175,8 @@ function chatMenu(anchor, c) {
   });
 }
 function projMenu(anchor, p) {
-  const items = [{ v: "new", label: L("New Chat Here", "在这里新建对话") }, { v: "rename", label: L("Rename…", "重命名…") }, { v: "copy", label: L("Copy Path", "复制路径") },
+  const items = [{ v: "new", label: L("New Chat Here", "在这里新建对话") },
+    { v: "ask", label: L("Quick Question…", "临时提问…"), desc: L("A floating chat for quick questions about this project; it's deleted when you close it", "悬浮的小窗口，随手问问这个项目；关掉就删除，不进对话列表") }, { v: "rename", label: L("Rename…", "重命名…") }, { v: "copy", label: L("Copy Path", "复制路径") },
     { sep: 1 }, { v: "merge", label: L("Split & Merge…", "拆分合并…"), desc: L("Regroup these chats by topic into a few chats and write a project report", "把这些对话按话题重新归组成几个对话，并写出项目报告") },
     ...(p.report ? [{ v: "report", label: L("Open Report", "打开报告") }] : []),
     { v: "share", label: L("Share Across Agents", "所有助手共享"), on: !!p.shared, desc: L("One chat list for every agent; switching the agent keeps the chat and only changes who answers", "所有助手看到同一份对话列表；切换助手时对话不变，只换回答的助手") }];
@@ -3138,6 +3184,7 @@ function projMenu(anchor, p) {
   anchor.setAttribute("aria-expanded", "true");
   popMenu(anchor, items, async v => {
     if (v === "new") { S.draft.cwd = fpTilde(p.path, sideHome()); saveDraft(); return newChat(true); }
+    if (v === "ask") return quickAsk(p);
     if (v === "copy") { await copyText(p.path); return toast(t("copied")); }
     if (v === "rename") return formDialog(L("Rename Project", "重命名项目"), tilde(p.path), [{ value: p.named ? p.name : "", ph: tilde(p.path) }], L("Rename", "重命名"), async ([name]) => {
       try { await api("/projects/rename", { target: S.target, path: p.path, name }); loadSidebar(); } catch (e) { toast(e.message, 5000); }
@@ -3839,6 +3886,176 @@ async function closeSession(id) {
   loadSessions(); loadSidebar();
 }
 
+// ======================================================================= 临时提问：项目上的悬浮小窗
+// 在项目里随手问几句：只读模式，不进对话列表；关掉（或页面关了 20 分钟没人看）后服务器连记录一起删。可以"保留为对话"。
+const QA_MODE = { claude: "plan", codex: "read-only", opencode: "plan", antigravity: "plan" };
+const QA = { p: null, eng: null, c: null, es: null, els: [], vers: [], min: false, pos: null };
+const qaSave = () => { try { localStorage.setItem("spark-agents-qa", JSON.stringify(QA.p ? { p: QA.p, eng: QA.eng, sid: QA.c?.s.id, min: QA.min, pos: QA.pos } : null)); } catch {} };
+function quickAsk(p, tg = S.target) {
+  if (QA.p && QA.p.path === p.path && QA.p.target === tg) { QA.min = false; qaRender(); qaSave(); return $("qa-in")?.focus(); }
+  const go = () => {
+    qaDiscard();
+    QA.p = { path: p.path, name: p.name, target: tg };
+    QA.eng = engOk(S.engine, tg) ? S.engine : "claude"; QA.min = false;
+    qaRender(); qaSave(); setTimeout(() => $("qa-in")?.focus(), 60);
+  };
+  if (QA.c?.blocks.length) return confirmDialog(L("Start a new quick question?", "新开一个临时提问？"),
+    L(`The quick question in “${QA.p.name}” will be closed and deleted.`, `「${QA.p.name}」里的临时提问会被关闭并删除。`), L("Start New", "新开"), go);
+  go();
+}
+function qaDiscard() {  // 关掉并删除（服务器负责删记录）
+  const c = QA.c;
+  QA.es?.close(); QA.es = null; QA.c = null; QA.els = []; QA.vers = [];
+  if (c) api(`/sessions/${c.s.id}/close`, {}).catch(() => {});
+}
+function qaClose() { qaDiscard(); QA.p = null; $("qa")?.remove(); qaSave(); }
+async function qaKeep() {
+  const c = QA.c; if (!c) return;
+  try {
+    await api(`/sessions/${c.s.id}/keep`, {});
+    QA.es?.close(); QA.es = null; QA.c = null; QA.p = null; $("qa")?.remove(); qaSave();
+    openSession(c.s); loadSidebar(true);
+    toast(L("Kept as a chat in this project", "已保留为这个项目里的对话"));
+  } catch (e) { toast(e.message, 5000); }
+}
+function qaConnect() {
+  const c = QA.c; if (!c || QA.es) return;
+  const es = new EventSource(`/agents/api/sessions/${c.s.id}/events?since=${c.events}`);
+  QA.es = es;
+  es.addEventListener("hello", ev => { const d = JSON.parse(ev.data); delete d.n; delete d.since; Object.assign(c.s, d); if (["disconnected", "error"].includes(d.status) && d.native_id) api(`/sessions/${c.s.id}/revive`, {}).catch(() => {}); qaPaint(); });
+  es.addEventListener("ping", ev => { const d = JSON.parse(ev.data); if (d.status && d.status !== c.s.status) { c.s.status = d.status; qaPaint(); } });
+  es.onmessage = ev => {
+    const n = Number(ev.lastEventId);
+    if (n && n <= c.events) return;
+    c.events = n || c.events + 1;
+    try { const x = JSON.parse(ev.data); onEvent(c, x); if (x.type === "spark_status" && !c.s.native_id) qaSync(c); } catch (err) { console.error(err); }
+    qaPaint();
+  };
+  es.onerror = () => { es.close(); if (QA.es === es) { QA.es = null; setTimeout(() => QA.c === c && qaConnect(), 1500); } };
+}
+async function qaSync(c) {  // 原生 id 在第一轮开始后才有（"保留"要用）
+  try { const s = (await api("/sessions?all=1")).find(x => x.id === c.s.id); if (s?.native_id) { c.s.native_id = s.native_id; qaPaint(); } } catch {}
+}
+async function qaSend() {
+  const inp = $("qa-in"), text = inp.value.trim();
+  if (!text) { if (QA.c && ["running", "waiting"].includes(QA.c.s.status)) api(`/sessions/${QA.c.s.id}/control`, { action: "interrupt" }).catch(() => {}); return; }
+  inp.value = ""; qaSize();
+  try {
+    if (!QA.c) {
+      const e = QA.eng, same = QA.p.target === S.target;
+      const s = await api("/sessions", { engine: e, target: QA.p.target, cwd: QA.p.path, mode: QA_MODE[e], ephemeral: true,
+        model: same ? S.draft.model[e] : undefined, effort: same ? S.draft.effort[e] : undefined });
+      QA.c = newConv(s); qaSave(); qaConnect(); qaPaint();
+      for (let i = 0; i < 300 && QA.c?.s.status === "starting"; i++) await new Promise(r => setTimeout(r, 200));
+      if (QA.c?.s.status === "error") throw new Error(QA.c.s.error || "failed to start");
+    }
+    await api(`/sessions/${QA.c.s.id}/send`, { text });
+  } catch (e) { toast(e.message, 5000); if (!inp.value) { inp.value = text; qaSize(); } }
+}
+function qaSize() { const el = $("qa-in"); if (!el) return; el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, 160) + "px"; }
+function qaRender() {
+  if (!QA.p) return;
+  let w = $("qa");
+  if (!w) {
+    w = document.createElement("section"); w.id = "qa"; w.setAttribute("role", "dialog"); w.setAttribute("aria-label", L("Quick Question", "临时提问"));
+    w.innerHTML = `<header class="qa-h" data-qa-drag><span class="qa-eng"></span><div class="qa-tt"><b></b><span></span></div>` +
+      `<button class="qa-keep" data-qa-keep title="${esc(L("Keep this as a chat in the project", "保留为项目里的对话"))}">${esc(L("Keep", "保留"))}</button>` +
+      `<button class="ibtn sm" data-qa-min title="${esc(L("Minimize", "最小化"))}" aria-label="${esc(L("Minimize", "最小化"))}">${ic("i-down")}</button>` +
+      `<button class="ibtn sm" data-qa-x title="${esc(L("Close and Delete", "关闭并删除"))}" aria-label="${esc(L("Close and Delete", "关闭并删除"))}">${ic("i-x")}</button></header>` +
+      `<div class="qa-body" id="qa-body"><div class="qa-conv" id="qa-conv"></div></div>` +
+      `<div class="qa-comp"><textarea id="qa-in" rows="1" placeholder="${esc(L("Ask about this project…", "问问这个项目…"))}"></textarea>` +
+      `<button class="qa-send" id="qa-send" aria-label="${esc(L("Send", "发送"))}">${ic("i-send")}</button></div>` +
+      `<button class="qa-pill" data-qa-open><i class="dot"></i><span></span></button>`;
+    document.body.appendChild(w);
+    const inp = $("qa-in");
+    inp.addEventListener("input", qaSize);
+    inp.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); qaSend(); }
+      if (e.key === "Escape") { e.stopPropagation(); if (QA.c?.s.status === "running") api(`/sessions/${QA.c.s.id}/control`, { action: "interrupt" }).catch(() => {}); }
+    });
+    w.addEventListener("keydown", e => e.stopPropagation());  // 不触发主窗口的快捷键（回车批准 / Esc 中断）
+    qaDragBind(w);
+  }
+  w.classList.toggle("min", QA.min);
+  if (QA.pos && !narrow.matches) { w.style.left = QA.pos.x + "px"; w.style.top = QA.pos.y + "px"; w.style.right = w.style.bottom = "auto"; }
+  w.querySelector(".qa-eng").innerHTML = engGlyph(QA.eng);
+  w.querySelector(".qa-eng").title = ENG[QA.eng];
+  w.querySelector(".qa-tt b").textContent = L("Quick Question", "临时提问");
+  w.querySelector(".qa-tt span").textContent = QA.p.name;
+  w.querySelector(".qa-pill span").textContent = L(`Quick Question · ${QA.p.name}`, `临时提问 · ${QA.p.name}`);
+  qaPaint();
+}
+function qaPaint() {
+  const w = $("qa"), host = $("qa-conv"); if (!w || !host) return;
+  const c = QA.c, st = c?.s.status, busy = st === "running" || st === "starting";
+  w.querySelector("[data-qa-keep]").style.display = c?.s.native_id && c.blocks.length ? "" : "none";
+  w.querySelector(".qa-pill .dot").className = "dot " + (st === "running" ? "run" : st === "waiting" ? "wait" : c ? "ok" : "");
+  const sb = $("qa-send"); sb.innerHTML = ic(busy && !$("qa-in").value.trim() ? "i-stop" : "i-send");
+  if (!c || !c.blocks.length) {
+    if (!c) { QA.els = []; QA.vers = []; }
+    host.innerHTML = `<div class="qa-empty">${engGlyph(QA.eng, "qa-big")}<p>${esc(L(`Ask anything about “${QA.p.name}”. ${ENG[QA.eng]} can read the project but won't change it.`, `问任何关于「${QA.p.name}」的问题。${ENG[QA.eng]} 能读项目里的文件，但不会改动。`))}</p>` +
+      `<p class="sub">${esc(L("This chat isn't saved. Close it and it's gone, and it never shows up in the chat list.", "这段对话不会保存：关掉就删除，也不会出现在对话列表里。"))}</p>` +
+      (!c ? `<button class="pill" data-qa-eng>${engGlyph(QA.eng)}<span>${esc(ENG[QA.eng])}</span>${ic("i-down", "i chev")}</button>` : `<div class="working"><span class="spin"></span><span class="shimmer">${t("working")}…</span></div>`) + `</div>`;
+    QA.els = []; QA.vers = [];
+    return;
+  }
+  const sc = $("qa-body"), atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
+  if (!QA.els.length) host.innerHTML = "";
+  for (let i = 0; i < c.blocks.length; i++) {
+    let el = QA.els[i];
+    if (!el) { el = document.createElement("div"); el.className = "blk"; host.appendChild(el); QA.els[i] = el; QA.vers[i] = -1; }
+    if (QA.vers[i] !== c.blocks[i].v) {
+      try { el.innerHTML = blockHtml(c, c.blocks[i]); } catch (err) { el.innerHTML = `<div class="err-blk">${esc(err.message)}</div>`; }
+      QA.vers[i] = c.blocks[i].v;
+    }
+  }
+  let wk = $("qa-working");
+  const live = c.blocks.some(b => b.live) || c.blocks.some(b => b.kind === "tools" && b.items.some(x => x.status === "run"));
+  if (busy && !live && !Object.keys(c.pending).length) {
+    if (!wk) { wk = document.createElement("div"); wk.id = "qa-working"; wk.className = "working"; wk.innerHTML = `<span class="spin"></span><span class="shimmer">${t("working")}…</span>`; }
+    host.appendChild(wk);
+  } else wk?.remove();
+  if (atBottom) sc.scrollTop = sc.scrollHeight;
+}
+function qaDragBind(w) {
+  w.querySelector("[data-qa-drag]").addEventListener("pointerdown", e => {
+    if (e.target.closest("button") || narrow.matches) return;
+    const r = w.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    const mv = ev => {
+      QA.pos = { x: Math.max(8, Math.min(innerWidth - r.width - 8, ev.clientX - dx)), y: Math.max(8, Math.min(innerHeight - 60, ev.clientY - dy)) };
+      w.style.left = QA.pos.x + "px"; w.style.top = QA.pos.y + "px"; w.style.right = w.style.bottom = "auto";
+    };
+    const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); w.classList.remove("dragging"); qaSave(); };
+    w.classList.add("dragging"); addEventListener("pointermove", mv); addEventListener("pointerup", up);
+  });
+}
+document.addEventListener("click", e => {
+  const el = e.target, w = el.closest?.("#qa"); if (!w) return;
+  let x;
+  if ((x = el.closest("[data-qa-x]"))) return qaClose();
+  if ((x = el.closest("[data-qa-min]"))) { QA.min = true; qaRender(); return qaSave(); }
+  if ((x = el.closest("[data-qa-open]"))) { QA.min = false; qaRender(); qaSave(); return $("qa-in")?.focus(); }
+  if ((x = el.closest("[data-qa-keep]"))) return qaKeep();
+  if ((x = el.closest("#qa-send"))) return qaSend();
+  if ((x = el.closest("[data-qa-eng]"))) {
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    return popMenu(x, ENGINES.filter(g => engOk(g, QA.p.target)).map(g => ({ v: g, label: ENG[g], on: g === QA.eng })), v => { QA.eng = v; qaSave(); qaPaint(); w.querySelector(".qa-eng").innerHTML = engGlyph(v); });
+  }
+});
+async function qaRestore() {  // 刷新页面后接上之前的临时提问（服务器还留着的话）
+  let d; try { d = JSON.parse(localStorage.getItem("spark-agents-qa") || "null"); } catch {}
+  if (!d?.p) return;
+  Object.assign(QA, { p: d.p, eng: d.eng || "claude", min: !!d.min, pos: d.pos || null });
+  if (d.sid) {
+    try {
+      const s = (await api("/sessions?all=1")).find(x => x.id === d.sid && x.ephemeral);
+      if (s) { QA.c = newConv(s); qaConnect(); }
+    } catch {}
+  }
+  qaRender();
+}
+
 // ======================================================================= SSE
 const streams = {};
 function openSession(s) {
@@ -4027,15 +4244,16 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-doc-t]"))) return toggleDoc(x);
   if ((x = el.closest("[data-ctx-t]"))) return toggleCtx(x);
   if ((x = el.closest("a[data-chatlink]"))) { e.preventDefault(); const [eng, id] = x.dataset.chatlink.split(":"); x.closest(".modal-bg")?._close(); return openChatRef(eng, id); }
+  if ((x = el.closest("[data-gq]"))) { const p = S.side[sideKey()]?.projects.find(y => y.path === x.dataset.gq); return p && quickAsk(p); }
   if ((x = el.closest("[data-gmerge]"))) { const p = S.side[sideKey()]?.projects.find(y => y.path === x.dataset.gmerge); return p && mergeSheet(p); }
   if ((x = el.closest("[data-gmore]"))) { S.sideMore.add(x.dataset.gmore); return renderSide(); }
   if ((x = el.closest("[data-gt]"))) return toggleGroup(x.dataset.gt);
   if ((x = el.closest("[data-archive]"))) return openArchive();
   if ((x = el.closest("[data-arc-restore]"))) { e.preventDefault(); return arcRestore(ARC[+x.dataset.arcRestore]); }
   if ((x = el.closest("[data-arc-del]"))) return arcDelete(x.dataset.arcDel === "all");
-  if ((x = el.closest("[data-perm]"))) return x.dataset.opt ? resolvePerm(x.dataset.perm, null, { option: x.dataset.opt }) : resolvePerm(x.dataset.perm, x.dataset.d);
-  if ((x = el.closest("[data-ask]"))) { const c = S.conv[S.cur], b = c?.byKey["p" + x.dataset.ask]; if (b) { b.sel = b.sel || {}; b.sel[x.dataset.q] = x.dataset.o; touch(b); schedule(); } return; }
-  if ((x = el.closest("[data-ask-send]"))) return sendAnswers(x.dataset.askSend);
+  if ((x = el.closest("[data-perm]"))) return x.dataset.opt ? resolvePerm(x.dataset.perm, null, { option: x.dataset.opt }, convAt(x)) : resolvePerm(x.dataset.perm, x.dataset.d, {}, convAt(x));
+  if ((x = el.closest("[data-ask]"))) { const c = convAt(x), b = c?.byKey["p" + x.dataset.ask]; if (b) { b.sel = b.sel || {}; b.sel[x.dataset.q] = x.dataset.o; touch(b); schedule(); qaPaint(); } return; }
+  if ((x = el.closest("[data-ask-send]"))) return sendAnswers(x.dataset.askSend, convAt(x));
   if ((x = el.closest("[data-revive]"))) { const c = S.conv[S.cur]; if (c) { c.reviving = false; maybeRevive(c); } return; }
   if ((x = el.closest("[data-close]"))) return S.cur && closeSession(S.cur);
   if ((x = el.closest("[data-cwd]"))) { S.draft.cwd = fpTilde(x.dataset.cwd, sideHome()); saveDraft(); renderComposerBar(); renderRecent(); $("input")?.focus(); return; }
@@ -4046,11 +4264,11 @@ document.addEventListener("click", e => {
 document.addEventListener("toggle", e => {
   const d = e.target;
   if (d.dataset?.tool) {
-    const id = d.dataset.tool, c = S.conv[S.cur];
+    const id = d.dataset.tool, c = convAt(d);
     if (d.open) openTools.add(id); else openTools.delete(id);
     const tl = c?.tools[id];
     if (tl && d.open && !d.querySelector(".tool-body")) { d.insertAdjacentHTML("beforeend", `<div class="tool-body">${toolBody(tl)}</div>`); }
-  } else if (d.dataset?.think) { const c = S.conv[S.cur], b = c?.blocks[+d.dataset.think]; if (b) b.open = d.open; }
+  } else if (d.dataset?.think) { const c = convAt(d), b = c?.blocks[+d.dataset.think]; if (b) b.open = d.open; }
 }, true);
 document.addEventListener("keydown", e => {
   const c = S.conv[S.cur];
@@ -4617,6 +4835,7 @@ function openById(eng, id) {
   setInterval(() => loadAccounts(S.target), 120000);
   setInterval(() => { loadSessions(); if (!document.hidden) loadSidebar(); }, 5000);
   setInterval(loadTargets, 30000);
+  qaRestore();
 })();
 </script>
 <script>
