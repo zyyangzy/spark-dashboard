@@ -1495,16 +1495,13 @@
     border-radius: 50% !important; opacity: 1 !important;
     background:
       linear-gradient(155deg, color-mix(in srgb, var(--c) 62%, #fff) 0%, color-mix(in srgb, var(--c) 88%, #fff) 38%, var(--c) 70%, color-mix(in srgb, var(--c) 86%, #000) 100%) !important;
-    box-shadow: inset 0 0 0 .6px color-mix(in srgb, #fff 55%, transparent), inset .5px .8px .6px -.2px rgba(255,255,255,.55),
-                inset -.4px -.7px .8px -.2px color-mix(in srgb, var(--c) 55%, #000),
-                0 0 0 .5px color-mix(in srgb, var(--c) 45%, transparent), 0 1px 2.5px color-mix(in srgb, var(--c) 38%, transparent),
-                0 0 8px color-mix(in srgb, var(--c) 26%, transparent) !important;
+    box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--c) 72%, #000), inset -.4px -.7px .8px -.2px color-mix(in srgb, var(--c) 60%, #000),
+                0 1px 2px color-mix(in srgb, var(--c) 35%, transparent), 0 0 7px color-mix(in srgb, var(--c) 28%, transparent) !important;
     animation: none !important; }
-  .dot:not(.on):not(.ok):not(.run):not(.warn):not(.bad):not(.wait), .ac-st:not(.on) i { box-shadow: inset 0 0 0 .5px rgba(255,255,255,.35), 0 0 0 .5px rgba(0,0,0,.08) !important; }
+  .dot:not(.on):not(.ok):not(.run):not(.warn):not(.bad):not(.wait), .ac-st:not(.on) i { box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--c) 75%, #000) !important; }
   .ticon .badge { width: 13px !important; height: 13px !important;
-    box-shadow: 0 0 0 2px var(--card), inset 0 0 0 .75px rgba(255,255,255,.5), inset 1px 1.2px 1px -.4px rgba(255,255,255,.6),
-                inset -.6px -1px 1.2px -.3px color-mix(in srgb, var(--c) 55%, #000),
-                0 1px 3px 2px color-mix(in srgb, var(--c) 26%, transparent) !important; }
+    box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--c) 72%, #000), inset -.6px -1px 1.2px -.3px color-mix(in srgb, var(--c) 60%, #000),
+                0 1px 3px color-mix(in srgb, var(--c) 40%, transparent), 0 0 9px color-mix(in srgb, var(--c) 30%, transparent) !important; }
   .dot.run, .dot.warn { animation: stBreath 2.4s ease-in-out infinite !important; }
   @keyframes stBreath { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .42; transform: scale(.82); } }
   @media (prefers-reduced-motion: reduce) { .dot.run, .dot.warn { animation: none !important; } }
