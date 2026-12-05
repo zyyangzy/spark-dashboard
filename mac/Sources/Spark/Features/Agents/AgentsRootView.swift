@@ -66,10 +66,15 @@ struct AgentsRootView: View {
         .onChange(of: store.renaming?.id) { renameText = store.renaming?.value ?? "" }
         .alert("Delete Chat?", isPresented: Binding(get: { store.deleting != nil }, set: { if !$0 { store.deleting = nil } }),
                presenting: store.deleting) { c in
-            Button("Delete", role: .destructive) { Task { await store.deleteChat(c) } }
+            Button("Delete", role: .destructive) { Task { await store.deleteAll(c) } }
             Button("Cancel", role: .cancel) {}
         } message: { c in
-            Text("Delete this conversation permanently?\n\n\(String(c.displayTitle.prefix(80)))")
+            let ms = Agents.members(of: c)
+            if ms.count > 1 {
+                Text("“\(String(c.displayTitle.prefix(80)))” is deleted in all \(ms.count) agents (\(ms.map(\.engine.title).joined(separator: ", "))). This can't be undone.")
+            } else {
+                Text("Delete this conversation permanently?\n\n\(String(c.displayTitle.prefix(80)))")
+            }
         }
         .alert("Conversation is open somewhere else", isPresented: Binding(get: { store.lockPrompt != nil }, set: { if !$0 { store.lockPrompt = nil } }),
                presenting: store.lockPrompt) { lp in
@@ -78,6 +83,7 @@ struct AgentsRootView: View {
         } message: { lp in
             Text(lockMessage(lp))
         }
+        .modifier(AgentsProjectsSheets())
         .modifier(AgentsDebugAppearance())
     }
 
@@ -171,6 +177,9 @@ struct AgentsRootView: View {
             .init("Archive", disabled: row?.hid == nil || row?.active == true) { if let row { Task { await store.setArchived(row, true) } } },
             .init("Close Conversation", disabled: c == nil) { if let c { Task { await store.close(c.s.id) } } },
             .init("Show Archive") { store.openArchive() },
+            .divider,
+            .init("New Project…") { AgentsProjects.shared.newProject = true },
+            .init("Split…", disabled: row?.hid == nil) { if let row { store.openSplit(row) } },
             .divider,
             .init("Attach Files…", key: "a", modifiers: [.command, .shift]) { store.importImages = false; store.showFileImporter = true },
             .init("Copy Last Reply", key: "c", modifiers: [.command, .shift], disabled: c == nil) { Task { _ = await store.runCommand("/copy") } },
@@ -379,10 +388,10 @@ struct AgentsListColumn: View {
                     HStack {
                         Text("Projects")
                         Spacer()
-                        Button { addingProject = true } label: { Image(systemName: "plus") }
+                        Button { AgentsProjects.shared.newProject = true } label: { Image(systemName: "plus") }
                             .buttonStyle(.borderless)
-                            .help("Add Project…")
-                            .accessibilityLabel("Add Project…")
+                            .help("New Project…")
+                            .accessibilityLabel("New Project…")
                     }
                 }
             }
@@ -390,10 +399,12 @@ struct AgentsListColumn: View {
                 Section(isExpanded: Binding(get: { !query.isEmpty || !store.isCollapsed(g.id) },
                                             set: { store.setCollapsed(g.id, !$0) })) {
                     let more = query.isEmpty && !store.showAll.contains(g.id) && g.chats.count > Self.shownPerProject + 1
+                    let icons = g.project?.shared == true || g.all.contains(where: \.mergedFrom)  // 共享项目 / 有合并结果：每行都显示助手图标
                     ForEach(more ? Array(g.chats.prefix(Self.shownPerProject)) : g.chats) { c in
-                        let on = c.sid != nil && c.sid == store.current
-                        Button { store.openChat(c) } label: { AgentsChatRow(chat: c) }
+                        let on = c.sid != nil && (c.sid == store.current || c.members.contains { $0.sid == store.current })
+                        Button { store.openChat(c) } label: { AgentsChatRow(chat: c, icons: icons) }
                             .buttonStyle(.plain)
+                            .agentsChatDrag(c)
                             .contextMenu { chatMenu(c) }
                             .listRowBackground(RoundedRectangle(cornerRadius: Radius.inner, style: .continuous).fill(on ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear)).padding(.horizontal, 10))
                             .accessibilityAddTraits(on ? .isSelected : [])
@@ -408,6 +419,7 @@ struct AgentsListColumn: View {
                     groupHeader(g)
                 }
             }
+            if query.isEmpty && d.unfiled.isEmpty { AgentsUnfiledDropZone() }  // 拖动时才出现
             if gs.isEmpty && !query.isEmpty {
                 note("No chats match “\(store.search.trimmingCharacters(in: .whitespaces))”.")
             } else if gs.isEmpty && d.projects.isEmpty {
@@ -428,10 +440,15 @@ struct AgentsListColumn: View {
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.middle)
+            if g.project?.shared == true {
+                Image(systemName: "person.2.fill").font(.caption2).foregroundStyle(.secondary)
+                    .help("Shared across agents").accessibilityLabel("Shared across agents")
+            }
             if store.isCollapsed(g.id) && g.all.contains(where: \.active) {
                 StatusDot(state: .ok)
             }
             Spacer(minLength: 4)
+            if let p = g.project { AgentsMergeRing(target: store.target, project: p) }
             if !g.all.isEmpty {
                 Text("\(g.all.count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
@@ -449,12 +466,14 @@ struct AgentsListColumn: View {
         .help(g.project.map { AgentsFmt.tilde($0.path, home: store.home) }
               ?? String(localized: "Chats started without a project folder. Each has its own folder in ~/.spark/chats; unused for 30 days, they move to the archive."))
         .contextMenu { if let p = g.project { projectMenu(p) } }
+        .agentsChatDrop(g.id)
     }
 
     @ViewBuilder private func projectMenu(_ p: Agents.Project) -> some View {
         Button("New Chat Here") { store.newChat(in: p) }
         Button("Rename…") { store.renameProject(p) }
         Button("Copy Path") { copy(p.path) }
+        AgentsProjectMenuItems(project: p)
         if p.chats.isEmpty {
             Divider()
             Button("Remove from Sidebar") { Task { await store.removeProject(p) } }
@@ -465,8 +484,9 @@ struct AgentsListColumn: View {
         Button(c.sid != nil ? "Open" : "Resume Conversation") { store.openChat(c) }
 
         Divider()
-        if c.hid != nil { Button("Rename…") { store.renameChat(c) } }
-        if c.hid != nil && !c.active { Button("Archive") { Task { await store.setArchived(c, true) } } }
+        AgentsChatMenuItems(chat: c)
+        if c.hid != nil { Button("Rename…") { store.renameAll(c) } }
+        if c.hid != nil && !c.active { Button("Archive") { Task { await store.archiveAll(c) } } }
         if let sid = c.sid { Button("Close Conversation") { Task { await store.close(sid) } } }
         if c.hid != nil && c.sid == nil {
             Divider()
@@ -537,12 +557,15 @@ struct AgentsEngineIcon: View {
 /// 一行一个对话：标题 · 时间（在 Spark 里活着时加状态点）
 struct AgentsChatRow: View {
     let chat: Agents.Chat
+    /// 行首显示助手图标（共享项目 / 有合并结果的项目；同一话题的几个助手叠在一起）
+    var icons = false
     @State private var store = AgentsStore.shared
 
     var body: some View {
         let status = chat.sid.flatMap { store.convs[$0]?.s.status } ?? chat.status ?? ""
         let title = chat.sid.flatMap { store.convs[$0]?.s.title.nonEmpty } ?? chat.displayTitle
         HStack(spacing: 6) {
+            if icons { AgentsEngineStack(engines: Agents.engineList(chat), size: 15) }
             Text(title).lineLimit(1)
             Spacer(minLength: 4)
             Text(AgentsFmt.agoShort(chat.mtime)).font(.caption).foregroundStyle(.secondary).monospacedDigit()

@@ -639,7 +639,7 @@ final class AgentsStore {
         sse.start()
     }
 
-    private func drop(_ id: String) {
+    func drop(_ id: String) {
         streams[id]?.stop()
         streams[id] = nil
         lastSeen[id] = nil

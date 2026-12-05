@@ -5,6 +5,9 @@ import SwiftUI
 struct AgentsFolderPicker: View {
     let target: String
     var adding = false
+    /// 从哪个文件夹开始（New Project 的位置）；选择按钮的动词（默认 Add / Use），后面跟文件夹名
+    var startPath: String? = nil
+    var chooseTitle: String? = nil
     let onChoose: (String) -> Void
     let onCancel: () -> Void
 
@@ -82,14 +85,15 @@ struct AgentsFolderPicker: View {
         .frame(width: 440, height: 460)
         .task {
             focused = true
-            let start = adding || store.draft.cwd.isEmpty ? "~" : store.draft.cwd
+            let start = startPath ?? (adding || store.draft.cwd.isEmpty ? "~" : store.draft.cwd)
             let d = await store.dirs(target, start)
             await open(d.ok ? start : "~", keepQuery: false, first: true)
         }
     }
 
     private var useTitle: String {
-        guard let dir else { return String(localized: "Choose") }
+        guard let dir else { return chooseTitle ?? String(localized: "Choose") }
+        if let chooseTitle { return "\(chooseTitle) “\(name(tilde(dir.path)))”" }
         return adding ? "Add “\(name(tilde(dir.path)))”" : "Use “\(name(tilde(dir.path)))”"
     }
 
