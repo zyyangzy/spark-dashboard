@@ -1371,6 +1371,34 @@
     .top::before { border-radius: 0; }
   }
 
+  /* ================= 动效：分段控件的滑块、标签展开、面板内容淡入 ================= */
+  .seg, .ptabs, .ac-seg { position: relative; isolation: isolate; }
+  .has-thumb > button { position: relative; z-index: 1; transition: color .25s ease; }
+  .has-thumb > button.on, .has-thumb > button[aria-selected="true"] { background: transparent !important; box-shadow: none !important; }
+  .sthumb { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; background: var(--seg-on);
+            box-shadow: 0 1px 3px rgba(0,0,0,.1), 0 0 0 .5px rgba(0,0,0,.04); transition: opacity .2s ease; will-change: transform, width; }
+  [data-theme="dark"] .sthumb { box-shadow: 0 1px 3px rgba(0,0,0,.35), inset 0 .5px 0 rgba(255,255,255,.12); }
+  /* 助手切换：未选中的只留图标，标签平滑收起 / 展开（不再瞬间出现） */
+  .seg.engseg button { gap: 0; }
+  .seg.engseg button span.lb { display: inline-block; max-width: 160px; margin-left: 6px; overflow: hidden; vertical-align: middle;
+                               transition: max-width .42s var(--ease), margin-left .42s var(--ease), opacity .3s ease; }
+  @container (max-width: 1199px) { .seg.engseg button:not(.on) span.lb { display: inline-block; max-width: 0; margin-left: 0; opacity: 0; } }
+  .seg.engseg button .eng { transition: transform .3s var(--ease); }
+  .seg.engseg button:active:not(:disabled) .eng { transform: scale(.88); }
+  /* 右侧面板换标签：内容轻轻淡入上移 */
+  .pfade { animation: paneIn .32s var(--ease); }
+  @keyframes paneIn { from { opacity: 0; transform: translateY(6px); } }
+  /* 换对话：对话内容淡入 */
+  .conv.cfade { animation: fadeIn .28s ease; }
+  /* 按下的反馈：按钮轻微缩小 */
+  .ptabs button:active, .seg button:active:not(:disabled) { transform: scale(.96); }
+  .ptabs button, .seg button { transition: color .25s ease, transform .2s var(--ease); }
+  @media (prefers-reduced-motion: reduce) {
+    .seg.engseg button span.lb, .seg.engseg button .eng { transition: none; }
+    .pfade, .conv.cfade { animation: none; }
+    .ptabs button:active, .seg button:active { transform: none; }
+  }
+
 </style>
 </head>
 <body>
@@ -2556,7 +2584,10 @@ function renderConv(force) {
   let atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120;
   if (c.thr && c.thrApplied !== c.nUser) thrApply(c);  // 新的用户消息：重新定位其他成员的轮次
   const fresh = force || rendered.id !== S.cur;
-  if (fresh) { host.innerHTML = ""; rendered = { id: S.cur, els: [], vers: [], start: Math.max(0, c.blocks.length - WIN) }; atBottom = true; }
+  if (fresh) {
+    if (!force && rendered.id) { host.classList.remove("cfade"); void host.offsetWidth; host.classList.add("cfade"); }  // 换对话：淡入
+    host.innerHTML = ""; rendered = { id: S.cur, els: [], vers: [], start: Math.max(0, c.blocks.length - WIN) }; atBottom = true;
+  }
   moreButton(host);
   for (let i = rendered.start; i < c.blocks.length; i++) {
     let el = rendered.els[i];
@@ -2675,7 +2706,14 @@ function chatRow(c, gkey, shared, icons = shared) {
 }
 function renderEngSeg() {
   const c = S.conv[S.cur], cur = c && !thrMode(c) ? c.s.engine : S.engine;
-  $("engseg").innerHTML = ENGINES.map(e => `<button role="tab" aria-selected="${cur === e}" class="${cur === e ? "on" : ""}" data-eng="${e}" title="${ENG[e]}${engOk(e, S.target) ? "" : " — " + L("this Spark only", "仅限本机")}" ${engOk(e, S.target) ? "" : "disabled"}>${engIc(e)}<span class="lb">${ENG[e]}</span></button>`).join("");
+  const box = $("engseg"), bs = box.querySelectorAll(":scope > button[data-eng]");
+  if (bs.length === ENGINES.length && [...bs].every((b, i) => b.dataset.eng === ENGINES[i])) {  // 原地更新：标签展开 / 滑块滑动才有动画
+    bs.forEach(b => { const e = b.dataset.eng, ok = engOk(e, S.target);
+      b.classList.toggle("on", cur === e); b.setAttribute("aria-selected", cur === e); b.disabled = !ok;
+      b.title = ENG[e] + (ok ? "" : " — " + L("this Spark only", "仅限本机")); });
+    return;
+  }
+  box.innerHTML = ENGINES.map(e => `<button role="tab" aria-selected="${cur === e}" class="${cur === e ? "on" : ""}" data-eng="${e}" title="${ENG[e]}${engOk(e, S.target) ? "" : " — " + L("this Spark only", "仅限本机")}" ${engOk(e, S.target) ? "" : "disabled"}>${engIc(e)}<span class="lb">${ENG[e]}</span></button>`).join("");
 }
 function renderTop() {
   renderEngSeg();
@@ -2858,6 +2896,10 @@ function renderPanel() {
     }
   }
   $("pbody").innerHTML = h;
+  if (renderPanel.tab !== S.panel) {  // 换标签：内容淡入（同一标签的刷新不动）
+    if (renderPanel.tab) { const pb = $("pbody"); pb.classList.remove("pfade"); void pb.offsetWidth; pb.classList.add("pfade"); }
+    renderPanel.tab = S.panel;
+  }
   const cnt = c ? Object.keys(c.files).length : 0;
   $("ptabs").querySelector('[data-p="changes"] span').textContent = t("changes") + (cnt ? ` ${cnt}` : "");
   trkBadge();
@@ -3413,11 +3455,32 @@ const folderName = cwd => cwd ? projectOf(cwd)?.name || fpName(cwd) : L("No proj
 const NO_PROJ_D = () => L("No project (Unfiled): the chat gets its own new folder in ~/.spark/chats", "无项目（未分类）：对话放在 ~/.spark/chats 下新建的单独目录里");
 const sideCollapsed = k => (S.collapsed[S.target] || []).includes(k);
 function toggleGroup(k) {
-  const l = S.collapsed[S.target] ||= [], i = l.indexOf(k);
-  if (i < 0) l.push(k); else l.splice(i, 1);
-  if (!l.length) delete S.collapsed[S.target];
-  try { localStorage.setItem("spark-agents-collapsed", JSON.stringify(S.collapsed)); } catch {}
-  renderSide();
+  const l = S.collapsed[S.target] ||= [], i = l.indexOf(k), closing = i < 0;
+  const apply = () => {
+    if (closing) l.push(k); else l.splice(l.indexOf(k), 1);
+    if (!l.length) delete S.collapsed[S.target];
+    try { localStorage.setItem("spark-agents-collapsed", JSON.stringify(S.collapsed)); } catch {}
+    renderSide();
+    groupAnim(k, !closing);
+  };
+  const h = document.querySelector(`.grp-h[data-gt="${CSS.escape(k)}"]`), rows = h ? groupRows(h) : [];
+  if (!closing || !rows.length || matchMedia("(prefers-reduced-motion: reduce)").matches) return apply();
+  // 收起：这一组的行先向上收拢淡出，箭头同时转回，然后再重画
+  h.querySelector(".chev")?.animate([{ transform: "rotate(90deg)" }, { transform: "rotate(0deg)" }], { duration: 220, easing: "cubic-bezier(.32,.72,0,1)", fill: "forwards" });
+  const H = rows.reduce((a, r) => a + r.offsetHeight, 0), wrap = document.createElement("div");
+  wrap.style.cssText = `overflow:hidden;height:${H}px`;
+  rows[0].before(wrap); rows.forEach(r => wrap.appendChild(r));
+  const a = wrap.animate([{ height: H + "px", opacity: 1 }, { height: "0px", opacity: 0 }], { duration: 220, easing: "cubic-bezier(.32,.72,0,1)", fill: "forwards" });
+  a.onfinish = apply;
+}
+const groupRows = h => { const out = []; for (let n = h.nextElementSibling; n && !n.classList.contains("grp-h") && !n.classList.contains("sec"); n = n.nextElementSibling) out.push(n); return out; };
+function groupAnim(k, opened) {  // 展开：箭头转下，行依次淡入下移
+  if (!opened || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const h = document.querySelector(`.grp-h[data-gt="${CSS.escape(k)}"]`);
+  if (!h) return;
+  h.querySelector(".chev")?.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(90deg)" }], { duration: 260, easing: "cubic-bezier(.32,.72,0,1)" });
+  groupRows(h).forEach((r, i) => r.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }],
+    { duration: 280, delay: Math.min(i, 8) * 22, easing: "cubic-bezier(.32,.72,0,1)", fill: "backwards" }));
 }
 const chatRef = c => ({ target: S.target, engine: c.engine, account: c.account, id: c.id });
 async function openChatRef(eng, id) {  // 报告 / CHATS.md 里的链接：在这里打开那个对话
@@ -5625,6 +5688,58 @@ window.LG = [
   [mqT, mqC].forEach(m => m.addEventListener("change", () => document.querySelectorAll(".lg").forEach(apply)));
   document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", start) : start();
 })();
+
+  // ==== 分段控件的滑块（仿 UISegmentedControl / macOS 分段控件）：选中项的底色是一块会滑动的"滑块"，切换时带一点弹性地滑到新位置，
+  // 不再是一下子跳过去。适用于所有 SEG_SEL 容器；容器重画（innerHTML）时从上次的位置滑过去。减弱动效时直接到位。
+  const SEG_SEL = ".seg, .ptabs, .ac-seg";
+  const segReduce = matchMedia("(prefers-reduced-motion: reduce)");
+  // 与标签展开相同的曲线 cubic-bezier(.32,.72,0,1)（--ease）：滑块和标签同步，结束时自然带一点点回弹
+  const segEase = (() => { const x1 = .32, y1 = .72, x2 = 0, y2 = 1;
+    const bx = t => 3 * x1 * t * (1 - t) ** 2 + 3 * x2 * t * t * (1 - t) + t ** 3, by = t => 3 * y1 * t * (1 - t) ** 2 + 3 * y2 * t * t * (1 - t) + t ** 3;
+    return x => { let lo = 0, hi = 1; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (bx(m) < x) lo = m; else hi = m; } return by((lo + hi) / 2); }; })();
+  function segRect(box, on) { return { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight }; }
+  function segPut(th, r) { th.style.transform = `translate(${r.x}px, ${r.y}px)`; th.style.width = r.w + "px"; th.style.height = r.h + "px"; }
+  function segSync(box) {
+    const on = box.querySelector(":scope > .on, :scope > [aria-selected=\"true\"]");
+    let th = box.querySelector(":scope > .sthumb");
+    if (!on || !box.offsetParent) { if (th) th.style.opacity = "0"; box._segOn = null; return; }
+    box.classList.add("has-thumb");
+    if (!box._segRO) { box._segRO = new ResizeObserver(() => { segPend.add(box); segKick(); }); box._segRO.observe(box); }
+    const fresh = !th;
+    if (!th) { th = document.createElement("i"); th.className = "sthumb"; th.setAttribute("aria-hidden", "true"); box.prepend(th); }
+    th.style.opacity = ""; th.style.borderRadius = getComputedStyle(on).borderRadius;
+    const from = box._segR;
+    if (box._segOn === on && !fresh && from) { const r = segRect(box, on); if (r.x === from.x && r.w === from.w && r.y === from.y && r.h === from.h) return; }
+    box._segOn = on;
+    cancelAnimationFrame(box._segRaf);
+    if (!from || segReduce.matches) { const r = segRect(box, on); segPut(th, r); box._segR = r; return; }
+    const t0 = performance.now(), D = 440;
+    const step = now => {  // 每帧重新量目标（标签展开 / 收起时目标宽度也在变）
+      const t = Math.min(1, (now - t0) / D), k = segEase(t), to = segRect(box, on);
+      const r = { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, w: from.w + (to.w - from.w) * Math.min(1, k), h: from.h + (to.h - from.h) * Math.min(1, k) };
+      segPut(th, r); box._segR = t < 1 ? r : to;
+      if (t < 1) box._segRaf = requestAnimationFrame(step);
+    };
+    if (fresh) segPut(th, from);
+    box._segRaf = requestAnimationFrame(step);
+  }
+  let segPend = new Set(), segQ = 0;
+  const segAll = () => document.querySelectorAll(SEG_SEL).forEach(b => segPend.add(b));
+  const segFlush = () => { segQ = 0; const xs = [...segPend]; segPend.clear(); xs.forEach(b => b.isConnected && segSync(b)); };
+  const segKick = () => { if (!segQ) segQ = requestAnimationFrame(segFlush); };
+  new MutationObserver(ms => {
+    for (const m of ms) {
+      const el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      const box = el?.closest?.(SEG_SEL) || (el?.matches?.(SEG_SEL) ? el : null);
+      if (box) segPend.add(box);
+      if (m.type === "childList") for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches(SEG_SEL)) segPend.add(n); n.querySelectorAll?.(SEG_SEL).forEach(b => segPend.add(b)); }
+    }
+    if (segPend.size) segKick();
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "aria-selected"] });
+  addEventListener("resize", () => { document.querySelectorAll(SEG_SEL).forEach(b => { b._segR = null; segPend.add(b); }); segKick(); });
+  document.fonts?.ready.then(() => { segAll(); segKick(); });
+  segAll(); segKick();
+
 </script>
 </body>
 </html>

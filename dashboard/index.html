@@ -937,6 +937,18 @@
   html.wk header.top::before { background: linear-gradient(var(--top-fade) 45%, transparent); }
   @media (max-width: 680px) { header.top::before { left: 0; } }
 
+  /* ================= 动效：分段控件 / 导航的滑块 ================= */
+  nav.tabs, .subnav { position: relative; isolation: isolate; }
+  .has-thumb > button { position: relative; z-index: 1; }
+  .has-thumb > button.on { background: transparent !important; box-shadow: none !important; }
+  .sthumb { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; background: var(--seg-on);
+            box-shadow: 0 1px 3px rgba(0,0,0,.1), 0 0 0 .5px rgba(0,0,0,.04); transition: opacity .2s ease; will-change: transform, width, height; }
+  [data-theme="dark"] .sthumb { box-shadow: 0 1px 3px rgba(0,0,0,.35), inset 0 .5px 0 rgba(255,255,255,.12); }
+  nav.tabs > .sthumb { background: var(--glass-sel, var(--fill)); box-shadow: none; }
+  nav.tabs button, .subnav button { transition: color .25s ease, transform .2s var(--ease); }
+  nav.tabs button:active, .subnav button:active { transform: scale(.97); }
+  @media (prefers-reduced-motion: reduce) { nav.tabs button:active, .subnav button:active { transform: none; } }
+
 </style>
 </head>
 <body>
@@ -3690,6 +3702,58 @@ window.LG = [
   [mqT, mqC].forEach(m => m.addEventListener("change", () => document.querySelectorAll(".lg").forEach(apply)));
   document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", start) : start();
 })();
+
+  // ==== 分段控件的滑块（仿 UISegmentedControl / macOS 分段控件）：选中项的底色是一块会滑动的"滑块"，切换时带一点弹性地滑到新位置，
+  // 不再是一下子跳过去。适用于所有 SEG_SEL 容器；容器重画（innerHTML）时从上次的位置滑过去。减弱动效时直接到位。
+  const SEG_SEL = "nav.tabs, .subnav";
+  const segReduce = matchMedia("(prefers-reduced-motion: reduce)");
+  // 与标签展开相同的曲线 cubic-bezier(.32,.72,0,1)（--ease）：滑块和标签同步，结束时自然带一点点回弹
+  const segEase = (() => { const x1 = .32, y1 = .72, x2 = 0, y2 = 1;
+    const bx = t => 3 * x1 * t * (1 - t) ** 2 + 3 * x2 * t * t * (1 - t) + t ** 3, by = t => 3 * y1 * t * (1 - t) ** 2 + 3 * y2 * t * t * (1 - t) + t ** 3;
+    return x => { let lo = 0, hi = 1; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (bx(m) < x) lo = m; else hi = m; } return by((lo + hi) / 2); }; })();
+  function segRect(box, on) { return { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight }; }
+  function segPut(th, r) { th.style.transform = `translate(${r.x}px, ${r.y}px)`; th.style.width = r.w + "px"; th.style.height = r.h + "px"; }
+  function segSync(box) {
+    const on = box.querySelector(":scope > .on, :scope > [aria-selected=\"true\"]");
+    let th = box.querySelector(":scope > .sthumb");
+    if (!on || !box.offsetParent) { if (th) th.style.opacity = "0"; box._segOn = null; return; }
+    box.classList.add("has-thumb");
+    if (!box._segRO) { box._segRO = new ResizeObserver(() => { segPend.add(box); segKick(); }); box._segRO.observe(box); }
+    const fresh = !th;
+    if (!th) { th = document.createElement("i"); th.className = "sthumb"; th.setAttribute("aria-hidden", "true"); box.prepend(th); }
+    th.style.opacity = ""; th.style.borderRadius = getComputedStyle(on).borderRadius;
+    const from = box._segR;
+    if (box._segOn === on && !fresh && from) { const r = segRect(box, on); if (r.x === from.x && r.w === from.w && r.y === from.y && r.h === from.h) return; }
+    box._segOn = on;
+    cancelAnimationFrame(box._segRaf);
+    if (!from || segReduce.matches) { const r = segRect(box, on); segPut(th, r); box._segR = r; return; }
+    const t0 = performance.now(), D = 440;
+    const step = now => {  // 每帧重新量目标（标签展开 / 收起时目标宽度也在变）
+      const t = Math.min(1, (now - t0) / D), k = segEase(t), to = segRect(box, on);
+      const r = { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, w: from.w + (to.w - from.w) * Math.min(1, k), h: from.h + (to.h - from.h) * Math.min(1, k) };
+      segPut(th, r); box._segR = t < 1 ? r : to;
+      if (t < 1) box._segRaf = requestAnimationFrame(step);
+    };
+    if (fresh) segPut(th, from);
+    box._segRaf = requestAnimationFrame(step);
+  }
+  let segPend = new Set(), segQ = 0;
+  const segAll = () => document.querySelectorAll(SEG_SEL).forEach(b => segPend.add(b));
+  const segFlush = () => { segQ = 0; const xs = [...segPend]; segPend.clear(); xs.forEach(b => b.isConnected && segSync(b)); };
+  const segKick = () => { if (!segQ) segQ = requestAnimationFrame(segFlush); };
+  new MutationObserver(ms => {
+    for (const m of ms) {
+      const el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      const box = el?.closest?.(SEG_SEL) || (el?.matches?.(SEG_SEL) ? el : null);
+      if (box) segPend.add(box);
+      if (m.type === "childList") for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches(SEG_SEL)) segPend.add(n); n.querySelectorAll?.(SEG_SEL).forEach(b => segPend.add(b)); }
+    }
+    if (segPend.size) segKick();
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "aria-selected"] });
+  addEventListener("resize", () => { document.querySelectorAll(SEG_SEL).forEach(b => { b._segR = null; segPend.add(b); }); segKick(); });
+  document.fonts?.ready.then(() => { segAll(); segKick(); });
+  segAll(); segKick();
+
 </script>
 </body>
 </html>
