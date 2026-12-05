@@ -1,9 +1,9 @@
 /* ==== Spark Glass：GPU 渲染的玻璃（WebGL）====
    一个铺满窗口、位于所有内容后面的画布，在 GPU 上同时画出：
    ① 环境背景（程序生成的柔和色带 + 光斑 + 细颗粒，深浅色各一套）
-   ② 每块玻璃板：圆角矩形的有向距离场 → 边缘一圈"凸透镜"斜面，按法线方向折射背景（边缘的色带会被弯过去），
-      R/G/B 折射量略有不同（色散，边缘一点点彩虹），面内模糊 + 着色，菲涅尔边缘提亮，
-      按光源方向的镜面高光（左上亮、右下次亮），细的高光边，接触阴影 + 大范围柔和投影。
+   ② 每块玻璃板：平板玻璃（不是凸透镜）。圆角矩形的有向距离场 → 面内均匀磨砂 + 着色，
+      最外一圈很窄的侧面有一点折射，顶面边缘一条细亮线（左上 / 右下两个对角更亮），往里一点一条极淡的底面边线，
+      很软的环境投影。
    网页内容（文字、按钮）仍是普通 DOM，放在玻璃板上面；玻璃板元素本身变成透明（html.glass-gl .gl-on）。
    只在布局 / 主题变化时重画（每帧只比较几十个矩形）；页面隐藏时停。
    没有 WebGL、减弱透明度、增强对比时不启用，回到 CSS 玻璃。
@@ -62,12 +62,12 @@ void main(){
     if (i >= uN) break;
     vec4 R = uR[i]; vec4 O = uO[i];
     vec2 c = R.xy + R.zw * .5, b = R.zw * .5;
-    float ds = sdRR(px - c - vec2(0., 12.), b - 6., O.x);
+    float ds = sdRR(px - c - vec2(0., 10.), b - 4., O.x);
     float dc = sdRR(px - c - vec2(0., 1.5), b, O.x);
     float a = O.z > .5 ? smoothstep(uClip - 30., uClip + 10., px.y) : 1.;
-    shade = max(shade, a * (exp(-max(ds, 0.) / 34.) * .42 + exp(-max(dc, 0.) / 1.6) * .22) * step(0., sdRR(px - c, b, O.x)));
+    shade = max(shade, a * (exp(-max(ds, 0.) / 30.) * .32 + exp(-max(dc, 0.) / 1.4) * .14) * step(0., sdRR(px - c, b, O.x)));
   }
-  col *= 1. - shade * mix(.14, .5, uDark);
+  col *= 1. - shade * mix(.12, .45, uDark);
   // 再画最上面的那块玻璃
   for (int i = ${MAXP - 1}; i >= 0; i--) {
     if (i >= uN) continue;
@@ -79,38 +79,30 @@ void main(){
     float e = .5;
     vec2 n = normalize(vec2(sdRR(p + vec2(e, 0.), b, O.x) - sdRR(p - vec2(e, 0.), b, O.x),
                             sdRR(p + vec2(0., e), b, O.x) - sdRR(p - vec2(0., e), b, O.x)) + 1e-5);
-    float bez = min(16., min(b.x, b.y) * .4);
-    float t = clamp(-d / bez, 0., 1.);
-    float edge = pow(1. - t, 2.2);                          // 斜面：越靠边折射越强
-    vec2 off = n * edge * 13.;                              // 往外取样：边缘外的颜色被弯进来
-    // 面内模糊（8 个点的螺旋）
-    vec3 acc = vec3(0.); float rad = 24. + 4. * edge;
+    // 平板玻璃，有厚度：表面是平的（面内均匀磨砂，没有凸透镜那种越靠边越弯），
+    // 只有最外一圈 ~4px 的"侧面"把背景折一点进来；顶面边缘一条 1px 的亮线，往里 3px 再有一条很淡的底面边线。
+    float din = -d;
+    float side = 1. - smoothstep(0., 4., din);
+    vec2 off = n * side * 6.;
+    vec3 acc = vec3(0.);
     for (int k = 0; k < 8; k++) {
       float fk = float(k);
-      float ang = fk * 2.39996, rr = sqrt((fk + .5) / 8.) * rad;
+      float ang = fk * 2.39996, rr = sqrt((fk + .5) / 8.) * 22.;
       acc += bg(q + off + vec2(cos(ang), sin(ang)) * rr);
     }
     vec3 gcol = acc / 8.;
-    // 色散：红、蓝两个通道折射量略不同
-    gcol.r = mix(gcol.r, bg(q + off * 1.08).r, edge * .3);
-    gcol.b = mix(gcol.b, bg(q + off * .92).b, edge * .3);
-    // 提亮 / 压暗 + 着色（O.y = 着色量，内容区更实一点，字才清楚）
-    vec3 tint = mix(vec3(1.), vec3(.075, .08, .095), uDark);
+    vec3 tint = mix(vec3(1.), vec3(.07, .072, .08), uDark);
     gcol = mix(gcol, tint, O.y);
-    gcol *= mix(1.03, 1.0, uDark);
-    // 表面光泽：左上到右下的一层很淡的亮度渐变
-    vec2 uv = (p + b) / (2. * b);
-    gcol += (1. - uv.y) * (1. - uv.x * .6) * mix(.035, .02, uDark);
-    // 菲涅尔：边缘一圈更亮
-    gcol += pow(1. - t, 4.) * mix(.07, .05, uDark);
-    // 镜面高光：光从左上来（y 向下），左上边最亮，右下边次亮
-    vec2 L = normalize(vec2(-.55, -.85));
-    float rim = 1. - smoothstep(0., 1.1, -d);
-    float spec = pow(max(dot(n, L), 0.), 1.6) + .3 * pow(max(dot(n, -L), 0.), 2.5);
-    gcol += rim * spec * mix(.5, .3, uDark);
-    gcol += pow(1. - t, 9.) * pow(max(dot(n, L), 0.), 3.) * mix(.1, .07, uDark);  // 斜面上的宽高光
-    // 底边内侧一点暗：板子有厚度
-    gcol -= pow(1. - t, 6.) * max(n.y, 0.) * mix(.025, .06, uDark);
+    // 侧面：比面内略亮一点点（光在玻璃侧面里多走了一段）
+    gcol += side * mix(.0, .015, uDark);
+    // 顶面边缘的亮线：左上和右下两个对角更亮（Liquid Glass 的高光方式），其它方向只有很淡的一圈
+    vec2 L = normalize(vec2(-.6, -.8));
+    float ln = abs(dot(n, L));
+    float rim = 1. - smoothstep(.0, 1.2, din);
+    gcol += rim * (mix(.03, .045, uDark) + pow(ln, 3.) * mix(.2, .2, uDark));
+    // 底面的边：往里 3px 的一条极淡的线，读出"有厚度"
+    float inner = exp(-pow((din - 3.2) / .9, 2.));
+    gcol += inner * mix(-.022, .022 + pow(ln, 3.) * .035, uDark);  // 浅色：一条淡灰线；深色：一条淡亮线
     float a = clamp(.5 - d, 0., 1.);
     if (O.z > .5) a *= smoothstep(uClip - 30., uClip + 10., px.y);
     col = mix(col, gcol, a);
