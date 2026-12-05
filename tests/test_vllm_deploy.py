@@ -304,6 +304,59 @@ class Fixes(unittest.TestCase):
         self.assertEqual((st["step"], st["cid"], st["committed"]), ("ready", "new-ctr", True))
         self.assertTrue(any("memory record" in w for w in st["warnings"]))
 
+    def test_start_failure_rollback_frees_name_and_restores_old(self):
+        # 新容器建好、启动失败：id 已登记，回滚删掉它、旧容器改回原名并重新启动
+        st = state("", fixes=[])
+        st.update(cid=None, replace={"id": "old-ctr", "moved": True, "old_name": "vllm-x-old-1", "was_running": True})
+        calls = []
+
+        def docker(method, path, body=None, timeout=None):
+            calls.append((method, path))
+            if path.startswith("/containers/create"):
+                return {"Id": "new-ctr"}
+            if path == "/containers/new-ctr/start":
+                raise RuntimeError("port is already allocated")
+            if path == "/containers/vllm-x/json":
+                return {"Id": "new-ctr"}
+            if path == "/containers/old-ctr/json":
+                return {"State": {"Running": True}}
+            return {}
+        with mock.patch.object(S, "docker", side_effect=docker), mock.patch.object(S, "_deploys_save"):
+            with self.assertRaises(RuntimeError):
+                S._create_named({}, "vllm-x", created=lambda i: S._dset(st, cid=i))
+            self.assertEqual(st["cid"], "new-ctr")
+            S._replace_restore(st)
+        self.assertIn(("DELETE", "/containers/new-ctr?force=1"), calls)
+        self.assertIn(("POST", "/containers/old-ctr/rename?name=vllm-x"), calls)
+        self.assertTrue(st["replace"].get("restored"))
+        self.assertNotIn("restore_error", st["replace"])
+
+    def test_restore_failure_is_reported(self):
+        st = state("", fixes=[])
+        st.update(cid=None, name="vllm-x", replace={"id": "old-ctr", "moved": True, "old_name": "vllm-x-old-1", "was_running": True})
+
+        def docker(method, path, body=None, timeout=None):
+            if "rename" in path:
+                raise RuntimeError("Conflict: name in use")
+            raise RuntimeError("no such container")
+        with mock.patch.object(S, "docker", side_effect=docker):
+            S._replace_restore(st)
+        v = S.deploy_view(st)
+        self.assertIn("Conflict", v["restore_error"])
+        self.assertEqual(v["old_name"], "vllm-x-old-1")
+
+    def test_active_deploys_reserve_ports(self):
+        # 部署甲还在拉镜像（端口 8000 还没有容器）：乙不能再拿到 8000
+        with mock.patch.dict(S._deploys, {"vllm-a": {"step": "pulling", "port": 8000}}, clear=True), \
+                mock.patch.object(S, "containers", return_value=[]), mock.patch("socket.socket") as sk:
+            sk.return_value.__enter__.return_value.connect_ex.return_value = 1
+            self.assertEqual(S.free_port(), 8001)
+            with mock.patch.object(S, "_deploys_save"), mock.patch.object(S.threading, "Thread"):
+                st = S.deploy_start("org/b", "vllm-b", 8000, {"args": ""}, {"image": {"image": "img", "why": "x"}, "task": "chat"})
+            self.assertEqual(st["port"], 8001)
+            S._deploys["vllm-a"]["step"] = "failed"  # 结束了：端口释放
+            self.assertEqual(S.free_port(), 8000)
+
     def test_read_only_share_gets_no_deploy_logs(self):
         data = [{"name": "m", "deploy": {"step": "failed", "error": {"code": "oom", "detail": "x", "log": "secret line"}}}]
         out = S.scrub_logs(data)

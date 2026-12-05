@@ -982,8 +982,13 @@ def remote_platforms(ref):
     return [f"{p.get('os')}/{p.get('architecture')}" for p in d.get("Platforms") or []]
 
 
-def free_port(start=8000):
-    used = {p for c in containers() for p in c["ports"]}
+def reserved_ports(skip=None):
+    """进行中的部署（排队 / 拉镜像 / 启动中）已经选好的端口：容器还没建，但别人不能再用。"""
+    return {st.get("port") for n, st in list(_deploys.items()) if n != skip and st.get("step") in DEPLOY_ACTIVE and st.get("port")}
+
+
+def free_port(start=8000, extra=()):
+    used = {p for c in containers() for p in c["ports"]} | reserved_ports() | set(extra)
     for port in range(start, start + 100):
         if port in used:
             continue
@@ -2483,6 +2488,14 @@ def deploy_view(st):
     v["max_attempts"] = DEPLOY_MAX_ATTEMPTS
     v["active"] = st.get("step") in DEPLOY_ACTIVE
     v["replacing"] = bool(st.get("replace"))
+    rp = st.get("replace") or {}
+    if rp.get("restore_error"):
+        v["restore_error"] = rp["restore_error"]
+        v["old_name"] = rp.get("old_name") if not rp.get("renamed") else st.get("name")
+    elif rp.get("restored"):
+        v["restored"] = True
+    if st.get("warnings"):
+        v["warnings"] = st["warnings"]
     job = jobs.get(st.get("job") or "")
     if job and st.get("step") == "pulling":
         v["progress"] = {"completed": job["completed"], "total": job["total"], "detail": job.get("detail")}
@@ -2514,9 +2527,11 @@ def deploy_start(repo, name, port, eff, prof, save=False, served=None, replace=N
           "image_why": "recipe" if eff.get("image") else prof["image"]["why"], "task": prof["task"],
           "step": "queued", "attempt": 0, "attempts": [], "fixes": [], "tried": [], "save": save, "replace": replace,
           "error": None, "progress": None, "cid": None, "started": time.time(), "updated": time.time()}
-    with _deploys_lock:
+    with _deploys_lock:  # 选端口和登记在同一把锁里：两个同时开始的部署不会拿到同一个端口
         if (_deploys.get(name) or {}).get("step") in DEPLOY_ACTIVE:
             raise RuntimeError(f"{repo} is already being deployed")
+        if port in reserved_ports(skip=name):
+            st["port"] = free_port(extra={port})
         _deploys[name] = st
         _deploys_save()
     threading.Thread(target=_deploy_worker, args=(st,), daemon=True).start()
@@ -2550,8 +2565,9 @@ def _remove_ctr(cid):
             pass
 
 
-def _create_named(body, name):
-    """创建并启动容器；同名的旧容器（上次失败留下、没在运行的 spark vLLM 容器）先删掉。"""
+def _create_named(body, name, created=None):
+    """创建并启动容器；同名的旧容器（上次失败留下、没在运行的 spark vLLM 容器）先删掉。
+    created(cid)：建好、启动之前先回调登记 id——启动失败时回滚才知道要删哪个。"""
     path = f"/containers/create?name={quote(name)}"
     try:
         cid = docker("POST", path, body)["Id"]
@@ -2563,6 +2579,8 @@ def _create_named(body, name):
             raise
         _remove_ctr(old["Id"])
         cid = docker("POST", path, body)["Id"]
+    if created:
+        created(cid)
     docker("POST", f"/containers/{cid}/start")
     return cid
 
@@ -2626,11 +2644,15 @@ def _replace_restore(st):
         pass
     try:
         docker("POST", f"/containers/{quote(rp['id'])}/rename?name={quote(st['name'])}")
+        rp.update(moved=False, renamed=True)
         if rp.get("was_running"):
             docker("POST", f"/containers/{quote(rp['id'])}/start")
-        rp.update(moved=False, restored=True)
+            s = docker("GET", f"/containers/{quote(rp['id'])}/json", timeout=10).get("State") or {}
+            if not (s.get("Running") or s.get("Restarting")):
+                raise RuntimeError(f"old container did not start ({s.get('Status') or 'unknown'})")
+        rp["restored"] = True
     except Exception as e:
-        rp["restore_error"] = str(e)[:300]  # 显示出来：旧容器停在 old_name，可以手动恢复
+        rp["restore_error"] = str(e)[:300]  # 显示出来：旧容器停在 old_name（或原名），可以手动恢复
 
 
 def _want_tool(repo, cfg, official):
@@ -2836,7 +2858,7 @@ def _deploy_run(st, resume=False):
                 _replace_move(st)
             body = _vllm_body(repo, eff, st["port"], image, st.get("served"))
             try:
-                cid = _create_named(body, st["name"])
+                cid = _create_named(body, st["name"], created=lambda i: _dset(st, cid=i))
             except RuntimeError as e:
                 raise DeployError("start", str(e)[:400])
             _dset(st, cid=cid, step="starting")
