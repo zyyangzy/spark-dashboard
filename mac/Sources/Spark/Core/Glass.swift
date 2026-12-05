@@ -145,8 +145,9 @@ extension Color {
 
 // MARK: 玻璃分段切换（Agents 的助手、Models 的引擎、Docker 的视图共用）
 //
-// 外圈是一条 Liquid Glass 胶囊轨道（系统 .glassEffect，和 macOS 26 的分段控件一样有"最外一圈"）；
-// 选中的那一项是轨道里一颗更亮的实心胶囊滑块，同时显示图标 + 名字；其他项只显示图标（悬停有提示）。
+// 和网页一样的"凹槽 + 玻璃块"：底板是一条往下凹的槽（半透明灰 + 顶部内阴影 + 底边一道亮线，读出"低一层"），
+// 选中项是一块系统 Liquid Glass（.glassEffect，可交互：按下会有弹性和高光）在槽里滑动，同时显示图标 + 名字；
+// 其他项只显示图标（悬停有提示）。
 // 滑块和名字的展开用 matchedGeometryEffect 动画；减弱动态效果时直接切换。
 
 struct GlassSwitchItem<ID: Hashable>: Identifiable {
@@ -188,9 +189,10 @@ struct GlassSwitcher<ID: Hashable>: View {
                     .frame(minWidth: inner, minHeight: inner, maxHeight: inner)
                     .background {
                         if on {
-                            Capsule()
-                                .fill(scheme == .dark ? Color.white.opacity(0.17) : Color.white.opacity(0.92))
-                                .shadow(color: .black.opacity(scheme == .dark ? 0.25 : 0.10), radius: 3, y: 1)
+                            // 槽里的玻璃块：系统 Liquid Glass，浅色下略带白色让它从槽里"浮"起来
+                            Color.clear
+                                .glassEffect(.regular.tint(scheme == .dark ? .white.opacity(0.06) : .white.opacity(0.28)).interactive(), in: .capsule)
+                                .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 3, y: 1.5)
                                 .matchedGeometryEffect(id: "thumb", in: ns)
                         } else if hover == it.id && it.enabled {
                             Capsule().fill(Color.primary.opacity(0.06))
@@ -208,8 +210,19 @@ struct GlassSwitcher<ID: Hashable>: View {
             }
         }
         .padding(3)
-        .glassEffect(.regular, in: .capsule)
+        .background { groove }
         .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: selected)
         .fixedSize()
+    }
+
+    /// 凹槽：网页 --fill-2（118,118,128 半透明）+ 内阴影（上沿暗）+ 底边亮线
+    private var groove: some View {
+        let dark = scheme == .dark
+        return Capsule()
+            .fill(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255).opacity(dark ? 0.26 : 0.16)
+                .shadow(.inner(color: .black.opacity(dark ? 0.5 : 0.2), radius: 2.5, y: 1.4)))
+            .overlay {
+                Capsule().strokeBorder(LinearGradient(colors: [.clear, .white.opacity(dark ? 0.08 : 0.7)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
+            }
     }
 }
