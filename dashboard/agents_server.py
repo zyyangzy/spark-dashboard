@@ -4367,7 +4367,7 @@ def trk_candidates(cmd, out):
 TRK_PROMPT = """You design a live progress tracker for a background job that a coding agent just started. Spark will poll it every 15 s
 (read-only: it tails a log file or a tmux pane, checks whether a process is alive, and applies your regular expressions).
 
-Choose what to watch and design 1-6 progress bars that fit THIS job, picking for each bar one template:
+Choose what to watch and design 1-10 progress bars (usually 1-6; more only when the job has that many targets) that fit THIS job, picking for each bar one template:
 - "fraction": current/total, e.g. epochs "Epoch 3/10", steps "12000/50000", tqdm "45/1000". "regex" has 2 groups (current, total),
   or 1 group plus a fixed "total".
 - "percent": "regex" with 1 group = a percentage 0-100 (e.g. tqdm " 45%|").
@@ -4422,7 +4422,7 @@ def trk_validate(d, probe):
     if not (s.get("log") or s.get("tmux") or s.get("pid") or s.get("match") or s.get("slurm")):
         raise ValueError("source needs a log, tmux session, pid, process match or slurm job")
     bars = []
-    for i, b in enumerate((d.get("bars") or [])[:6]):
+    for i, b in enumerate((d.get("bars") or [])[:10]):
         k = b.get("kind")
         if k not in TRK_KINDS:
             raise ValueError(f"unknown bar kind {k}")
