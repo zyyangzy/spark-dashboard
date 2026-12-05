@@ -79,6 +79,7 @@ struct AgentsRootView: View {
             Text(lockMessage(lp))
         }
         .modifier(AgentsDebugAppearance())
+        .modifier(AgentsExtrasHost())
     }
 
     // MARK: 右侧
@@ -143,6 +144,7 @@ struct AgentsRootView: View {
             .help("Agent")
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            AgentsJobsToolbarButton()
             Button { store.showInfo.toggle() } label: { Label("Session Info", systemImage: "info.circle") }
                 .help("Session Info")
                 .disabled(store.conv == nil)
@@ -171,6 +173,10 @@ struct AgentsRootView: View {
             .init("Archive", disabled: row?.hid == nil || row?.active == true) { if let row { Task { await store.setArchived(row, true) } } },
             .init("Close Conversation", disabled: c == nil) { if let c { Task { await store.close(c.s.id) } } },
             .init("Show Archive") { store.openArchive() },
+            .divider,
+        ]
+        items += AgentsExtras.commands(store)
+        items += [
             .divider,
             .init("Attach Files…", key: "a", modifiers: [.command, .shift]) { store.importImages = false; store.showFileImporter = true },
             .init("Copy Last Reply", key: "c", modifiers: [.command, .shift], disabled: c == nil) { Task { _ = await store.runCommand("/copy") } },
@@ -453,6 +459,7 @@ struct AgentsListColumn: View {
 
     @ViewBuilder private func projectMenu(_ p: Agents.Project) -> some View {
         Button("New Chat Here") { store.newChat(in: p) }
+        Button("Quick Question…") { AgentsExtras.quickQuestion(p, target: store.target) }
         Button("Rename…") { store.renameProject(p) }
         Button("Copy Path") { copy(p.path) }
         if p.chats.isEmpty {
@@ -727,6 +734,7 @@ struct AgentsChatView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
+                AgentsAbove(conv: conv)
                 AgentsWorkPanel(conv: conv)
                 AgentsComposer()
             }
