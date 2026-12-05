@@ -6233,6 +6233,14 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/agents/api/account":
                 t = q.get("target", "local")
                 self._json(account(t, self._acct(q, "codex", t)))
+            elif m := re.fullmatch(r"/agents/api/sessions/(\w+)/full", p):  # 导出用：完整事件（不截断长输出）
+                s = sessions.get(m.group(1))
+                if not s:
+                    return self._json({"error": "no such session"}, 404)
+                with s.cond:
+                    evs = list(s.events)
+                cut = max((k for k, e in enumerate(evs) if e.get("type") == "spark_reset"), default=0)
+                self._json(evs[cut:])
             elif m := re.fullmatch(r"/agents/api/sessions/(\w+)/events", p):
                 self.stream(m.group(1), int(q.get("since", "0")))
             else:

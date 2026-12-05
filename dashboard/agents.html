@@ -1287,6 +1287,8 @@
   .aside-chip { align-self: flex-end; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--card); box-shadow: var(--shadow); color: var(--text); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
   .aside-chip .spin { width: 11px; height: 11px; }
   @media (prefers-reduced-motion: reduce) { .bar2.indet i { animation: none; width: 100% !important; opacity: .35; } .trk-offer, .aside { animation: none; } }
+  .att .retry { width: auto; padding: 0 8px; font-size: 11.5px; font-weight: 600; color: var(--accent-ink); }
+  .ask-q .ask-m { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 6px; }
 </style>
 </head>
 <body>
@@ -2260,13 +2262,15 @@ function permHtml(c, b) {
     (canSession ? `<button class="b" data-perm="${esc(b.rid)}" data-d="allow_session">${t("allowSession")}</button>` : "") +
     `<button class="b danger" data-perm="${esc(b.rid)}" data-d="deny">${t("deny")} <kbd>Esc</kbd></button></div></div>`;
 }
+// 问答卡片：b.sel[题] = 单选的选项 / 多选的选项数组；b.other[题] = 自己填的答案（输入时就存下，重画不会丢）
 function askHtml(b, qs, engine) {
-  b.sel = b.sel || {};
+  b.sel = b.sel || {}; b.other = b.other || {};
   const qh = qs.map((q, qi) => {
-    const key = engine === "claude" ? q.question : q.id, opts = q.options || [];
-    return `<div class="ask-q">${q.header ? `<div class="hd">${esc(q.header)}</div>` : ""}<b>${esc(q.question)}</b><div class="ask-opts">` +
-      opts.map(o => `<button data-ask="${esc(b.rid)}" data-q="${esc(key)}" data-o="${esc(o.label)}" class="${b.sel[key] === o.label ? "on" : ""}">${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ""}</button>`).join("") +
-      `</div>${!opts.length || q.isOther ? `<input class="ask-other" data-ask-in="${esc(b.rid)}" data-q="${esc(key)}" type="${q.isSecret ? "password" : "text"}" placeholder="${esc(t("yourAnswer"))}" value="${esc(b.sel[key] && !opts.some(o => o.label === b.sel[key]) ? b.sel[key] : "")}">` : ""}</div>`;
+    const key = engine === "claude" ? q.question : q.id, opts = q.options || [], multi = !!q.multiSelect;
+    const on = o => multi ? (b.sel[key] || []).includes(o.label) : b.sel[key] === o.label;
+    return `<div class="ask-q">${q.header ? `<div class="hd">${esc(q.header)}</div>` : ""}<b>${esc(q.question)}</b>${multi ? `<small class="ask-m">${esc(L("Choose any", "可多选"))}</small>` : ""}<div class="ask-opts">` +
+      opts.map(o => `<button data-ask="${esc(b.rid)}" data-q="${esc(key)}" data-o="${esc(o.label)}" ${multi ? 'data-m="1"' : ""} aria-pressed="${on(o)}" class="${on(o) ? "on" : ""}">${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ""}</button>`).join("") +
+      `</div>${!opts.length || q.isOther ? `<input class="ask-other" data-ask-in="${esc(b.rid)}" data-q="${esc(key)}" type="${q.isSecret ? "password" : "text"}" placeholder="${esc(t("yourAnswer"))}" value="${esc(b.other[key] || "")}">` : ""}</div>`;
   }).join("");
   return `<div class="perm"><h5>${ic("i-bot")}${esc(t("askTitle", ENG[engine]))}</h5>${qh}<div class="acts">` +
     `<button class="b primary" data-ask-send="${esc(b.rid)}">${t("submit")}</button><button class="b danger" data-perm="${esc(b.rid)}" data-d="${engine === "codex" ? "cancel" : "deny"}">${t("skip")}</button></div></div>`;
@@ -2563,15 +2567,34 @@ function ctxUse(c) {
 }
 
 let viewMode = null;
+// 每个对话（和"新对话"页）各有自己的草稿：文字 + 附件。切换时存起来，回来时放回去；附件不会跟到别的对话
+let draftKey = null;
+const drafts = {};
+function stashDraft() {
+  const inp = $("input");
+  if (draftKey && inp) {
+    if (inp.value.trim() || S.atts.length) drafts[draftKey] = { text: inp.value, atts: S.atts };
+    else delete drafts[draftKey];
+  }
+  draftKey = null; S.atts = [];
+}
+function restoreDraft(key) {
+  draftKey = key;
+  const d = drafts[key]; delete drafts[key];
+  S.atts = d?.atts || [];
+  const inp = $("input"); if (inp && d?.text) inp.value = d.text;
+}
 function renderView() {
   const c = S.conv[S.cur];
   const want = c ? "conv:" + S.cur : S.view === "archive" ? "archive" : "welcome";
   if (viewMode !== want) {
+    stashDraft();
     viewMode = want;
     if (want === "archive") { $("view").innerHTML = `<div class="arc" id="arc"></div>`; return renderArchive(); }
     $("view").innerHTML = c
       ? `<div class="scroll" id="scroller"><div class="conv" id="conv"></div></div>${composerHtml(true)}`
       : `<div class="welcome"><h1>${t("hello")}</h1><p class="sub">${t("helloSub")}</p><div id="signnote"></div><div class="cctx" id="cctx"></div>${composerHtml(false)}<div class="recent" id="recent"></div></div>`;
+    restoreDraft(c ? S.cur : "new");
     bindComposer();
     const cw = document.querySelector("#view > .composer-wrap");  // 悬浮输入栏的高度 → 对话底部留白
     if (cw) { const ro = new ResizeObserver(() => $("view").style.setProperty("--cmp-h", cw.offsetHeight + "px")); ro.observe(cw); }
@@ -2583,6 +2606,17 @@ function renderView() {
 }
 function composerHtml(inConv) {
   return `<div class="composer-wrap"><div class="composer"><div class="atts" id="atts"></div><textarea id="input" rows="1"></textarea><div class="cbar" id="cbar"></div></div></div>`;
+}
+// 发送键：运行中且输入框为空 → "停止"（点了就中断这一轮）；有文字 / 附件 → "发送"。两种状态各做各的，不会互相顶替
+function syncSendBtn() {
+  const b = $("send-btn"); if (!b) return;
+  const cv = S.conv[S.cur], running = !!cv && (cv.s.status === "running" || cv.s.status === "waiting");
+  const stop = running && !$("input")?.value.trim() && !S.atts.length;
+  if (b.dataset.mode === (stop ? "stop" : "send")) return;
+  b.dataset.mode = stop ? "stop" : "send"; b.classList.toggle("stop", stop);
+  b.title = stop ? L("Stop this turn (Esc)", "停止这一轮（Esc）") : t("enter");
+  b.setAttribute("aria-label", stop ? L("Stop", "停止") : L("Send", "发送"));
+  b.innerHTML = ic(stop ? "i-stop" : "i-send");
 }
 function curEngine() { const c = S.conv[S.cur]; return c && !thrMode(c) ? c.s.engine : S.engine; }
 // 输入栏的模式 / 模型 / 推理改的是哪个会话：共享项目里选了另一个助手时改草稿（下一条消息由它回答）
@@ -2609,7 +2643,7 @@ function renderComposerBar() {
     pill("model", ic("i-cpu") + `<span>${esc(mShort)}</span>`, "opt-lb", `${t("model")}: ${mName}`) +
     (efforts.length ? pill("effort", ic("i-bot") + `<span>${effLb}</span>`, "opt-lb", `${t("effort")}: ${effort ? effLb : t("effDefault")}`) : "") + `</div>` +
     `<div class="cbar-r"><button class="pill icon" data-attach title="${esc(t("attach"))}" aria-label="${esc(t("attach"))}">${ic("i-clip")}</button>` +
-    `<button class="send ${running ? "stop" : ""}" id="send-btn" title="${running ? t("stopped") : esc(t("enter"))}" aria-label="${running ? "Stop" : "Send"}">${ic(running ? "i-stop" : "i-send")}</button></div>`;
+    `<button class="send" id="send-btn"></button></div>`;
   const keepFocus = el => {
     const f = document.activeElement?.id === "folder" && el.contains(document.activeElement), val = f ? $("folder").value : null, pos = f ? $("folder").selectionStart : 0;
     return () => { if (f) { const x = $("folder"); x.value = val; x.focus(); x.setSelectionRange(pos, pos); } };
@@ -2617,6 +2651,7 @@ function renderComposerBar() {
   const bar = $("cbar");
   if (!bar) return;
   if (bar.dataset.h !== h) { bar.innerHTML = h; bar.dataset.h = h; }
+  syncSendBtn();
   const cx = $("cctx");
   if (cx && cx.dataset.h !== ctx) {
     const restore = keepFocus(cx); cx.innerHTML = ctx; cx.dataset.h = ctx; restore();
@@ -2867,12 +2902,17 @@ function pickFrom(list, q, keys) {
   return list.find(x => keys(x).some(k => (k || "").toLowerCase() === q)) || list.find(x => keys(x).some(k => (k || "").toLowerCase().includes(q)));
 }
 function lastReply(c) { for (let i = c.blocks.length - 1; i >= 0; i--) if (c.blocks[i].kind === "text" && c.blocks[i].text) return c.blocks[i].text; return ""; }
-function exportMd(c) {
+async function exportMd(c0) {  // 用服务器上的完整事件重建一遍再导出（页面里的回放会截断很长的输出）
+  let c = c0;
+  try {
+    const evs = await api(`/sessions/${c0.s.id}/full`);
+    c = newConv({ ...c0.s }); evs.forEach(e => { try { onEvent(c, e); } catch {} });
+    c.info = c0.info;
+  } catch (e) { toast(L("Couldn't load the full chat; exporting what's on screen.", "无法取得完整对话，导出页面上已有的内容。"), 5000); c = c0; }
   const lines = [`# ${c.s.title || "Spark Agents chat"}`, "", `- ${ENG[c.s.engine]} · ${tname(c.s.target)} · ${c.info?.cwd || c.s.cwd}`, `- ${new Date().toLocaleString()}`, ""];
   for (const b of c.blocks) {
     if (b.kind === "user") lines.push("## 🧑 User", "", cleanCmdTags(b.text), "");
     else if (b.kind === "text") lines.push("## 🤖 Assistant", "", cleanCmdTags(b.text), "");
-    else if (b.kind === "btw") lines.push(`> **/btw** ${b.q}`, ">", ...String(b.text || "").split("\n").map(x => "> " + x), "");
     else if (b.kind === "tools") for (const x of b.items) lines.push("```", `[${x.name || x.codex || "tool"}] ${JSON.stringify(x.input || {}).slice(0, 400)}`, "```", "");
   }
   const a = document.createElement("a");
@@ -3030,14 +3070,24 @@ function renderAtts() {
   box.innerHTML = S.atts.map((a, i) => `<span class="att ${a.err ? "err" : ""}" title="${esc(a.err || a.path || a.name)}">` +
     (a.thumb ? `<img src="${a.thumb}" alt="">` : ic("i-file")) + `<span class="nm">${esc(a.name)}</span>` +
     `<span class="sz">${a.err ? "!" : a.path ? fmtSize(a.size) : Math.round(a.pct * 100) + "%"}</span>` +
-    `<button data-unattach="${i}" title="✕">${ic("i-x")}</button>${!a.path && !a.err ? `<span class="bar" style="width:${a.pct * 100}%"></span>` : ""}</span>`).join("");
+    (a.err && a.file ? `<button class="retry" data-reattach="${i}" title="${esc(L("Retry upload", "重新上传"))}">${esc(L("Retry", "重试"))}</button>` : "") +
+    `<button data-unattach="${i}" title="${esc(L("Remove", "移除"))}" aria-label="${esc(L("Remove", "移除"))}">${ic("i-x")}</button>${!a.path && !a.err ? `<span class="bar" style="width:${a.pct * 100}%"></span>` : ""}</span>`).join("");
+  syncSendBtn();
 }
 function addFiles(files) {
   const target = curTarget() || "local";
   for (const f of files) {
-    const a = { name: f.name || "pasted.png", size: f.size, pct: 0, target, path: null, err: null, thumb: null };
+    const a = { name: f.name || "pasted.png", size: f.size, pct: 0, target, path: null, err: null, thumb: null, file: f };
     if (/^image\//.test(f.type) && f.size < 20e6) a.thumb = URL.createObjectURL(f);
     S.atts.push(a);
+    uploadAtt(a);
+  }
+  renderAtts(); $("input")?.focus();
+}
+function uploadAtt(a) {
+  {
+    const f = a.file, target = a.target;
+    a.err = null; a.pct = 0; a.path = null;
     const x = new XMLHttpRequest(); a.xhr = x;
     x.open("POST", `/api/agents/upload?${new URLSearchParams({ target, name: a.name })}`);
     x.setRequestHeader("X-Spark", "1"); x.setRequestHeader("Content-Type", "application/octet-stream");
@@ -3050,7 +3100,7 @@ function addFiles(files) {
     x.onerror = () => { a.err = "network error"; toast(t("upFailed", a.name), 5000); renderAtts(); };
     x.send(f);
   }
-  renderAtts(); $("input")?.focus();
+  renderAtts();
 }
 function unattach(i) { const a = S.atts[i]; if (!a) return; if (!a.path && !a.err) a.xhr?.abort(); if (a.thumb) URL.revokeObjectURL(a.thumb); S.atts.splice(i, 1); renderAtts(); }
 function pickFiles() { const f = document.createElement("input"); f.type = "file"; f.multiple = true; f.onchange = () => addFiles([...f.files]); f.click(); }
@@ -3084,11 +3134,12 @@ async function sendMsg() {
     if (typeof r === "string") typed = r;
   }
   const c = S.conv[S.cur];
-  const atts = S.atts.filter(a => !a.err);
+  if (S.atts.some(a => a.err)) return toast(L("An attachment failed to upload. Retry it or remove it, then send.", "有附件上传失败：点「重试」或移除后再发送。"), 5000);
+  const atts = S.atts;
   if (atts.some(a => !a.path)) return toast(t("uploading"));
   const wrong = atts.find(a => a.target !== (curTarget() || "local"));
   if (wrong) return toast(t("wrongMachine", wrong.name), 5000);
-  if (!typed && !atts.length) { if (c && (c.s.status === "running" || c.s.status === "waiting")) interrupt(); return; }
+  if (!typed && !atts.length) return;  // 空输入回车什么都不做（停止用停止键或 Esc）
   const text = atts.length ? `${typed || t("seeAttached")}\n\n${t("attachedLabel")}\n${atts.map(a => `- ${a.path}`).join("\n")}` : typed;
   const kept = S.atts; S.atts = []; renderAtts();
   inp.value = ""; autosize();
@@ -3103,7 +3154,11 @@ async function sendMsg() {
       await waitReady(s.id);
       await api(`/sessions/${s.id}/send`, { text });
     } else await api(`/sessions/${c.s.id}/send`, { text });
-  } catch (e) { toast(e.message, 5000); inp.value = typed; autosize(); S.atts = kept; renderAtts(); }
+  } catch (e) {  // 发送失败：文字和附件放回去（输入框可能已经换成新对话页的那个）
+    toast(e.message, 5000);
+    const box = $("input"); if (box) { box.value = [typed, box.value].filter(Boolean).join("\n\n"); autosize(); }
+    S.atts = [...kept, ...S.atts]; renderAtts();
+  }
 }
 async function waitReady(id) {
   for (let i = 0; i < 300; i++) {
@@ -3121,7 +3176,13 @@ async function resolvePerm(rid, decision, extra = {}, c = S.conv[S.cur]) {
 }
 function sendAnswers(rid, c = S.conv[S.cur]) {
   const b = c?.byKey["p" + rid]; if (!b) return;
-  document.querySelectorAll(`[data-ask-in="${CSS.escape(rid)}"]`).forEach(inp => { if (inp.value.trim()) b.sel[inp.dataset.q] = inp.value.trim(); });
+  document.querySelectorAll(`[data-ask-in="${CSS.escape(rid)}"]`).forEach(inp => { (b.other ||= {})[inp.dataset.q] = inp.value; });
+  const ans = {};  // 多选用逗号连起来；自己填的答案排在选项后面
+  new Set([...Object.keys(b.sel || {}), ...Object.keys(b.other || {})]).forEach(k => {
+    const v = [...[].concat(b.sel?.[k] ?? []), (b.other?.[k] || "").trim()].filter(Boolean).join(", ");
+    if (v) ans[k] = v;
+  });
+  b.sel = ans;
   if (b.engine === "claude") resolvePerm(rid, "allow", { input: { ...(b.input || {}), answers: b.sel } }, c);
   else resolvePerm(rid, "answer", { answers: b.sel }, c);
 }
@@ -3990,7 +4051,9 @@ function quickAsk(p, tg = S.target) {
   go();
 }
 function qaDiscard() {  // 关掉并删除（服务器负责删记录）
-  const c = QA.c;
+  const c = QA.c, pend = QA.creating;
+  QA.creating = null;
+  if (pend && !c) pend.then(s => api(`/sessions/${s.id}/close`, {})).catch(() => {});  // 还在创建：好了也立刻关掉
   QA.es?.close(); QA.es = null; QA.c = null; QA.els = []; QA.vers = [];
   if (c) api(`/sessions/${c.s.id}/close`, {}).catch(() => {});
 }
@@ -4026,17 +4089,25 @@ async function qaSend() {
   const inp = $("qa-in"), text = inp.value.trim();
   if (!text) { if (QA.c && ["running", "waiting"].includes(QA.c.s.status)) api(`/sessions/${QA.c.s.id}/control`, { action: "interrupt" }).catch(() => {}); return; }
   inp.value = ""; qaSize();
+  const p0 = QA.p;  // 这次提问属于哪个项目：等待期间换了项目 / 关了窗口，就把迟到的会话关掉，不发
   try {
     if (!QA.c) {
-      const e = QA.eng, same = QA.p.target === S.target;
-      const s = await api("/sessions", { engine: e, target: QA.p.target, cwd: QA.p.path, mode: QA_MODE[e], ephemeral: true,
-        model: same ? S.draft.model[e] : undefined, effort: same ? S.draft.effort[e] : undefined });
-      QA.c = newConv(s); qaSave(); qaConnect(); qaPaint();
+      if (!QA.creating) {
+        const e = QA.eng, same = p0.target === S.target;
+        QA.creating = api("/sessions", { engine: e, target: p0.target, cwd: p0.path, mode: QA_MODE[e], ephemeral: true,
+          model: same ? S.draft.model[e] : undefined, effort: same ? S.draft.effort[e] : undefined }).finally(() => { if (QA.p === p0) QA.creating = null; });
+        QA.creating.p = p0;
+      }
+      const s = await QA.creating;
+      if (QA.p !== p0) { api(`/sessions/${s.id}/close`, {}).catch(() => {}); return; }
+      if (!QA.c) { QA.c = newConv(s); qaSave(); qaConnect(); qaPaint(); }
       for (let i = 0; i < 300 && QA.c?.s.status === "starting"; i++) await new Promise(r => setTimeout(r, 200));
-      if (QA.c?.s.status === "error") throw new Error(QA.c.s.error || "failed to start");
+      if (QA.p !== p0 || !QA.c) return;
+      if (QA.c.s.status === "error") throw new Error(QA.c.s.error || "failed to start");
     }
+    if (QA.p !== p0 || !QA.c) return;
     await api(`/sessions/${QA.c.s.id}/send`, { text });
-  } catch (e) { toast(e.message, 5000); if (!inp.value) { inp.value = text; qaSize(); } }
+  } catch (e) { toast(e.message, 5000); if (QA.p === p0 && !$("qa-in").value) { $("qa-in").value = text; qaSize(); } }
 }
 function qaSize() { const el = $("qa-in"); if (!el) return; el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, 160) + "px"; }
 function qaRender() {
@@ -4534,6 +4605,7 @@ function bindComposer() {
   inp.addEventListener("input", () => { cmdSel = 0; renderCmdPop(); });
   inp.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== inp) { $("cmdpop")?.remove(); cmdItems = []; } }, 150));
   inp.addEventListener("input", autosize);
+  inp.addEventListener("input", syncSendBtn);
   inp.addEventListener("keydown", e => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendMsg(); }
   });
@@ -4556,6 +4628,7 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-ci]"))) { e.preventDefault(); return pickCmd(Number(x.dataset.ci), true); }
   if ((x = el.closest("[data-attach]"))) return pickFiles();
   if ((x = el.closest("[data-unattach]"))) { e.stopPropagation(); return unattach(Number(x.dataset.unattach)); }
+  if ((x = el.closest("[data-reattach]"))) { e.stopPropagation(); const a = S.atts[Number(x.dataset.reattach)]; if (a) uploadAtt(a); return; }
   if ((x = el.closest("a[data-file]"))) { e.preventDefault(); return downloadFile(x.dataset.file, e.ctrlKey || e.metaKey); }
   if ((x = el.closest("[data-pill]"))) { e.stopPropagation(); if ([...document.querySelectorAll(".pop")].some(p => p._anchor === x)) return closePops(); return onPill(x.dataset.pill, x); }
   if ((x = el.closest("[data-cm],[data-gm],[data-padd]"))) {  // 侧栏的 ⋯ / + ：再点一次关掉
@@ -4566,7 +4639,7 @@ document.addEventListener("click", e => {
     return addProject(x);
   }
   if (!el.closest(".pop")) closePops();
-  if ((x = el.closest("#send-btn"))) return sendMsg();
+  if ((x = el.closest("#send-btn"))) return x.dataset.mode === "stop" ? interrupt() : sendMsg();
   if ((x = el.closest("[data-acct-menu]"))) return acctMenu(x);
   if ((x = el.closest("[data-acct-retry]"))) return loadAccounts(curTarget(), true);
   if ((x = el.closest("[data-signin-note]"))) return signInFromNote();
@@ -4599,7 +4672,15 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-arc-restore]"))) { e.preventDefault(); return arcRestore(ARC[+x.dataset.arcRestore]); }
   if ((x = el.closest("[data-arc-del]"))) return arcDelete();
   if ((x = el.closest("[data-perm]"))) return x.dataset.opt ? resolvePerm(x.dataset.perm, null, { option: x.dataset.opt }, convAt(x)) : resolvePerm(x.dataset.perm, x.dataset.d, {}, convAt(x));
-  if ((x = el.closest("[data-ask]"))) { const c = convAt(x), b = c?.byKey["p" + x.dataset.ask]; if (b) { b.sel = b.sel || {}; b.sel[x.dataset.q] = x.dataset.o; touch(b); schedule(); qaPaint(); } return; }
+  if ((x = el.closest("[data-ask]"))) {
+    const c = convAt(x), b = c?.byKey["p" + x.dataset.ask]; if (!b) return;
+    b.sel = b.sel || {};
+    const card = x.closest(".perm");  // 重画前先把已填的文字存下
+    card?.querySelectorAll("[data-ask-in]").forEach(i => { (b.other ||= {})[i.dataset.q] = i.value; });
+    if (x.dataset.m) { const a = new Set(b.sel[x.dataset.q] || []); a.has(x.dataset.o) ? a.delete(x.dataset.o) : a.add(x.dataset.o); b.sel[x.dataset.q] = [...a]; }
+    else b.sel[x.dataset.q] = b.sel[x.dataset.q] === x.dataset.o ? undefined : x.dataset.o;
+    touch(b); schedule(); qaPaint(); return;
+  }
   if ((x = el.closest("[data-ask-send]"))) return sendAnswers(x.dataset.askSend, convAt(x));
   if ((x = el.closest("[data-revive]"))) { const c = S.conv[S.cur]; if (c) { c.reviving = false; maybeRevive(c); } return; }
   if ((x = el.closest("[data-close]"))) return S.cur && closeSession(S.cur);
@@ -4608,6 +4689,10 @@ document.addEventListener("click", e => {
   if ((x = el.closest("#ptabs button"))) { S.panel = x.dataset.p; return renderPanel(); }
 });
 // 工具/思考展开状态在重绘后保留
+document.addEventListener("input", e => {  // 问答卡片的自由回答：边输入边存
+  const i = e.target.closest?.("[data-ask-in]"); if (!i) return;
+  const b = convAt(i)?.byKey["p" + i.dataset.askIn]; if (b) (b.other ||= {})[i.dataset.q] = i.value;
+});
 document.addEventListener("toggle", e => {
   const d = e.target;
   if (d.dataset?.tool) {
