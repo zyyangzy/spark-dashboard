@@ -73,15 +73,11 @@ struct ModelsRootView: View {
     // MARK: 工具栏
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        // 和 Agents 的助手切换同一个玻璃分段控件（自带外圈玻璃，所以去掉工具栏给的那层背景）
         ToolbarItem(placement: .principal) {
-            Picker("Engine", selection: $store.engine) {
-                ForEach(ModelsEngine.allCases) { e in Text(e.title).tag(e) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .help("Model engine")
+            ModelsEngineSwitcher(engine: $store.engine)
         }
+        .sharedBackgroundVisibility(.hidden)
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
                 refresh()

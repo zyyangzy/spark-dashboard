@@ -15,7 +15,7 @@ struct AgentsRootView: View {
     var body: some View {
         @Bindable var store = store
         // 和网页 1:1：三块浮着的玻璃（侧栏 / 对话 / 面板），彼此和窗口边缘都留 10pt；顶栏在对话玻璃里面
-        HStack(spacing: 10) {
+        HStack(spacing: Radius.windowInset) {
             if store.showList {
                 AgentsListColumn()
                     .frame(width: listWidth)
@@ -28,20 +28,20 @@ struct AgentsRootView: View {
                 detail
             }
             .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
-            .clipShape(.rect(cornerRadius: Radius.outer, style: .continuous))
-            .glassPane(tint: 0.44)
+            .clipShape(.rect(cornerRadius: Radius.window, style: .continuous))
+            .glassPane(radius: Radius.window, tint: 0.44)
             if panelOpen {
                 AgentsSidePanel(tab: $panelTab) { withAnimation(.smooth(duration: 0.25)) { panelOpen = false } }
                     .frame(width: 340)
                     .frame(maxHeight: .infinity)
-                    .clipShape(.rect(cornerRadius: Radius.outer, style: .continuous))
-                    .glassPane(tint: 0.44)
+                    .clipShape(.rect(cornerRadius: Radius.window, style: .continuous))
+                    .glassPane(radius: Radius.window, tint: 0.44)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .padding(10)
+        .padding(Radius.windowInset)
         .ignoresSafeArea(.container, edges: .top)
-        .background { AgentsWindowChrome() }
+        .background { AgentsWindowChrome(title: title) }
         // 以前打开 Jobs / ⓘ 弹出框的地方（菜单、快捷键、任务条、斜杠命令）现在都打开右侧面板对应的标签
         .onChange(of: jobs.showPopover) { if jobs.showPopover { openPanel(.jobs); jobs.showPopover = false } }
         .onChange(of: store.showInfo) { if store.showInfo { openPanel(.info); store.showInfo = false } }
@@ -240,7 +240,7 @@ struct AgentsListColumn: View {
             AgentsAccountChip()
                 .padding(.vertical, 2)
         }
-        .glassEffect(.regular, in: .rect(cornerRadius: Radius.outer))
+        .glassEffect(.regular, in: .rect(cornerRadius: Radius.window))
         .popover(isPresented: $addingProject, arrowEdge: .trailing) {
             AgentsFolderPicker(target: store.target, adding: true) { p in
                 addingProject = false
@@ -292,7 +292,7 @@ struct AgentsListColumn: View {
             .background(.fill.tertiary, in: .rect(cornerRadius: Radius.inner))
         }
         .padding(.horizontal, 12)
-        .padding(.top, 40)      // 红绿灯落在侧栏玻璃的左上角，新对话按钮在它下面
+        .padding(.top, 44)      // 红绿灯落在侧栏玻璃的左上角，新对话按钮在它下面留出一整行
         .padding(.bottom, 4)
     }
 
@@ -585,48 +585,14 @@ struct AgentsEngineSwitcher: View {
     let current: Agents.Engine
     let target: String
     let select: (Agents.Engine) -> Void
-    @Namespace private var ns
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(Agents.Engine.allCases) { e in
-                let on = e == current, ok = e.available(on: target)
-                Button { if ok && !on { select(e) } } label: {
-                    HStack(spacing: 7) {
-                        AgentsEngineIcon(engine: e, size: 20)
-                        if on {
-                            Text(e.title)
-                                .font(.callout.weight(.semibold))
-                                .lineLimit(1)
-                                .fixedSize()
-                                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
-                        }
-                    }
-                    .padding(.horizontal, on ? 10 : 8)
-                    .frame(height: 30)
-                    .background {
-                        if on {
-                            Capsule()
-                                .fill(scheme == .dark ? Color.white.opacity(0.16) : Color.white)
-                                .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.12), radius: 2, y: 1)
-                                .matchedGeometryEffect(id: "thumb", in: ns)
-                        }
-                    }
-                    .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-                .disabled(!ok)
-                .opacity(ok ? 1 : 0.4)
-                .help(ok ? e.title : "\(e.title) — \(String(localized: "this Spark only"))")
-                .accessibilityLabel(e.title)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(3)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.44), value: current)
-        .fixedSize()
+        GlassSwitcher(items: Agents.Engine.allCases.map { e in
+            let ok = e.available(on: target)
+            return GlassSwitchItem(id: e, title: e.title, enabled: ok,
+                                   help: ok ? e.title : "\(e.title) — \(String(localized: "this Spark only"))",
+                                   icon: AnyView(AgentsEngineIcon(engine: e, size: 24)))
+        }, selected: current, select: select)
     }
 }
 
@@ -674,10 +640,10 @@ struct AgentsNewChatView: View {
                 // 和网页同一句标题（不随引擎变字体），下面一行副标题
                 VStack(spacing: 12) {
                     Text("What should we work on?")
-                        .font(.system(size: 34, weight: .bold))
-                        .tracking(-0.6)
+                        .font(.system(size: 40, weight: .bold))
+                        .tracking(-0.8)
                     Text("Claude Code, Codex, opencode and Antigravity, on this Spark or your servers.")
-                        .font(.title3)
+                        .font(.system(size: 17))
                         .foregroundStyle(.secondary)
                 }
                 .multilineTextAlignment(.center)
@@ -687,9 +653,9 @@ struct AgentsNewChatView: View {
                     AgentsComposer()
                     recentRow
                 }
-                .frame(maxWidth: 720)
+                .frame(maxWidth: 820)
             }
-            .padding(.horizontal, 32)
+            .padding(.horizontal, 40)
             Spacer(minLength: 40)
             Spacer(minLength: 0)
         }

@@ -17,6 +17,10 @@ enum Radius {
     static let inner: CGFloat = 16
     /// 弹出菜单 / 浮层
     static let pop: CGFloat = 22
+    /// 贴着窗口边缘的大面板（Agents 的侧栏 / 对话 / 面板）：离窗口边 8pt、圆角 18pt ——
+    /// 和窗口圆角同心，红绿灯第一颗（中心距面板角 18pt）也正好和面板圆角同心，不会"挤在弯角里"
+    static let window: CGFloat = 18
+    static let windowInset: CGFloat = 8
 }
 
 // MARK: 环境背景
@@ -137,4 +141,75 @@ extension Color {
         self.init(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
     func mix(_ other: Color, _ t: Double) -> Color { self.mix(with: other, by: t) }
+}
+
+// MARK: 玻璃分段切换（Agents 的助手、Models 的引擎、Docker 的视图共用）
+//
+// 外圈是一条 Liquid Glass 胶囊轨道（系统 .glassEffect，和 macOS 26 的分段控件一样有"最外一圈"）；
+// 选中的那一项是轨道里一颗更亮的实心胶囊滑块，同时显示图标 + 名字；其他项只显示图标（悬停有提示）。
+// 滑块和名字的展开用 matchedGeometryEffect 动画；减弱动态效果时直接切换。
+
+struct GlassSwitchItem<ID: Hashable>: Identifiable {
+    let id: ID
+    let title: String
+    var enabled = true
+    var help: String? = nil
+    let icon: AnyView
+}
+
+struct GlassSwitcher<ID: Hashable>: View {
+    let items: [GlassSwitchItem<ID>]
+    let selected: ID
+    var height: CGFloat = 36
+    let select: (ID) -> Void
+    @Namespace private var ns
+    @State private var hover: ID?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let inner = height - 6
+        HStack(spacing: 2) {
+            ForEach(items) { it in
+                let on = it.id == selected
+                Button { if it.enabled && !on { select(it.id) } } label: {
+                    HStack(spacing: 7) {
+                        it.icon
+                        if on {
+                            Text(it.title)
+                                .font(.system(size: 14, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
+                        }
+                    }
+                    .padding(.leading, on ? 6 : 0)
+                    .padding(.trailing, on ? 12 : 0)
+                    .frame(minWidth: inner, minHeight: inner, maxHeight: inner)
+                    .background {
+                        if on {
+                            Capsule()
+                                .fill(scheme == .dark ? Color.white.opacity(0.17) : Color.white.opacity(0.92))
+                                .shadow(color: .black.opacity(scheme == .dark ? 0.25 : 0.10), radius: 3, y: 1)
+                                .matchedGeometryEffect(id: "thumb", in: ns)
+                        } else if hover == it.id && it.enabled {
+                            Capsule().fill(Color.primary.opacity(0.06))
+                        }
+                    }
+                    .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .disabled(!it.enabled)
+                .opacity(it.enabled ? 1 : 0.4)
+                .onHover { hover = $0 ? it.id : (hover == it.id ? nil : hover) }
+                .help(it.help ?? it.title)
+                .accessibilityLabel(it.title)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .glassEffect(.regular, in: .capsule)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: selected)
+        .fixedSize()
+    }
 }

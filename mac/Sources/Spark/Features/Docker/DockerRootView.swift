@@ -94,13 +94,9 @@ struct DockerRootView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            Picker("View", selection: Binding(get: { ui.tab }, set: { ui.tab = $0 })) {
-                ForEach(DockerTab.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
+            DockerTabSwitcher(tab: ui.tab) { t in withAnimation(.smooth(duration: 0.3)) { ui.tab = t } }
         }
+        .sharedBackgroundVisibility(.hidden)
 
         switch ui.tab {
         case .containers:

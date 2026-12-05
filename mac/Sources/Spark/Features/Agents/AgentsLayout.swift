@@ -44,9 +44,9 @@ struct AgentsRoundButton<Icon: View>: View {
     var body: some View {
         Button(action: action) {
             icon()
-                .font(.system(size: 14, weight: .regular))
+                .font(.system(size: 15, weight: .regular))
                 .foregroundStyle(on ? .primary : .secondary)
-                .frame(width: 30, height: 30)
+                .frame(width: 34, height: 34)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -75,7 +75,7 @@ struct AgentsHeader: View {
                     withAnimation(.smooth(duration: 0.25)) { store.showList.toggle() }
                 } icon: { Image(systemName: "sidebar.left") }
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .lineLimit(1).truncationMode(.tail)
                     .padding(.leading, 2)
                 Spacer(minLength: 12)
@@ -95,9 +95,9 @@ struct AgentsHeader: View {
             }
             AgentsEngineSwitcher(current: store.conv?.s.engine ?? store.engine, target: store.conv?.s.target ?? store.target) { store.setEngine($0) }
         }
-        .padding(.leading, 14 + leadingInset)
-        .padding(.trailing, 14)
-        .frame(height: 54)
+        .padding(.leading, 12 + leadingInset)
+        .padding(.trailing, 12)
+        .frame(height: 58)
         .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) }
     }
 }
@@ -229,8 +229,12 @@ struct AgentsSidePanel: View {
 /// SwiftUI 的 .toolbar(.hidden) 会连红绿灯一起藏掉；这里只把标题栏设成透明、不显示标题，工具栏里只有一个看不见的占位
 /// （见 ContentView），红绿灯落在侧栏玻璃左上角，内容一直铺到窗口顶。顶栏按钮虽然在标题栏高度内，点击仍然落到内容上。
 struct AgentsWindowChrome: NSViewRepresentable {
+    /// 窗口标题一变 SwiftUI 会把标题重新显示出来，所以把标题传进来：每次变都再藏一次
+    let title: String
     func makeNSView(context: Context) -> NSView { ChromeView() }
-    func updateNSView(_ v: NSView, context: Context) {}
+    func updateNSView(_ v: NSView, context: Context) {
+        DispatchQueue.main.async { (v as? ChromeView)?.reapply() }
+    }
 
     final class ChromeView: NSView {
         private weak var win: NSWindow?
@@ -245,6 +249,7 @@ struct AgentsWindowChrome: NSViewRepresentable {
                 apply(w, agents: false)
             }
         }
+        func reapply() { if let w = window { apply(w, agents: true) } }
         private func apply(_ w: NSWindow, agents: Bool) {
             w.styleMask.insert(.fullSizeContentView)
             w.titlebarAppearsTransparent = true

@@ -445,10 +445,13 @@ extension View {
     /// 输入栏底部的小菜单按钮（无边框，像 Xcode 编码助手的选项）
     func agentsBarMenu() -> some View {
         self
+            // 和网页一样：图标 + 文字 + 小箭头，没有底框；字号 14（网页这一排是 15px）
             .menuStyle(.button)
-            .buttonStyle(.accessoryBar)
+            .buttonStyle(.borderless)
             .menuIndicator(.visible)
-            .controlSize(.regular)
+            .controlSize(.large)
+            .font(.system(size: 14))
+            .padding(.horizontal, 6)
             .fixedSize()
     }
 }
