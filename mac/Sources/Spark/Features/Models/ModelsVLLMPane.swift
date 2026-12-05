@@ -5,13 +5,17 @@ struct ModelsVLLMPane: View {
     @Bindable var store: ModelsStore
 
     var body: some View {
-        if let v = store.vllm, v.present != true {
-            ModelsCallout(symbol: "arrow.down.circle", tint: .accentColor, title: "vLLM Engine Not Downloaded",
-                          message: "The NVIDIA vLLM container (\(v.image ?? "–")) is large (~15–20 GB) and only needed once.") {
-                if store.vllmEngineJob != nil {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button("Download Engine") { store.pullVLLMEngine() }
+        if let v = store.vllm {
+            if v.hasEngine {
+                ModelsEngineSection(images: v.images ?? [])
+            } else {
+                ModelsCallout(symbol: "arrow.down.circle", tint: .accentColor, title: "vLLM Engine Not Downloaded",
+                              message: "The NVIDIA vLLM container (\(v.image ?? "–")) is large (~15–20 GB) and only needed once. Deploying a model also downloads it.") {
+                    if store.vllmEngineJob != nil {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Download Engine") { store.pullVLLMEngine() }
+                    }
                 }
             }
         }
@@ -64,10 +68,10 @@ struct ModelsDeploymentsSection: View {
                     }
                     .width(min: 150, ideal: 200)
                     TableColumn("Status", value: \.statusRank) { c in ModelsContainerStatus(c: c) }
-                        .width(min: 90, ideal: 120)
+                        .width(min: 90, ideal: 150)
                     TableColumn("") { c in
                         HStack(spacing: 6) {
-                            Button(c.isRunning ? "Stop" : "Start") { store.container(c, c.isRunning ? "stop" : "start") }
+                            primaryButton(c)
                             ModelsMoreMenu { menu(c) }
                         }
                         .controlSize(.small).buttonStyle(.bordered)
@@ -76,15 +80,36 @@ struct ModelsDeploymentsSection: View {
                     .alignment(.trailing)
                 }
                 .contextMenu(forSelectionType: String.self) { ids in
-                    if let c = rows.first(where: { ids.contains($0.id) }) {
-                        Button(c.isRunning ? "Stop" : "Start") { store.container(c, c.isRunning ? "stop" : "start") }
-                        Divider()
-                        menu(c)
-                    }
+                    if let c = rows.first(where: { ids.contains($0.id) }) { menu(c) }
                 } primaryAction: { ids in
-                    if let c = rows.first(where: { ids.contains($0.id) }) { store.sheet = .logs(.container(id: c.id, name: c.nameText)) }
+                    if let c = rows.first(where: { ids.contains($0.id) }), let id = c.containerID {
+                        store.sheet = .logs(.container(id: id, name: c.nameText))
+                    }
                 }
             }
+            if !tensorFold {
+                ModelsDeployActivity(store: store, rows: rows)
+            }
+        }
+    }
+
+    private func isDeploying(_ c: ModelsContainer) -> Bool { c.deploy?.isActive == true }
+    /// 失败的部署（或还没有容器就取消了的）：只剩查看原因、改配方、移除
+    private func isFailed(_ c: ModelsContainer) -> Bool {
+        guard let d = c.deploy else { return false }
+        return d.step == "failed" || (d.step == "cancelled" && c.containerID == nil)
+    }
+
+    /// 行尾的一个按钮：部署中 = 取消；失败 = 移除这条；其他 = 启动 / 停止
+    @ViewBuilder private func primaryButton(_ c: ModelsContainer) -> some View {
+        if isDeploying(c) {
+            Button("Cancel…") { store.deployCancel(c, ask: true) }
+                .help("Cancel this deployment")
+        } else if isFailed(c) {
+            Button("Dismiss") { store.deployCancel(c, ask: false) }
+                .help("Remove this failed deployment from the list")
+        } else if c.containerID != nil {
+            Button(c.isRunning ? "Stop" : "Start") { store.container(c, c.isRunning ? "stop" : "start") }
         }
     }
 
@@ -103,19 +128,83 @@ struct ModelsDeploymentsSection: View {
         }
     }
 
+    /// 和网页版部署行的按钮一致：部署中（日志、取消）/ 失败（详情、编辑配方、移除）/ 正常（修复或编辑配方、日志、启停、删除）
     @ViewBuilder private func menu(_ c: ModelsContainer) -> some View {
-        Button("Show Logs") { store.sheet = .logs(.container(id: c.id, name: c.nameText)) }
-        if c.port != nil {
-            Button("Copy Endpoint") { modelsCopy(c.endpoint) }
-        }
-        if !tensorFold && store.canRestartWithRecipe(c) {
+        if isDeploying(c) {
+            if let id = c.containerID { Button("Show Logs") { store.sheet = .logs(.container(id: id, name: c.nameText)) } }
             Divider()
-            Button("Restart with Recipe…") { store.restartWithRecipe(c) }
-                .help("Recreate this deployment from the model's recipe (same port). The model reloads.")
-            if let m = c.model { Button("Edit Recipe…") { store.sheet = .vllmRecipe(m) } }
+            Button("Cancel Deploy…", role: .destructive) { store.deployCancel(c, ask: true) }
+        } else if isFailed(c) {
+            if c.deploy?.error != nil { Button("Show Details") { store.showDeployLog(c) } }
+            if store.isLocalModel(c.model) { Button("Edit Recipe…") { store.editRecipe(c) } }
+            Button("Dismiss") { store.deployCancel(c, ask: false) }
+            if c.containerID != nil && !c.isRunning {
+                Divider()
+                Button("Remove…", role: .destructive) { store.container(c, "remove") }
+            }
+        } else {
+            if let id = c.containerID {
+                Button("Show Logs") { store.sheet = .logs(.container(id: id, name: c.nameText)) }
+            }
+            if c.port != nil {
+                Button("Copy Endpoint") { modelsCopy(c.endpoint) }
+            }
+            if !tensorFold && store.canRestartWithRecipe(c) {
+                Divider()
+                // 出了问题 / 没开工具调用：修复；健康的部署也能直接改配方。都是应用后按配方重建（端口和模型名不变）
+                Button(c.problem != nil ? "Fix & Redeploy…" : c.lacksTools ? "Restart with Recipe…" : "Edit Recipe…") { store.restartWithRecipe(c) }
+                    .help("Recreate this deployment from the model's recipe (same port). The model reloads.")
+            }
+            if c.containerID != nil {
+                Divider()
+                Button(c.isRunning ? "Stop" : "Start") { store.container(c, c.isRunning ? "stop" : "start") }
+                Button("Remove…", role: .destructive) { store.container(c, "remove") }
+            }
         }
-        Divider()
-        Button("Remove…", role: .destructive) { store.container(c, "remove") }
+    }
+}
+
+// MARK: - 引擎：本机的 vLLM 镜像和它们支持的架构
+
+struct ModelsEngineSection: View {
+    let images: [ModelsVLLMImage]
+
+    var body: some View {
+        ModelsSection(title: "Engine", count: images.count,
+                      footer: "Each model runs on the image whose model registry supports it. A missing image is downloaded as part of the deploy.") {
+            StatusLabel(text: "Ready", state: .ok)
+        } content: {
+            VStack(spacing: 0) {
+                ForEach(Array(images.enumerated()), id: \.element.id) { i, im in
+                    if i > 0 { Divider() }
+                    HStack(spacing: 8) {
+                        Text(ModelsDeployText.shortImage(im.ref)).font(.callout.monospaced().weight(.semibold))
+                            .lineLimit(1).truncationMode(.middle)
+                        if im.ngc == true { Badge(text: "NGC") }
+                        caps(im).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 8)
+                    .help((im.tags ?? [im.ref]).joined(separator: "\n"))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+            .cardBackground()
+        }
+    }
+
+    @ViewBuilder private func caps(_ im: ModelsVLLMImage) -> some View {
+        if im.probing == true || (im.vllm == nil && im.error == nil) {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("Checking capabilities…")
+            }
+        } else if im.error != nil {
+            Text("Could not read its capabilities").help(im.error ?? "")
+        } else {
+            Text("vLLM \(im.vllm ?? "?") · transformers \(im.transformers ?? "?") · \(im.archs ?? 0) architectures")
+        }
     }
 }
 

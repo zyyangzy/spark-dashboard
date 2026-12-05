@@ -49,14 +49,15 @@ final class StatsStore {
         if a.count > keep { a.removeFirst(a.count - keep) }
     }
 
-    // MARK: 统一内存分段（签名元素）：各模型占用 → 其它程序 → 缓存 → 空闲
+    // MARK: 统一内存分段（签名元素）：各模型占用 → 其它程序 → 可用（= MemAvailable，部署预算用的口径）
+    // 缓存大多可以回收、已经算在"可用"里：不单独占一段（否则合计会超过 100%），只在图例里注明（和网页版一致）
 
     struct Segment: Identifiable {
         let id: String
         let name: String
         let bytes: Double
         let kind: Kind
-        enum Kind { case model, other, cache, free }
+        enum Kind { case model, other, free }
     }
 
     var memorySegments: [Segment] {
@@ -76,10 +77,8 @@ final class StatsStore {
         }
         let modelTotal = models.values.reduce(0, +)
         var segs = models.sorted { $0.value > $1.value }.map { Segment(id: "m-" + $0.key, name: $0.key, bytes: $0.value, kind: .model) }
-        let cache = m.cached ?? 0
-        segs.append(Segment(id: "other", name: "Other apps", bytes: max(0, used - modelTotal), kind: .other))
-        segs.append(Segment(id: "cache", name: "Cache", bytes: cache, kind: .cache))
-        segs.append(Segment(id: "free", name: "Free", bytes: max(0, total - used - cache), kind: .free))
+        segs.append(Segment(id: "other", name: "Other apps", bytes: max(0, used - min(modelTotal, used)), kind: .other))
+        segs.append(Segment(id: "free", name: "Available", bytes: max(0, total - used), kind: .free))
         return segs
     }
 }

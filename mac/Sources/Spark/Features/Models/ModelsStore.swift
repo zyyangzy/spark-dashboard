@@ -30,16 +30,20 @@ enum ModelsSheet: Identifiable {
 enum ModelsLogSource {
     case container(id: String, name: String)
     case remote(id: String)
+    /// 部署失败时保存的日志尾；有容器时 Refresh 换成容器的实时日志，没有容器就只显示快照
+    case snapshot(name: String, text: String, containerID: String?)
     var id: String {
         switch self {
         case .container(let id, _): "c-" + id
         case .remote(let id): "r-" + id
+        case .snapshot(let name, _, _): "s-" + name
         }
     }
     var title: String {
         switch self {
         case .container(_, let name): name
         case .remote(let id): id
+        case .snapshot(let name, _, _): name
         }
     }
 }
@@ -176,6 +180,20 @@ final class ModelsStore {
         }
         await loadHFLocal()
         if let t: ModelsTokenState = try? await ModelsNet.get("/api/hf/token") { hfTokenSet = t.set }
+    }
+
+    /// 只读部署状态（跟进部署进度用，不重读已下载列表）
+    @discardableResult
+    func loadVLLMStatus() async -> ModelsVLLMStatus? {
+        guard let v: ModelsVLLMStatus = try? await ModelsNet.get("/api/vllm/status") else { return nil }
+        vllm = v
+        vllmError = nil
+        return v
+    }
+
+    /// 有进行中的部署或正在探测的镜像：刷新得勤一些（网页版 3 秒）
+    var vllmBusy: Bool {
+        (vllm?.deployments ?? []).contains { $0.deploy?.isActive == true } || (vllm?.images ?? []).contains { $0.probing == true }
     }
 
     func loadTF() async {
@@ -342,7 +360,8 @@ final class ModelsStore {
             if action != "remove" { Toasts.shared.show("Working…") }
             perform(done) { [self] in
                 defer { Task { await loadVLLM() } }
-                try await ModelsNet.post("/api/docker/action", ["id": c.id, "action": action])
+                guard let id = c.containerID else { return }
+                try await ModelsNet.post("/api/docker/action", ["id": id, "action": action])
             }
         }
         if action == "remove" {
@@ -373,14 +392,59 @@ final class ModelsStore {
         }
     }
 
-    /// 能否按配方重建：本机 vLLM 部署，且模型还在本机的 Hugging Face 缓存里
+    /// 模型在本机的 Hugging Face 缓存里（下载完成）
+    func isLocalModel(_ model: String?) -> Bool {
+        model.map { m in vllmLocal.contains { $0.id == m && $0.isComplete } } == true
+    }
+
+    /// 能否按配方重建：本机 vLLM 部署（有容器），且模型还在本机的 Hugging Face 缓存里
     func canRestartWithRecipe(_ c: ModelsContainer) -> Bool {
-        c.engine != "tensorfold" && c.model.map { m in vllmLocal.contains { $0.id == m && $0.isComplete } } == true
+        c.engine != "tensorfold" && c.containerID != nil && isLocalModel(c.model)
     }
 
     func restartWithRecipe(_ c: ModelsContainer) {
+        guard let m = c.model, let id = c.containerID else { return }
+        sheet = .vllmRestart(model: m, id: id, name: c.nameText)
+    }
+
+    /// 这个模型已经在本机部署着（有容器、不在部署中）：部署表单绑定到它，应用后按配方重建，而不是被服务器拒绝
+    func boundDeployment(_ model: String) -> ModelsContainer? {
+        vllmDeployments.first { $0.model == model && $0.containerID != nil && $0.deploy?.isActive != true }
+    }
+
+    /// 失败的部署：编辑配方（容器还在运行就绑定到它，否则部署表单自己找）
+    func editRecipe(_ c: ModelsContainer) {
         guard let m = c.model else { return }
-        sheet = .vllmRestart(model: m, id: c.id, name: c.nameText)
+        if c.isRunning, let id = c.containerID {
+            sheet = .vllmRestart(model: m, id: id, name: c.nameText)
+        } else {
+            sheet = .vllmDeploy(m)
+        }
+    }
+
+    /// 进行中的部署：取消（删掉新容器，替换时恢复旧的）；已结束的：从列表里去掉
+    func deployCancel(_ c: ModelsContainer, ask: Bool) {
+        let name = c.nameText
+        let run: () -> Void = { [self] in
+            Task {
+                do { try await ModelsNet.post("/api/vllm/deploy-cancel", ["name": name]) } catch { Toasts.shared.error(error) }
+                await loadVLLMStatus()
+            }
+        }
+        if ask {
+            confirm = ModelsConfirmation(title: "Cancel Deploying \(c.modelText)?",
+                                         message: "The new container is removed. When it was replacing a deployment, the previous one is restored.",
+                                         button: "Stop Deploying") { run() }
+        } else {
+            run()
+        }
+    }
+
+    /// 失败详情：保存的日志尾（只读分享看不到日志时退回一行原因）
+    func showDeployLog(_ c: ModelsContainer) {
+        guard let e = c.deploy?.error else { return }
+        let text = [e.log, e.detail].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+        sheet = .logs(.snapshot(name: c.nameText, text: text, containerID: c.containerID))
     }
 
     /// 截图 / 调试：open Spark.app --args -modelsSheet deploy [-modelsSheetModel org/repo]
@@ -402,7 +466,7 @@ final class ModelsStore {
         case "tf": sheet = .tfDeploy(tf?.recommended ?? "")
         case "remote": sheet = .remoteDeploy(engine: "vllm", model: "")
         case "token": sheet = .hfToken
-        case "logs": if let c = vllm?.deployments?.first { sheet = .logs(.container(id: c.id, name: c.nameText)) }
+        case "logs": if let c = vllm?.deployments?.first, let id = c.containerID { sheet = .logs(.container(id: id, name: c.nameText)) }
         case "confirm": if let m = hfLocal.first { hfDelete(m.id) }
         default: break
         }

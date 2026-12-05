@@ -225,7 +225,6 @@ struct MemoryCard: View {
         switch s.kind {
         case .model: return [Color.accentColor, .teal, .indigo, .cyan, .mint][i % 5]
         case .other: return .gray
-        case .cache: return .gray.opacity(0.45)
         case .free: return .gray.opacity(0.15)
         }
     }
@@ -234,8 +233,7 @@ struct MemoryCard: View {
         switch s.kind {
         case .model: s.name
         case .other: String(localized: "Other apps")
-        case .cache: String(localized: "Cache")
-        case .free: String(localized: "Free")
+        case .free: String(localized: "Available")
         }
     }
 
@@ -271,10 +269,23 @@ struct MemoryCard: View {
                         Text(Fmt.gb(s.bytes) + " GB").monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
-                HStack {
-                    Text("Swap").foregroundStyle(.secondary)
-                    Spacer()
-                    Text("\(Fmt.gb(stats.mem?.swapUsed)) / \(Fmt.gb(stats.mem?.swapTotal)) GB").monospacedDigit().foregroundStyle(.secondary)
+                // 文件缓存已经算在"可用"里（程序要内存时系统会释放），只注明大小
+                if let cache = stats.mem?.cached, cache > 0 {
+                    HStack(spacing: 7) {
+                        Color.clear.frame(width: 9, height: 9)
+                        Text("incl. cache")
+                        Spacer(minLength: 6)
+                        Text(Fmt.gb(cache) + " GB").monospacedDigit()
+                    }
+                    .foregroundStyle(.tertiary)
+                    .help("File cache counted in Available; the system frees it when apps need memory.")
+                }
+                if let swap = stats.mem?.swapTotal, swap > 0 {
+                    HStack {
+                        Text("Swap").foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(Fmt.gb(stats.mem?.swapUsed)) / \(Fmt.gb(swap)) GB").monospacedDigit().foregroundStyle(.secondary)
+                    }
                 }
             }
             .font(.callout)
@@ -501,12 +512,20 @@ struct QuickActionsCard: View {
             .padding(.horizontal, 12)
             .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: Radius.inner, style: .continuous))
 
-            HStack(spacing: 10) {
-                Button { ask = .reboot } label: { Label("Restart", systemImage: "arrow.clockwise").frame(maxWidth: .infinity) }
-                Button(role: .destructive) { ask = .poweroff } label: { Label("Shut Down", systemImage: "power").frame(maxWidth: .infinity) }
+            // 电源：重启 / 关机收在一个菜单里（和网页版的 Power 一致），选了还要确认
+            Menu {
+                Button { ask = .reboot } label: { Label("Restart…", systemImage: "arrow.clockwise") }
+                Button(role: .destructive) { ask = .poweroff } label: { Label("Shut Down…", systemImage: "power") }
+            } label: {
+                Label("Power", systemImage: "power")
             }
+            .menuStyle(.button)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
             .controlSize(.large)
+            .frame(maxWidth: .infinity)
             .disabled(!ctl)
+            .help("Restart or shut down the Spark")
             if !ctl {
                 Text("To enable these controls, run install-power-control.sh once on the Spark.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -809,6 +828,7 @@ struct PortBadges: View {
 struct ContainersCard: View {
     let stats: Stats
     var open: () -> Void
+    static let limit = 12
     var body: some View {
         let running = (stats.containers ?? []).filter { $0.state == "running" }
         Card(title: "Running Containers", symbol: "shippingbox") {
@@ -816,7 +836,8 @@ struct ContainersCard: View {
         } content: {
             if running.isEmpty { EmptyNote(text: "No running containers") }
             VStack(spacing: 0) {
-                ForEach(running) { c in
+                // 只列前 12 个，剩下的给个数（完整列表在 Docker 页），和网页版一致
+                ForEach(running.prefix(Self.limit)) { c in
                     HStack(spacing: 8) {
                         StatusDot(state: .ok)
                         Text(c.name ?? c.id).lineLimit(1)
@@ -826,6 +847,14 @@ struct ContainersCard: View {
                     }
                     .font(.callout)
                     .padding(.vertical, 6)
+                }
+                if running.count > Self.limit {
+                    Button("\(running.count - Self.limit) More", action: open)
+                        .buttonStyle(.link)
+                        .font(.callout)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 6)
+                        .help("Show all containers")
                 }
             }
         }

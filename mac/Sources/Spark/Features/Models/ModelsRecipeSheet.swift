@@ -7,10 +7,11 @@ import SwiftUI
 enum ModelsRecipeMode: Equatable {
     case deploy                               // 部署（可选模型）
     case recipe                               // 查看 / 保存配方
-    case restart(id: String, name: String)    // 按配方重建运行中的部署
-
-    var replaceID: String? { if case .restart(let id, _) = self { id } else { nil } }
+    case restart(id: String, name: String)    // 按配方重建这个部署（保留端口和模型名）
 }
+
+/// 表单绑定的已有部署：应用后按配方重建它（不是新建）
+struct ModelsReplaceTarget: Equatable { let id: String; let name: String }
 
 struct ModelsVLLMDeploySheet: View {
     @Bindable var store: ModelsStore
@@ -30,10 +31,23 @@ struct ModelsVLLMDeploySheet: View {
     @State private var busy = false
     @State private var error: String?
     @State private var confirmRestart = false
+    @State private var replace: ModelsReplaceTarget?
+    @State private var image = ""                 // 配方指定的镜像；空 = 自动
+    @State private var imageSeq = 0               // 换镜像时的请求序号：迟到的旧回答丢掉
+    @State private var follow: Follow?            // 部署已开始：表单里跟进进度
     @FocusState private var argsFocused: Bool
+    @FocusState private var imageFocused: Bool
+
+    struct Follow {
+        let name: String
+        let port: Int?
+        let replaced: Bool
+        var deploy: ModelsDeploy?
+        var done: String?            // 结束时的一句话（就绪 / 已取消）
+        var finished = false
+    }
 
     private var candidates: [ModelsHFLocal] { store.vllmLocal.filter(\.isComplete) }
-    private var engineReady: Bool { store.vllm?.present == true }
     private var schema: ModelsRecipeView.Schema? { view?.schema }
     private var chat: Bool { view?.isChat == true }
     private var opts: VLLMArgs.Options { VLLMArgs.parse(args) }
@@ -41,19 +55,14 @@ struct ModelsVLLMDeploySheet: View {
     private var isCustom: Bool { view?.saved != nil }
 
     private var title: String {
-        switch mode {
-        case .deploy: "Deploy with vLLM"
-        case .recipe: "Deployment Recipe"
-        case .restart: "Restart with Recipe"
-        }
+        mode == .deploy && replace == nil ? "Deploy with vLLM" : "Deployment Recipe"
     }
     private var confirmTitle: String {
-        switch mode {
-        case .deploy: "Deploy"
-        case .recipe: "Save Recipe"
-        case .restart: "Restart"
-        }
+        if mode == .recipe { return "Save Recipe" }
+        return replace != nil ? "Apply & Restart" : "Deploy"
     }
+    /// 部署进行中（表单在跟进）：不能再点部署
+    private var following: Bool { follow.map { !$0.finished } ?? false }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -69,31 +78,28 @@ struct ModelsVLLMDeploySheet: View {
                         }
                     }
                 }
+                .onChange(of: follow?.name) {
+                    // 部署开始：进度在表单最上面
+                    Task { @MainActor in proxy.scrollTo("recipe-follow", anchor: .top) }
+                }
         }
     }
 
     private var frame: some View {
-        ModelsSheetFrame(title: title, subtitle: mode == .deploy ? nil : model, confirm: confirmTitle,
-                         confirmDisabled: model.isEmpty || view == nil || loading || (mode != .recipe && !engineReady),
-                         busy: busy, width: 580, height: 760, onConfirm: confirm) {
+        ModelsSheetFrame(title: title, subtitle: mode == .deploy && replace == nil ? nil : model, confirm: confirmTitle,
+                         confirmDisabled: model.isEmpty || view == nil || loading || following,
+                         busy: busy, cancelTitle: follow != nil ? "Close" : "Cancel", width: 580, height: 760, onConfirm: confirm) {
             if mode != .recipe {
                 Button("Save Recipe") { save(close: false) }
-                    .disabled(view == nil || loading || busy)
+                    .disabled(view == nil || loading || busy || following)
                     .help("Save these settings as this model's recipe without deploying")
             }
         } content: {
+            if let follow { followSection(follow) }
             headerSection
-            if !engineReady && mode != .recipe {
-                Section {
-                    ModelsFormMessage(text: "The vLLM engine (\(store.vllm?.image ?? "container image")) is not downloaded yet.", isError: true)
-                    Button("Download Engine") { store.pullVLLMEngine() }
-                        .disabled(store.vllmEngineJob != nil)
-                }
-            }
             if let v = view {
-                if let fixes = v.fixes, !fixes.isEmpty {
-                    Section { ModelsFormMessage(text: "Tool calling was added automatically: " + fixes.joined(separator: ", ")) }
-                }
+                messagesSection(v)
+                engineSection(v)
                 if chat && hasFeatures { featuresSection }
                 performanceSection(v)
                 advancedSection(v)
@@ -106,9 +112,11 @@ struct ModelsVLLMDeploySheet: View {
             model = initial.isEmpty ? (candidates.first?.id ?? "") : initial
         }
         .task(id: model) { await load() }
+        .task(id: follow?.name) { await followDeploy() }
         .onChange(of: argsFocused) { _, focused in if !focused { textChanged(final: true) } }
+        .onChange(of: imageFocused) { _, focused in if !focused { imageChanged() } }
         .alert(restartQuestion, isPresented: $confirmRestart) {
-            Button("Restart") { deploy() }
+            Button("Apply & Restart") { deploy() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The model is unloaded and loaded again, which takes a few minutes. Its port and model name stay the same.")
@@ -116,8 +124,7 @@ struct ModelsVLLMDeploySheet: View {
     }
 
     private var restartQuestion: String {
-        if case .restart(_, let name) = mode { return "Restart \(name) with This Recipe?" }
-        return ""
+        "Recreate \(replace?.name ?? model) from This Recipe?"
     }
 
     // MARK: 模型 + 配方状态
@@ -163,6 +170,91 @@ struct ModelsVLLMDeploySheet: View {
             .foregroundStyle(.secondary)
         }
         .id("recipe-top")
+    }
+
+    // MARK: 部署进度（部署开始后表单里跟着显示，直到就绪或失败）
+
+    @ViewBuilder private func followSection(_ f: Follow) -> some View {
+        Section {
+            if let d = f.deploy, d.step == "failed" {
+                if let e = d.error { ModelsDeployErrorBox(error: e) } else { ModelsFormMessage(text: "Failed", isError: true) }
+            } else if let done = f.done {
+                Label(done, systemImage: f.deploy?.step == "cancelled" ? "xmark.circle" : "checkmark.circle.fill")
+                    .symbolRenderingMode(.multicolor)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let d = f.deploy {
+                ModelsDeployDetail(deploy: d, showStep: true)
+                Text("You can close this window — the deployment card shows the same progress.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Starting…").foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text(f.replaced ? "Recreating" : "Deploying")
+        }
+        .id("recipe-follow")
+    }
+
+    // MARK: 配方说明：自动补上的工具调用、部署时会做的调整、需要你决定的提醒（比如模型自带代码）
+
+    @ViewBuilder private func messagesSection(_ v: ModelsRecipeView) -> some View {
+        let warns = (v.notes ?? []).filter { $0.hasPrefix("warn:") }.map { String($0.dropFirst(5)) }
+        let adapt = v.adapt ?? []
+        if !(v.fixes ?? []).isEmpty || !adapt.isEmpty || !warns.isEmpty {
+            Section {
+                if let fixes = v.fixes, !fixes.isEmpty {
+                    ModelsFormMessage(text: "Tool calling was added automatically: " + fixes.joined(separator: ", "))
+                }
+                if !adapt.isEmpty {
+                    ModelsFormMessage(text: "Adjusted for this GPU / image at deploy time: " + adapt.map(ModelsDeployText.fix).joined(separator: ", "))
+                }
+                ForEach(warns, id: \.self) { ModelsFormMessage(text: $0, isError: true) }
+            }
+        }
+    }
+
+    // MARK: 引擎：镜像（留空 = 自动挑选）
+
+    @ViewBuilder private func engineSection(_ v: ModelsRecipeView) -> some View {
+        let im = v.image
+        let cur = v.effective?.image ?? ""
+        let why = cur.isEmpty ? ModelsDeployText.imageWhy(im?.why) : ModelsDeployText.imageWhy("recipe")
+        let line = (cur.isEmpty ? "Automatic: " : "") + ModelsDeployText.shortImage(im?.image ?? cur) + " — " + why
+            + (im?.vllm.map { " · vLLM \($0)" } ?? "") + (im?.local == false ? " · not downloaded yet — downloaded when you deploy" : "")
+        Section("Engine") {
+            LabeledContent {
+                HStack(spacing: 6) {
+                    TextField("vLLM Image", text: $image, prompt: Text("Automatic"))
+                        .labelsHidden()
+                        .font(.callout.monospaced())
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 210)
+                        .focused($imageFocused)
+                        .onSubmit { imageChanged() }
+                    Menu {
+                        Button("Automatic") { image = ""; imageChanged() }
+                        let refs = v.images ?? []
+                        if !refs.isEmpty {
+                            Divider()
+                            ForEach(refs, id: \.self) { r in Button(r) { image = r; imageChanged() } }
+                        }
+                    } label: {
+                        Image(systemName: "chevron.up.chevron.down").accessibilityLabel("Local Images")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Choose a local vLLM image")
+                }
+            } label: {
+                Text("vLLM Image")
+                Text(line)
+            }
+            .help("Leave empty to choose automatically: a local image whose model registry supports this model, else the image named by the official vLLM recipe or README, else vllm/vllm-openai:latest. Any image with vLLM works.\n" + (im?.image ?? ""))
+        }
     }
 
     // MARK: 功能
@@ -411,10 +503,17 @@ struct ModelsVLLMDeploySheet: View {
         view = nil
         loading = true
         loadError = nil
+        imageSeq += 1
+        // 绑定的部署：从部署行打开的就是那个；否则这个模型已经在本机部署着时绑定到它（应用后重建它，而不是被拒绝）
+        if case .restart(let id, let name) = mode {
+            replace = ModelsReplaceTarget(id: id, name: name)
+        } else {
+            replace = store.boundDeployment(model).flatMap { c in c.containerID.map { ModelsReplaceTarget(id: $0, name: c.nameText) } }
+        }
         defer { loading = false }
         do {
             var path = "/api/vllm/recipe?model=\(ModelsNet.q(model))"
-            if let id = mode.replaceID { path += "&replace=\(ModelsNet.q(id))" }
+            if let id = replace?.id { path += "&replace=\(ModelsNet.q(id))" }
             let v: ModelsRecipeView = try await ModelsNet.get(path)
             guard !Task.isCancelled else { return }
             render(v)
@@ -423,8 +522,36 @@ struct ModelsVLLMDeploySheet: View {
         }
     }
 
+    /// 换了镜像：按那个镜像重新检查（解析器列表、说明、部署时的调整），保留正在编辑的参数
+    private func imageChanged() {
+        let want = image.trimmingCharacters(in: .whitespaces)
+        guard let v = view, want != (v.effective?.image ?? "") else { return }
+        imageSeq += 1
+        let seq = imageSeq, repo = model
+        Task {
+            do {
+                var path = "/api/vllm/recipe?model=\(ModelsNet.q(repo))&image=\(ModelsNet.q(want))"
+                if let id = replace?.id { path += "&replace=\(ModelsNet.q(id))" }
+                let n: ModelsRecipeView = try await ModelsNet.get(path)
+                // 已经换了别的镜像 / 换了模型 / 关掉了：丢掉这个迟到的回答
+                guard seq == imageSeq, repo == model, image.trimmingCharacters(in: .whitespaces) == want, var cur = view else { return }
+                cur.schema = n.schema
+                cur.notes = n.notes
+                cur.image = n.image
+                cur.adapt = n.adapt
+                cur.images = n.images
+                cur.effective?.image = n.effective?.image
+                view = cur
+                textChanged(final: true)
+            } catch {
+                if seq == imageSeq { self.error = error.localizedDescription }
+            }
+        }
+    }
+
     private func render(_ v: ModelsRecipeView) {
         view = v
+        image = v.effective?.image ?? ""
         let r = v.effective
         gpuMem = r?.gpuMem ?? gpuMem
         args = r?.args ?? ""
@@ -445,21 +572,24 @@ struct ModelsVLLMDeploySheet: View {
             "max_num_seqs": num(seqs),
             "args": args.replacingOccurrences(of: #"\s*\n\s*"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces),
             "env": envDict,
+            "image": image.trimmingCharacters(in: .whitespaces),
         ]
     }
 
     private func request(_ extra: [String: Any]) -> [String: Any] {
         var b: [String: Any] = ["model": model]
-        if let id = mode.replaceID { b["replace"] = id }
+        if let id = replace?.id { b["replace"] = id }
         return b.merging(extra) { _, new in new }
     }
 
     private func confirm() {
         textChanged(final: true)
-        switch mode {
-        case .recipe: save(close: true)
-        case .restart: confirmRestart = true
-        case .deploy: deploy()
+        if mode == .recipe {
+            save(close: true)
+        } else if replace != nil {
+            confirmRestart = true
+        } else {
+            deploy()
         }
     }
 
@@ -502,18 +632,55 @@ struct ModelsVLLMDeploySheet: View {
         Task {
             do {
                 let data = try await ModelsNet.post("/api/vllm/deploy", request(["recipe": recipeBody(), "save": true]))
-                let port = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["port"] as? Int
-                if mode.replaceID != nil {
-                    Toasts.shared.show(port.map { "Recreated on port \($0). Loading takes a few minutes — watch Logs." } ?? "Recreated", seconds: 6)
-                } else {
-                    Toasts.shared.show(port.map { "Deployed — loading the model. API on the Spark: \(SparkAPI.localEndpoint($0))/v1" } ?? "Deployed", seconds: 6)
-                }
-                await store.loadVLLM()
-                dismiss()
+                let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                // 部署在后台进行（选镜像、拉取、启动、失败时自动修正重试）：表单里跟进，关掉也行
+                follow = Follow(name: obj?["name"] as? String ?? "", port: obj?["port"] as? Int, replaced: replace != nil)
             } catch {
                 self.error = error.localizedDescription
             }
             busy = false
+        }
+    }
+
+    /// 每 2 秒读一次部署状态，直到就绪 / 失败 / 取消（和网页版 depFollow 一致）
+    private func followDeploy() async {
+        guard let name = follow?.name, follow?.finished == false else { return }
+        while !Task.isCancelled {
+            guard let st = await store.loadVLLMStatus() else {
+                try? await Task.sleep(for: .seconds(3))
+                continue
+            }
+            guard var f = follow, f.name == name else { return }
+            let d = (st.deployments ?? []).first { $0.name == name }?.deploy
+            f.deploy = d
+            let port = f.port.map(String.init) ?? "?"
+            switch d?.step {
+            case nil:
+                f.finished = true
+                f.done = f.replaced ? "Recreated on port \(port). Loading takes a few minutes — watch Logs."
+                                    : "Deployed on port \(port). Loading can take a few minutes — watch Logs."
+            case "ready":
+                f.finished = true
+                let fx = (d?.visibleFixes ?? []).map(ModelsDeployText.fix)
+                f.done = "Ready on port \(port)." + (fx.isEmpty ? "" : "\nAuto-fixed: " + fx.joined(separator: ", "))
+            case "failed":
+                f.finished = true
+            case "cancelled":
+                f.finished = true
+                f.done = "Cancelled"
+            default:
+                break
+            }
+            follow = f
+            if f.finished {
+                Task { await store.loadVLLM() }
+                if d?.step == "ready" {   // 就绪：稍等一下自动关掉
+                    try? await Task.sleep(for: .seconds(2.5))
+                    if !Task.isCancelled { dismiss() }
+                }
+                return
+            }
+            try? await Task.sleep(for: .seconds(2))
         }
     }
 
@@ -535,6 +702,8 @@ struct ModelsVLLMDeploySheet: View {
         case "readme": "Parser: from the model README"
         case "template": "Parser: from the chat template"
         case "base": "Parser: from the base model README"
+        case "official": "Parser: from the official vLLM recipe"
+        case "fallback": "Parser: generic fallback — no parser is known for this model"
         default: "Parser: guessed from the model name"
         }
     }
@@ -589,7 +758,18 @@ struct ModelsVLLMDeploySheet: View {
         switch src {
         case "readme-spark": "Settings from the model README's DGX / RTX Spark configuration, checked against this vLLM version."
         case "readme": "Settings from the model README's vLLM command, checked against this vLLM version."
+        case "official": "Settings from the official vLLM recipe (recipes.vllm.ai), checked against the chosen image and this GPU."
         default: "Settings inferred from the model files (chat template, config)."
+        }
+    }
+
+    private func noteSymbol(_ kind: String) -> String {
+        switch kind {
+        case "skip": "slash.circle"
+        case "warn": "exclamationmark.triangle"
+        case "fix": "arrow.triangle.2.circlepath"
+        case "info": "info.circle"
+        default: "checkmark.circle"
         }
     }
 
@@ -600,8 +780,8 @@ struct ModelsVLLMDeploySheet: View {
         Label {
             Text(text).font(.caption.monospaced())
         } icon: {
-            Image(systemName: kind == "skip" ? "slash.circle" : kind == "warn" ? "exclamationmark.triangle" : "checkmark.circle")
-                .foregroundStyle(kind == "warn" ? .orange : kind == "skip" ? .secondary : .green)
+            Image(systemName: noteSymbol(kind))
+                .foregroundStyle(kind == "warn" ? .orange : kind == "skip" || kind == "info" ? .secondary : kind == "fix" ? Color.accentColor : .green)
         }
     }
 }

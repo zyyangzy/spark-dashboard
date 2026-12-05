@@ -41,7 +41,8 @@ struct ModelsRootView: View {
             while !Task.isCancelled {
                 await store.reload(store.engine)
                 if first { first = false; store.openDebugSheet() }
-                try? await Task.sleep(for: .seconds(5))
+                // 有进行中的部署 / 正在探测的镜像：3 秒一次（和网页版一致）
+                try? await Task.sleep(for: .seconds(store.engine == .vllm && store.vllmBusy ? 3 : 5))
             }
         }
         // 搜索：输入停顿 350 ms 后自动搜索；空搜索显示热门
@@ -146,7 +147,8 @@ struct ModelsRootView: View {
         case .vllm:
             guard let v = store.vllm else { return "" }
             let running = store.vllmDeployments.filter(\.isRunning).count
-            return (v.present == true ? "Engine ready" : "Engine not downloaded") + " · \(running) running"
+            let deploying = store.vllmDeployments.filter { $0.deploy?.isActive == true }.count
+            return (v.hasEngine ? "Engine ready" : "Engine not downloaded") + " · \(running) running" + (deploying > 0 ? " · \(deploying) deploying" : "")
         case .tensorfold:
             guard let t = store.tf else { return "" }
             let running = store.tfDeployments.filter(\.isRunning).count

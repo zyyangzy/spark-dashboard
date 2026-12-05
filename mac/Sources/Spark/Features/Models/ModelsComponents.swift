@@ -124,7 +124,15 @@ struct ModelsCallout<Actions: View>: View {
 struct ModelsContainerStatus: View {
     let c: ModelsContainer
     var body: some View {
-        if !c.isRunning {
+        if let d = c.deploy, d.isActive {
+            StatusLabel(text: d.stepTitle, state: .busy)
+        } else if c.deploy?.step == "failed" {
+            StatusLabel(text: "Failed", state: .bad)
+        } else if let p = c.problem {
+            StatusLabel(text: p.loop == true ? "Crash Loop" : "Exited with Error", state: .bad).help(p.detail ?? "")
+        } else if c.deploy?.step == "cancelled" {
+            StatusLabel(text: "Cancelled", state: .off)
+        } else if !c.isRunning {
             StatusLabel(text: "Stopped", state: .off)
         } else if c.ready == true {
             StatusLabel(text: "Ready", state: .ok)
@@ -346,10 +354,12 @@ struct ModelsLogsSheet: View {
             }
             Divider()
             HStack {
-                Text("Last 300 lines").font(.callout).foregroundStyle(.secondary)
+                Text(showingSnapshot ? "Log saved when the deploy failed" : "Last 300 lines").font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Button("Refresh") { Task { await load() } }
-                    .keyboardShortcut("r")
+                if hasLiveSource {   // 没有容器的失败快照：不能刷新（否则会显示别的模型的日志）
+                    Button("Refresh") { Task { await load() } }
+                        .keyboardShortcut("r")
+                }
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
@@ -357,7 +367,21 @@ struct ModelsLogsSheet: View {
         }
         .frame(minWidth: 760, idealWidth: 880, minHeight: 460, idealHeight: 560)
         .navigationTitle(source.title)
-        .task { await load() }
+        .task {
+            if case .snapshot(_, let snap, _) = source {
+                text = snap
+                showingSnapshot = true
+            } else {
+                await load()
+            }
+        }
+    }
+
+    @State private var showingSnapshot = false
+
+    private var hasLiveSource: Bool {
+        if case .snapshot(_, _, let cid) = source { return cid != nil }
+        return true
     }
 
     private func load() async {
@@ -368,6 +392,10 @@ struct ModelsLogsSheet: View {
             switch source {
             case .container(let id, _): l = try await ModelsNet.get("/api/docker/logs?id=\(ModelsNet.q(id))")
             case .remote(let id): l = try await ModelsNet.get("/api/remote/logs?id=\(ModelsNet.q(id))")
+            case .snapshot(_, _, let cid):
+                guard let cid else { return }
+                l = try await ModelsNet.get("/api/docker/logs?id=\(ModelsNet.q(cid))")
+                showingSnapshot = false
             }
             text = l.logs ?? ""
         } catch {

@@ -60,7 +60,8 @@ struct ModelsOllamaTag: Decodable, Identifiable, Hashable {
 }
 
 struct ModelsContainer: Decodable, Identifiable {
-    var id: String
+    /// Docker 容器 id；还没有容器的部署（选镜像 / 拉取中）为 nil
+    var containerID: String?
     var name: String?
     var image: String?
     var state: String?
@@ -72,20 +73,137 @@ struct ModelsContainer: Decodable, Identifiable {
     var ready: Bool?
     var toolsOk: Bool?       // vLLM 聊天模型是否带工具调用参数启动；nil = 不适用
     var toolsWhy: String?
+    var deploy: ModelsDeploy?          // 面板发起的部署：进度 / 失败原因（自愈部署）
+    var problem: ModelsDeployError?    // 不是面板在部署、但容器反复重启或出错退出
 
+    enum CodingKeys: String, CodingKey {
+        case containerID = "id"
+        case name, image, state, status, created, ports, engine, model, ready, toolsOk, toolsWhy, deploy, problem
+    }
+
+    var id: String { containerID ?? "deploy-" + (name ?? model ?? "") }
     var isRunning: Bool { state == "running" }
-    var lacksTools: Bool { toolsOk == false }
+    var lacksTools: Bool { toolsOk == false && deploy?.isActive != true }
     var port: Int? { ports?.first }
     var endpoint: String { port.map { SparkAPI.localEndpoint($0) + "/v1" } ?? "–" }
     var modelText: String { model ?? name ?? id }
-    var nameText: String { name ?? id }
-    var statusRank: Int { !isRunning ? 2 : ready == true ? 0 : 1 }
+    var nameText: String { name ?? containerID ?? "" }
+    var statusRank: Int {
+        if deploy?.isActive == true { return 1 }
+        if deploy?.step == "failed" || problem != nil { return 3 }
+        return !isRunning ? 2 : ready == true ? 0 : 1
+    }
+    /// 表格下面要不要给它一张部署卡片：进行中、失败 / 取消、有自动修正 / 恢复结果 / 提醒，或容器出了问题
+    /// （网页版每个部署行下面都有一行；已就绪且没什么可说的就不占地方）
+    var hasDeployInfo: Bool {
+        guard let d = deploy else { return problem != nil }
+        return d.isActive || d.step == "failed" || (d.step == "cancelled" && containerID == nil) || !d.visibleFixes.isEmpty
+            || d.restoreError != nil || (d.restored == true && d.step != "ready") || !(d.warnings ?? []).isEmpty
+    }
+}
+
+/// /api/vllm/status 里每个部署的 deploy：步骤、尝试次数、镜像、自动修正、失败原因
+struct ModelsDeploy: Decodable {
+    var id: String?
+    var name: String?
+    var model: String?
+    var port: Int?
+    var image: String?
+    var imageWhy: String?
+    var step: String?
+    var progress: Progress?
+    var attempt: Int?
+    var maxAttempts: Int?
+    var fixes: [ModelsDeployFix]?
+    var error: ModelsDeployError?
+    var active: Bool?
+    var replacing: Bool?
+    var restoreError: String?
+    var oldName: String?
+    var restored: Bool?
+    var warnings: [String]?
+
+    struct Progress: Decodable { var pct: Double?; var completed: Double?; var total: Double?; var detail: String? }
+
+    var isActive: Bool { active == true }
+    /// 拉镜像按字节、加载权重按分片
+    var percent: Int? {
+        if let p = progress?.pct { return Int(p.rounded()) }
+        if let t = progress?.total, t > 0 { return Int((100 * (progress?.completed ?? 0) / t).rounded()) }
+        return nil
+    }
+    var visibleFixes: [ModelsDeployFix] { (fixes ?? []).filter { $0.code != "tools" } }
+    var stepTitle: String { ModelsDeployText.step(step) + (percent.map { " \($0)%" } ?? "") }
+}
+
+/// 自动修正（部署时按 GPU / 镜像调整的参数）；from / to 可能是数字、字符串或 null
+struct ModelsDeployFix: Decodable {
+    var code: String?
+    var flag: String?
+    var from: ModelsLooseValue?
+    var to: ModelsLooseValue?
+    var text: String?
+    var why: String?
+}
+
+/// 部署失败 / 容器问题：code + 一行原因 + 日志尾（只读分享链接看不到日志）+ 额外信息（内存、镜像）
+struct ModelsDeployError: Decodable {
+    var code: String?
+    var detail: String?
+    var log: String?
+    var loop: Bool?
+    var info: Info?
+    struct Info: Decodable {
+        var kind: String?
+        var needGb: ModelsLooseValue?
+        var availGb: ModelsLooseValue?
+        var using: [String]?
+        var image: String?
+    }
+}
+
+/// 数字或字符串都能解码（服务器的 from / to、need_gb 等字段类型不固定）
+struct ModelsLooseValue: Decodable {
+    var number: Double?
+    var string: String?
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { return }
+        if let b = try? c.decode(Bool.self) { string = b ? "on" : "off"; return }
+        if let d = try? c.decode(Double.self) { number = d; return }
+        string = try? c.decode(String.self)
+    }
+    var text: String? {
+        if let string { return string.isEmpty ? nil : string }
+        guard let number else { return nil }
+        return number == number.rounded() ? String(Int(number)) : number.formatted(.number.precision(.fractionLength(0...2)))
+    }
+}
+
+/// 本机的 vLLM 镜像和能力探测结果（引擎卡片）
+struct ModelsVLLMImage: Decodable, Identifiable {
+    var ref: String
+    var tags: [String]?
+    var imageID: String?
+    var created: Double?
+    var ngc: Bool?
+    var size: Double?
+    var vllm: String?
+    var transformers: String?
+    var archs: Int?
+    var probing: Bool?
+    var error: String?
+    enum CodingKeys: String, CodingKey { case ref, tags, imageID = "id", created, ngc, size, vllm, transformers, archs, probing, error }
+    var id: String { ref }
 }
 
 struct ModelsVLLMStatus: Decodable {
     var image: String?
     var present: Bool?
+    var images: [ModelsVLLMImage]?
     var deployments: [ModelsContainer]?
+    /// 有本地 vLLM 镜像（旧版服务器没有 images：退回 present）
+    var hasEngine: Bool { images.map { !$0.isEmpty } ?? (present == true) }
 }
 
 struct ModelsTFStatus: Decodable {
@@ -244,8 +362,19 @@ struct ModelsRecipeView: Decodable {
     var warn: Warn?
     var notes: [String]?
     var source: String?
+    var adapt: [ModelsDeployFix]?     // 部署时按本机 GPU / 所选镜像会调整的参数
+    var image: ImageChoice?           // 自动挑选的镜像（或配方指定的）和原因
+    var images: [String]?             // 本地 vLLM 镜像的所有标签（镜像输入框的候选）
 
     var isChat: Bool { task == "chat" }
+
+    struct ImageChoice: Decodable {
+        var image: String?
+        var why: String?
+        var local: Bool?
+        var vllm: String?
+        var transformers: String?
+    }
 
     struct Schema: Decodable {
         var maxPos: Int?
@@ -287,6 +416,7 @@ struct ModelsRecipe: Decodable {
     var maxNumSeqs: Int?
     var args: String?
     var env: [String: String]?
+    var image: String?       // 配方指定的镜像；空 = 自动
 }
 
 struct ModelsRecommend: Decodable { var args: String? }

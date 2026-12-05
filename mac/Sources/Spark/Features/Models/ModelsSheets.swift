@@ -8,6 +8,8 @@ struct ModelsSheetFrame<Content: View, Leading: View>: View {
     let confirm: String
     var confirmDisabled = false
     var busy = false
+    /// 部署已经开始（表单只是在跟进进度）时叫 Close
+    var cancelTitle = "Cancel"
     var width: CGFloat = 520
     var height: CGFloat = 640
     let onConfirm: () -> Void
@@ -33,7 +35,7 @@ struct ModelsSheetFrame<Content: View, Leading: View>: View {
                 leading
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(cancelTitle, role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(confirm, action: onConfirm)
                     .buttonStyle(.borderedProminent)
