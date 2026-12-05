@@ -2444,6 +2444,7 @@ _homes = {}
 
 
 def write_json(path, data):
+    path = os.path.realpath(path)  # 状态文件可以是软链接（测试实例共用真实的 chats.json / projects.json）
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = f"{path}.{threading.get_ident()}.tmp"
     with open(tmp, "w") as f:
@@ -3110,7 +3111,7 @@ class Job:
         pp = data.get("params") or {}
         d["params"] = {"path": pp.get("path"), "name": pp.get("name"), "cwd": pp.get("cwd"), "instructions": pp.get("instructions") or "",
                        "redo": bool(pp.get("redo")), "include": pp.get("include") or [], "mode": pp.get("mode") or "merge",
-                       "count": pp.get("count") or {"mode": "auto"}, "source": pp.get("source") or "",
+                       "count": pp.get("count") or {"mode": "auto"}, "source": pp.get("source") or "", "dest": pp.get("dest"),
                        **{k: {x: y for x, y in (pp.get(k) or {}).items() if x != "acct"} for k in ("worker", "src", "to") if pp.get(k)}}
         return d
 
@@ -4308,8 +4309,10 @@ def seed_text(topic, human, agent, ctx_path, sources, mode="merge", source_title
 
 
 def ctx_slug(title, i):
-    s = re.sub(r"[^a-z0-9]+", "-", (title or "").lower()).strip("-")[:48].strip("-")
-    return s if len(s) >= 3 else f"topic-{i}"
+    """文件名：保留字母数字与中日韩文字（去掉冒号后的副标题），带序号防重名。"""
+    t = re.split(r"[:：]", title or "", maxsplit=1)[0]
+    s = re.sub(r"[^a-z0-9\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]+", "-", t.lower()).strip("-")[:40].strip("-")
+    return f"{i:02d}-{s}" if len(s) >= 2 else f"topic-{i}"
 
 
 def wait_session(s, timeout=900, need_turn=True):
@@ -4473,8 +4476,7 @@ def merge_start(body):
         if not first:
             raise ValueError("chat not found in this folder")
         pick = [first] + ([c for c in rows if c is not first and first.get("thread") and c.get("thread") == first["thread"]])
-        if any(c["active"] for c in pick):
-            raise ValueError("close this chat first")
+        # 正在运行的对话也能拆：读的是它的记录；完成后原对话不归档（还开着），由用户决定
     else:
         want = {(i.get("engine"), i.get("id")) for i in body.get("chats") or [] if isinstance(i, dict)}
         pick = [c for c in cand if (c["engine"], c["id"]) in want and not c["active"]]
@@ -4498,8 +4500,21 @@ def merge_start(body):
     # 重新合并：上一次合并出来的对话（没被选作输入的）在成功后归档为 superseded（可恢复）
     want_k = {(c["engine"], c["id"]) for c in pick}
     sup = [c for c in rows if c.get("merged_from") and (c["engine"], c["id"]) not in want_k and not c["active"]] if redo else []
+    dest = None
+    if mode == "split" and isinstance(body.get("dest"), dict) and (body["dest"].get("path") or "").strip():
+        # 拆出来的话题对话放到别的项目（可以是新建的项目 / 文件夹）
+        dp = norm_path(body["dest"]["path"].strip(), home)
+        if not re.fullmatch(r"/[\w./ +@-]{1,300}", dp):
+            raise ValueError("invalid destination folder")
+        if dp != path:
+            if is_unfiled(dp, home):
+                raise ValueError("pick a project folder as the destination")
+            project_edit({"target": target, "path": dp, "name": body["dest"].get("name") or "", "create": bool(body["dest"].get("create"))}, "add")
+            dest = dp
     proj = (read_json(PROJ_FILE, {}).get(target) or {}).get(path) or {}
-    j = Job("merge", target, {"path": path, "name": proj.get("name") or short_path(path, home), "instructions": extra, "redo": redo, "mode": mode,
+    dproj = (read_json(PROJ_FILE, {}).get(target) or {}).get(dest) or {} if dest else {}
+    j = Job("merge", target, {"path": path, "name": (dproj.get("name") or short_path(dest, home)) if dest else (proj.get("name") or short_path(path, home)),
+                              "dest": dest, "instructions": extra, "redo": redo, "mode": mode,
                               "count": count, "include": include, "source": pick[0]["title"] if mode == "split" else "",
                               "worker": {"engine": we, "acct": wacct, "account": acct_id(we, target, wacct), "model": model}})
     pick.sort(key=lambda c: c["mtime"])  # 最早的在前：段落编号和笔记都按时间顺序
@@ -4602,6 +4617,7 @@ def run_merge(job):
     d, target = job.data, job.data["target"]
     p = d["params"]
     path, worker, extra = p["path"], p["worker"], p.get("instructions") or ""
+    out_dir = p.get("dest") or path   # 拆分到别的项目时，新对话和助手上下文放在那里
     mode = p.get("mode") or "merge"
     split = mode == "split"
     spec = p.get("count") or {"mode": "auto"}
@@ -4706,7 +4722,11 @@ def run_merge(job):
         inc = set(p.get("include") or [])
         forced = {c["key"] for c in ok if c["key"] in inc or any(m["key"] in inc for m in c.get("members") or [])}
         items = [seg_item(s) for s in segs if owner[s["id"]]["key"] not in forced]
-        res = filter_segments(target, worker, path, name, items, job.check, extra, lang) if items else {}
+        if split and not extra.strip():  # 拆分单个对话：默认全部保留（话题本身就是用户要的），只有要求里说了才筛
+            res = {}
+        else:
+            fx = extra + ("\n- Keep every part unless the requirements above explicitly ask to drop it." if split else "")
+            res = filter_segments(target, worker, path, name, items, job.check, fx, lang) if items else {}
         for s in segs:
             if owner[s["id"]]["key"] in forced:
                 s.update(relevant=True, category="forced", reason="")
@@ -4906,12 +4926,12 @@ def run_merge(job):
         srcs = [{"key": owner[x]["key"], "title": owner[x]["title"], "agent": " + ".join(ENGINE_NAME.get(e, e) for e in chat_engines(owner[x])),
                  "date": date(owner[x]["mtime"]), "turns": byid[x]["turns"], "part": byid[x]["title"]} for x in t["segments"] if x in byid]
         if not t.get("context"):
-            r = hist_json(target, "context-write", path, ctx_slug(t["title"], i),
+            r = hist_json(target, "context-write", out_dir, ctx_slug(t["title"], i),
                           input=context_doc(t["title"], name, date(time.time()), srcs, t["agent"]))
-            t["context"] = posixpath.relpath(r["path"], path) if r.get("path", "").startswith(path.rstrip("/") + "/") else r.get("path")
+            t["context"] = posixpath.relpath(r["path"], out_dir) if r.get("path", "").startswith(out_dir.rstrip("/") + "/") else r.get("path")
             job.save()
         seed = seed_text(t["title"], t["human"], t["agent"], t["context"], srcs, mode, p.get("source") or "")
-        s, nid = start_chat(target, worker["engine"], worker["acct"], path, worker.get("model"), t["title"], seed)
+        s, nid = start_chat(target, worker["engine"], worker["acct"], out_dir, worker.get("model"), t["title"], seed)
         key = chat_key(worker["engine"], worker["account"], nid)
         t["chat"] = {"engine": worker["engine"], "account": worker["account"], "id": nid, "key": key}
         store_edit(META_FILE, target, key, {"title": t["title"], "merged_from": list(dict.fromkeys(x["key"] for x in srcs)),
@@ -4957,6 +4977,13 @@ def run_merge(job):
             continue
         for m in c.get("members") or [c]:
             if m.get("archived_done"):
+                continue
+            if any(x.native_id == m["id"] and x.target == target and x.status in LIVE for x in list(sessions.values())):
+                # 还开着的原对话（例如拆分正在用的这个对话）：不归档，只记下拆到了哪里
+                store_edit(META_FILE, target, m["key"], {"merged_into": into[c["key"]]})
+                d.setdefault("kept_open", []).append(m["key"])
+                m["archived_done"] = True
+                job.save()
                 continue
             f = {"archived": True, "at": time.time(), "reason": "merged", "merged_into": into[c["key"]]}
             if m["engine"] == "codex" and not m.get("native_archived"):

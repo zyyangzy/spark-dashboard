@@ -1113,6 +1113,8 @@
   .report-md blockquote { font-size: 13px; }
   @media (max-width: 600px) { .rp-b { padding: 2px 16px 22px; } .modal.sheet.report { height: calc(100dvh - 16px); } .rp-h { padding-left: 16px; } }
   .np-seg { margin: 4px 0 14px; }
+  .mg-dest { margin: 4px 0 10px; }
+  .mg-dest .mg-opts .np-f { flex: 1 1 180px; min-width: 0; }
   .np-f { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; font-size: 12px; color: var(--muted); }
   .np-f .ac-in { width: 100%; margin: 0; }
   .np-loc { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--card);
@@ -3097,7 +3099,7 @@ function chatMenu(anchor, c) {
   if (items.length) items.push({ sep: 1 });
   if (c.id) items.push({ v: "rename", label: L("Rename…", "重命名…") });
   if (c.id && ms.every(m => m.movable !== false && m.engine !== "antigravity")) items.push({ v: "move", label: L("Move to…", "移动到…") });
-  if (c.id && !ms.some(m => m.active)) items.push({ v: "split", label: L("Split…", "拆分…"), desc: L("One chat per topic", "每个话题一个对话") });
+  if (c.id) items.push({ v: "split", label: L("Split…", "拆分…"), desc: L("One chat per topic", "每个话题一个对话") });
   if (c.id && !ms.some(m => m.active)) items.push({ v: "archive", label: L("Archive", "归档"), desc: multi ? L(`In all ${ms.length} agents`, `在全部 ${ms.length} 个助手里`) : "" });
   const sids = ms.map(m => m.sid).filter(Boolean);
   if (sids.length) items.push({ v: "close", label: t("closeChat") });
@@ -3415,11 +3417,36 @@ async function mergeSheet(p, opts = {}) {
   let weng = engs.includes(S.engine) ? S.engine : engs[0], wmodel = S.draft.model[weng] || "";
   const xk = "spark.mgExtra:" + tg + ":" + p.path + (split ? ":split" : ""), ck = "spark.mgCount:" + tg + ":" + p.path + (split ? ":split" : "");
   let extra = localStorage.getItem(xk) || "", starting = false;
+  // 拆分：话题对话放在哪里（原位置 / 已有项目 / 新建项目）
+  const projs = (S.side[sideKey(tg)]?.projects || []).filter(x => x.path !== p.path);
+  const dk = "spark.splitDest:" + tg;
+  let dest = { mode: "here", path: "", name: "", parent: localStorage.getItem("spark.newProjParent:" + tg) || "~/Projects", folder: "", folderEdited: false };
+  const slug = v => v.trim().toLowerCase().replace(/[&]+/g, " ").replace(/[^\w.+@ -]+/g, "").trim().replace(/\s+/g, "-").replace(/-+/g, "-").slice(0, 60);
+  const destPath = () => dest.mode === "new" ? (dest.folder.trim() ? dest.parent.replace(/\/+$/, "") + "/" + dest.folder.trim() : "") : dest.mode === "proj" ? dest.path : "";
+  const destOk = () => dest.mode === "here" || (dest.mode === "proj" ? !!dest.path : !!destPath() && /^[\w.+@ -]+$/.test(dest.folder.trim()));
+  const destHtml = () => {
+    const here = p.unfiled || !projectOf(p.path) ? L("Unfiled (where it is now)", "未分类（原位置）") : L(`${p.name} (where it is now)`, `${p.name}（原位置）`);
+    return `<div class="mg-dest"><label class="np-f"><span>${esc(L("Put the Topic Chats In", "话题对话放到"))}</span><select class="mg-sel" data-dest>` +
+      `<option value="here" ${dest.mode === "here" ? "selected" : ""}>${esc(here)}</option>` +
+      (projs.length ? `<optgroup label="${esc(L("Projects", "项目"))}">${projs.map(x => `<option value="p:${esc(x.path)}" ${dest.mode === "proj" && dest.path === x.path ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</optgroup>` : "") +
+      `<option value="new" ${dest.mode === "new" ? "selected" : ""}>${esc(L("New Project…", "新建项目…"))}</option></select></label>` +
+      (dest.mode === "new" ? `<div class="mg-opts"><label class="np-f"><span>${esc(L("Project Name", "项目名称"))}</span><input class="ac-in" data-dest-name value="${esc(dest.name)}" placeholder="${esc(L("e.g. Develop & Maintain", "例如：Develop & Maintain"))}" spellcheck="false" autocomplete="off"></label>` +
+        `<label class="np-f"><span>${esc(L("Folder Name", "文件夹名"))}</span><input class="ac-in" data-dest-folder value="${esc(dest.folder)}" placeholder="develop-maintain" spellcheck="false" autocomplete="off"></label></div>` +
+        `<label class="np-f"><span>${esc(L("Location", "位置"))}</span><button class="np-loc" data-dest-loc>${ic("i-folder")}<span>${esc(dest.parent)}</span>${ic("i-chev", "i np-chev")}</button></label>` +
+        `<p class="np-hint"><span class="np-path">${esc(destPath() || "")}</span></p>` : "") + `</div>`;
+  };
   let cnt = { mode: "auto", min: 2, max: 4, n: 3 };
   try { cnt = { ...cnt, ...JSON.parse(localStorage.getItem(ck) || "{}") }; } catch {}
   const saveCnt = () => { try { localStorage.setItem(ck, JSON.stringify(cnt)); } catch {} };
+  const goState = () => { const go = box.querySelector("[data-mg-go]"); if (go && !starting) go.disabled = !countOk(cnt) || (!split && !sel.size) || (split && !destOk()); };
   bg.addEventListener("input", e => {
     if (e.target.hasAttribute("data-mg-extra")) { extra = e.target.value; localStorage.setItem(xk, extra); }
+    if (e.target.hasAttribute("data-dest-name")) {
+      dest.name = e.target.value;
+      if (!dest.folderEdited) { dest.folder = slug(dest.name); const fi = box.querySelector("[data-dest-folder]"); if (fi) fi.value = dest.folder; }
+    }
+    if (e.target.hasAttribute("data-dest-folder")) { dest.folder = e.target.value; dest.folderEdited = !!dest.folder; }
+    if (e.target.matches("[data-dest-name],[data-dest-folder]")) { const pv = box.querySelector(".mg-dest .np-path"); if (pv) pv.textContent = destPath(); goState(); }
     const k = e.target.dataset.cnt;
     if (k) { cnt[k] = Math.max(1, Math.min(20, Math.round(+e.target.value || 1))); saveCnt(); const go = box.querySelector("[data-mg-go]"); if (go) go.disabled = !countOk(cnt) || (!split && !sel.size); }
   });
@@ -3442,9 +3469,12 @@ async function mergeSheet(p, opts = {}) {
     const exRows = rows.filter(g => exLast[g.key] && sel.has(g.key));
     const can = countOk(cnt) && (split || n);
     if (split) {
-      box.innerHTML = `<p>${esc(L("The chat is split into topics. Each topic becomes its own chat: the report section is shown at the top, and the detailed working context (paths, commands, parameters) is given to the agent without cluttering the chat. Parts that are not about the project (environment setup, deployment, tooling) are left out. The original chat moves to the Archive, where you can restore it.",
-          "把这个对话按话题拆开，每个话题成为一个单独的对话：开头显示这个话题的报告章节，详细的工作上下文（路径、命令、参数）交给助手、不占对话版面。与项目无关的部分（环境配置、部署、工具）不保留。原对话移到归档，可以恢复。"))}</p>` + opts_() +
-        `<div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b primary" data-mg-go ${can ? "" : "disabled"}>${esc(L("Split", "拆分"))}</button></div>`;
+      const live = !!(split.active || split.members?.some(m => m.active));
+      box.innerHTML = `<p>${esc(L("The chat is split into topics, following your requirements. Each topic becomes its own chat: a write-up of the topic is shown at the top, and the detailed working context (paths, commands, parameters) is given to the agent without cluttering the chat. Everything is kept unless your requirements say to drop something.",
+          "按你的要求把这个对话拆成几个话题，每个话题成为一个单独的对话：开头显示这个话题的整理，详细的工作上下文（路径、命令、参数）交给助手、不占对话版面。除非你的要求里说要去掉，否则内容全部保留。"))} ${esc(live
+          ? L("This chat is running now, so it stays open and is not archived; archive it yourself when you no longer need it.", "这个对话正在运行，拆分后不会归档、可以继续用；不需要时自己归档。")
+          : L("The original chat moves to the Archive, where you can restore it.", "原对话移到归档，可以恢复。"))}</p>` + destHtml() + opts_() +
+        `<div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b primary" data-mg-go ${can && destOk() ? "" : "disabled"}>${esc(L("Split", "拆分"))}</button></div>`;
     } else {
       box.innerHTML = (canRedo ? `<div class="seg mg-mode" role="tablist" aria-label="${esc(L("What to merge", "合并哪些对话"))}">` +
           `<button role="tab" aria-selected="${redo}" class="${redo ? "on" : ""}" data-mg-redo="1">${esc(L("Re-run on the Original Chats", "用原对话重新合并"))}</button>` +
@@ -3479,22 +3509,26 @@ async function mergeSheet(p, opts = {}) {
     if (x.hasAttribute("data-mg-eng")) { weng = x.value; wmodel = S.draft.model[weng] || ""; return draw(); }
     if (x.hasAttribute("data-mg-model")) wmodel = x.value;
     if (x.dataset.cnt) { if (cnt.mode === "range" && cnt.min > cnt.max) { cnt.max = cnt.min; saveCnt(); } return draw(); }
+    if (x.hasAttribute("data-dest")) { const v = x.value; dest.mode = v === "here" ? "here" : v === "new" ? "new" : "proj"; dest.path = v.startsWith("p:") ? v.slice(2) : ""; return draw(); }
   });
   bg.onclick = async e => {
     if (e.target.closest("[data-x]")) return bg._close();
     const cm = e.target.closest("[data-cnt-mode]");
     if (cm && !starting) { cnt.mode = cm.dataset.cntMode; saveCnt(); await draw(); box.querySelector("[data-cnt]")?.focus(); return; }
+    const dl = e.target.closest("[data-dest-loc]");
+    if (dl && !starting) { e.stopPropagation(); return folderPicker(dl, pth => { dest.parent = fpTilde(pth, sideHome(tg)) || pth; localStorage.setItem("spark.newProjParent:" + tg, dest.parent); draw(); }, L("Choose", "选择")); }
     const md_ = e.target.closest("[data-mg-redo]");
     if (md_ && !starting) { redo = md_.dataset.mgRedo === "1"; rows = listFor(); resetSel(); return draw(); }
     const go = e.target.closest("[data-mg-go]");
-    if (!go || go.disabled || starting || !countOk(cnt) || (!split && !sel.size)) return;
+    if (!go || go.disabled || starting || !countOk(cnt) || (!split && !sel.size) || (split && !destOk())) return;
     starting = true;  // 点了马上有反应：按钮转圈，表单锁住
     go.disabled = true;
     go.innerHTML = `<span class="spin"></span>${esc(L("Starting…", "正在开始…"))}`;
     box.querySelectorAll("input,select,textarea,.seg button").forEach(x => x.disabled = true);
     try {
       const pick = rows.filter(g => sel.has(g.key)).flatMap(g => g.members);
-      const body = split ? { mode: "split", target: tg, path: p.path, chat: { engine: split.engine, account: split.account, id: split.id } }
+      const body = split ? { mode: "split", target: tg, path: p.path, chat: { engine: split.engine, account: split.account, id: split.id },
+                             dest: dest.mode === "here" ? null : { path: destPath(), name: dest.mode === "new" ? dest.name.trim() : "", create: dest.mode === "new" } }
         : { target: tg, path: p.path, chats: pick.map(c => ({ engine: c.engine, account: c.account, id: c.id })), redo, include: [...inc].filter(k => rows.some(g => g.key === k && sel.has(k))).flatMap(k => rows.find(g => g.key === k).members.map(mgKey)) };
       const j = await api("/merge", { ...body, count: countBody(cnt), worker: { engine: weng, model: wmodel }, instructions: extra.trim() });
       mergeProgress(bg, box, j, p);
