@@ -266,7 +266,7 @@
   .send { width: 36px; height: 36px; border-radius: 11px; border: 0; background: var(--accent); color: #0b0d09; display: grid; place-items: center; cursor: pointer; flex: none; }
   .send:disabled { background: var(--line-strong); cursor: default; }
   .send.stop { background: var(--text); color: var(--bg); }
-  .send svg { width: 17px; height: 17px; }
+  .send svg { width: 19px; height: 19px; stroke-width: 1.9; }
 
   .pop { position: absolute; z-index: 30; bottom: calc(100% + 6px); left: 0; min-width: 260px; max-width: 380px; max-height: 60vh; overflow-y: auto; background: var(--card); border: 1px solid var(--line-strong);
          border-radius: 12px; box-shadow: var(--shadow); padding: 5px; display: none; }
@@ -1126,10 +1126,10 @@
   .np-hint { font-size: 12px; color: var(--muted); margin: -2px 0 4px; }
   .np-path { display: block; margin-top: 4px; font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; overflow-wrap: anywhere; }
   html.embed .side-foot:not(:has(a:not(.to-dash))) { display: none; }
-  /* 内嵌在 Dashboard 时：左上角小返回按钮，叫出收起的 Spark 导航（手机上 Dashboard 用底部标签栏，不需要） */
+  /* 内嵌在 Dashboard 时：左上角的小按钮叫出 Spark 导航抽屉 */
   .nav-back { display: none; }
-  @media (min-width: 681px) { html.embed .nav-back { display: grid; } }
-  .nav-back svg { width: 17px; height: 17px; }
+  html.embed .nav-back { display: grid; }
+  .nav-back svg { width: 19px; height: 19px; stroke-width: 1.9; }
   .mg-ring { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border: 0; padding: 0; background: none; border-radius: 6px; cursor: pointer; color: var(--accent); }
   .mg-ring:hover { background: var(--hover); }
   .mg-ring svg { width: 15px; height: 15px; transform: rotate(-90deg); overflow: visible; }
@@ -1441,6 +1441,25 @@
     -webkit-mask-image: linear-gradient(transparent 0, transparent 30px, #000 78px, #000 calc(100% - var(--cmp-h, 150px) - 16px), transparent calc(100% - var(--cmp-h, 150px) + 36px));
             mask-image: linear-gradient(transparent 0, transparent 30px, #000 78px, #000 calc(100% - var(--cmp-h, 150px) - 16px), transparent calc(100% - var(--cmp-h, 150px) + 36px)); }
 
+  /* ==== 收敛：高级感来自克制 ====
+     高光边只留一条很细、很淡的顶边；表面光泽和内发光基本去掉；投影只留一层很软的环境阴影 + 半像素的轮廓。 */
+  @media not (prefers-contrast: more) {
+    :root, [data-theme="light"] {
+      --pane-rim-1: rgba(255,255,255,.75); --pane-rim-2: rgba(255,255,255,.22); --pane-rim-3: rgba(255,255,255,.06);
+      --depth-in: inset 0 .5px 0 rgba(255,255,255,.8), inset 0 0 0 .5px rgba(255,255,255,.18);
+      --depth-out: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.03), 0 22px 50px -24px rgba(0,0,0,.16);
+      --depth-out-sm: 0 0 0 .5px rgba(0,0,0,.055), 0 1px 2px rgba(0,0,0,.03), 0 14px 32px -18px rgba(0,0,0,.14);
+      --sheen: linear-gradient(180deg, rgba(255,255,255,.12), transparent 28%);
+    }
+    [data-theme="dark"] {
+      --pane-rim-1: rgba(255,255,255,.2); --pane-rim-2: rgba(255,255,255,.07); --pane-rim-3: rgba(255,255,255,.025);
+      --depth-in: inset 0 .5px 0 rgba(255,255,255,.1);
+      --depth-out: 0 0 0 .5px rgba(0,0,0,.6), 0 24px 56px -24px rgba(0,0,0,.65);
+      --depth-out-sm: 0 0 0 .5px rgba(0,0,0,.55), 0 16px 36px -18px rgba(0,0,0,.55);
+      --sheen: linear-gradient(180deg, rgba(255,255,255,.03), transparent 30%);
+    }
+  }
+
 </style>
 </head>
 <body>
@@ -1474,6 +1493,7 @@
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
   <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-nav" viewBox="0 0 24 24"><path d="M4.5 9h15M4.5 15h9"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
   <symbol id="i-term" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12 17h7"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
@@ -1510,7 +1530,7 @@
 
   <section class="main">
     <header class="top">
-      <button class="ibtn nav-back" id="nav-back" aria-label="Show Spark navigation" aria-expanded="false"><svg class="i"><use href="#i-back"/></svg></button>
+      <button class="ibtn nav-back" id="nav-back" aria-label="Show Spark navigation" aria-expanded="false"><svg class="i"><use href="#i-nav"/></svg></button>
       <button class="ibtn menu-btn" id="menu-btn" aria-label="Sidebar" aria-controls="side" aria-expanded="true"><svg class="i"><use href="#i-sidebar"/></svg></button>
       <div id="top-info" style="display:flex;align-items:center;gap:10px;min-width:0"></div>
       <span class="grow"></span>
@@ -3342,10 +3362,15 @@ function dropzone(on) {
   z.firstChild.textContent = t("dropHere", tname(curTarget() || "local"));
   z.classList.toggle("on", on);
 }
-document.addEventListener("dragenter", e => { if (!hasFiles(e) || !$("input")) return; e.preventDefault(); dragDepth++; dropzone(true); });
-document.addEventListener("dragover", e => { if (!hasFiles(e) || !$("input")) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
-document.addEventListener("dragleave", e => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; dropzone(false); } });
-document.addEventListener("drop", e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; dropzone(false); if ($("input") && e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
+// 只要拖的是文件就一律 preventDefault（窗口任何位置、任何视图），浏览器永远不会改成"打开这个文件"
+addEventListener("dragenter", e => { if (!hasFiles(e)) return; e.preventDefault(); if ($("input")) { dragDepth++; dropzone(true); } }, true);
+addEventListener("dragover", e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = $("input") ? "copy" : "none"; }, true);
+addEventListener("dragleave", e => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; dropzone(false); } }, true);
+addEventListener("drop", e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; dropzone(false); if ($("input") && e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); }, true);
+// 拖出窗口 / 按 Esc 取消时 dragleave 计数可能对不上：鼠标一动就把遮罩收掉
+addEventListener("pointermove", () => { if (dragDepth) { dragDepth = 0; dropzone(false); } });
+// 外层 Dashboard 在 iframe 外面接住的文件
+addEventListener("message", e => { if (e.origin === location.origin && e.data?.spark === "files" && $("input")) addFiles(e.data.files); });
 document.addEventListener("paste", e => {
   if (e.target?.id !== "input") return;
   const files = [...(e.clipboardData?.files || [])];
@@ -5130,7 +5155,18 @@ new MutationObserver(syncSideBtn).observe($("app"), { attributes: true, attribut
 narrow.addEventListener("change", () => { $("app").classList.remove("side-on"); syncSideBtn(); });
 $("menu-btn").onclick = () => toggleSide();
 $("nav-back").title = $("nav-back").ariaLabel = L("Show Spark Navigation", "显示 Spark 导航");
-$("nav-back").onclick = () => parent.postMessage({ spark: "nav" }, location.origin);
+$("nav-back").onclick = () => parent.postMessage({ spark: "nav", open: true }, location.origin);
+// 内嵌时：从左边缘向右滑 → 拉出 Spark 导航（和 Dashboard 其它标签一样）
+if (document.documentElement.classList.contains("embed")) (() => {
+  let x0 = null, y0 = 0;
+  addEventListener("touchstart", e => { const t = e.touches[0]; x0 = e.touches.length === 1 && t.clientX <= 24 ? t.clientX : null; y0 = t.clientY; }, { passive: true });
+  addEventListener("touchmove", e => {
+    if (x0 === null) return;
+    const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+    if (Math.abs(dy) > Math.abs(dx) + 6) { x0 = null; return; }
+    if (dx > 40) { x0 = null; parent.postMessage({ spark: "nav", open: true }, location.origin); }
+  }, { passive: true });
+})();
 addEventListener("message", e => { if (e.origin === location.origin && e.data?.spark === "nav-state") $("nav-back").setAttribute("aria-expanded", e.data.open); });
 $("side-scrim").onclick = () => { toggleSide(false); if (panelOverlay.matches) togglePanel(false); };
 $("side-x").onclick = () => toggleSide(false);
@@ -5826,16 +5862,16 @@ float g(vec2 q, vec2 c, float r){ vec2 d = (q - c) / r; return exp(-dot(d, d)); 
 vec3 bg(vec2 q){
   vec2 v = uView; float s = min(v.x, v.y);
   vec3 col = uBase;
-  col = mix(col, uC0, g(q, vec2(.06, .08) * v, .62 * s) * .95);
-  col = mix(col, uC1, g(q, vec2(.97, .94) * v, .58 * s) * .85);
-  col = mix(col, uC2, g(q, vec2(.72, .02) * v, .5 * s) * .85);
-  col = mix(col, uC3, g(q, vec2(.3, 1.02) * v, .48 * s) * .7);
+  col = mix(col, uC0, g(q, vec2(.06, .08) * v, .62 * s) * .7);
+  col = mix(col, uC1, g(q, vec2(.97, .94) * v, .58 * s) * .6);
+  col = mix(col, uC2, g(q, vec2(.72, .02) * v, .5 * s) * .55);
+  col = mix(col, uC3, g(q, vec2(.3, 1.02) * v, .48 * s) * .45);
   // 两条斜向的柔和光带：给玻璃"可以折射的东西"，边缘弯曲才看得出来
   vec2 u = q / s;
   float w1 = sin(u.x * 2.1 + sin(u.y * 1.7 + .6) * 1.4 - u.y * 1.3);
   float w2 = sin(u.x * 1.3 - u.y * 2.4 + sin(u.x * 2.2) * .9 + 2.);
-  col = mix(col, uBand, smoothstep(.55, 1., w1) * .5);
-  col = mix(col, uC2, smoothstep(.7, 1., w2) * .28);
+  col = mix(col, uBand, smoothstep(.55, 1., w1) * .32);
+  col = mix(col, uC2, smoothstep(.7, 1., w2) * .12);
   return col;
 }
 float sdRR(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
@@ -5850,12 +5886,12 @@ void main(){
     if (i >= uN) break;
     vec4 R = uR[i]; vec4 O = uO[i];
     vec2 c = R.xy + R.zw * .5, b = R.zw * .5;
-    float ds = sdRR(px - c - vec2(0., 14.), b - 4., O.x);
+    float ds = sdRR(px - c - vec2(0., 12.), b - 6., O.x);
     float dc = sdRR(px - c - vec2(0., 1.5), b, O.x);
     float a = O.z > .5 ? smoothstep(uClip - 30., uClip + 10., px.y) : 1.;
-    shade = max(shade, a * (exp(-max(ds, 0.) / 26.) * .55 + exp(-max(dc, 0.) / 2.2) * .35) * step(0., sdRR(px - c, b, O.x)));
+    shade = max(shade, a * (exp(-max(ds, 0.) / 34.) * .42 + exp(-max(dc, 0.) / 1.6) * .22) * step(0., sdRR(px - c, b, O.x)));
   }
-  col *= 1. - shade * mix(.2, .55, uDark);
+  col *= 1. - shade * mix(.14, .5, uDark);
   // 再画最上面的那块玻璃
   for (int i = ${MAXP - 1}; i >= 0; i--) {
     if (i >= uN) continue;
@@ -5867,12 +5903,12 @@ void main(){
     float e = .5;
     vec2 n = normalize(vec2(sdRR(p + vec2(e, 0.), b, O.x) - sdRR(p - vec2(e, 0.), b, O.x),
                             sdRR(p + vec2(0., e), b, O.x) - sdRR(p - vec2(0., e), b, O.x)) + 1e-5);
-    float bez = min(26., min(b.x, b.y) * .6);
+    float bez = min(16., min(b.x, b.y) * .4);
     float t = clamp(-d / bez, 0., 1.);
-    float edge = pow(1. - t, 2.6);                          // 斜面：越靠边折射越强
-    vec2 off = n * edge * 46.;                              // 往外取样：边缘外的颜色被弯进来
+    float edge = pow(1. - t, 2.2);                          // 斜面：越靠边折射越强
+    vec2 off = n * edge * 13.;                              // 往外取样：边缘外的颜色被弯进来
     // 面内模糊（8 个点的螺旋）
-    vec3 acc = vec3(0.); float rad = 16. + 10. * edge;
+    vec3 acc = vec3(0.); float rad = 24. + 4. * edge;
     for (int k = 0; k < 8; k++) {
       float fk = float(k);
       float ang = fk * 2.39996, rr = sqrt((fk + .5) / 8.) * rad;
@@ -5880,25 +5916,25 @@ void main(){
     }
     vec3 gcol = acc / 8.;
     // 色散：红、蓝两个通道折射量略不同
-    gcol.r = mix(gcol.r, bg(q + off * 1.18).r, edge * .8);
-    gcol.b = mix(gcol.b, bg(q + off * .82).b, edge * .8);
+    gcol.r = mix(gcol.r, bg(q + off * 1.08).r, edge * .3);
+    gcol.b = mix(gcol.b, bg(q + off * .92).b, edge * .3);
     // 提亮 / 压暗 + 着色（O.y = 着色量，内容区更实一点，字才清楚）
     vec3 tint = mix(vec3(1.), vec3(.075, .08, .095), uDark);
     gcol = mix(gcol, tint, O.y);
     gcol *= mix(1.03, 1.0, uDark);
     // 表面光泽：左上到右下的一层很淡的亮度渐变
     vec2 uv = (p + b) / (2. * b);
-    gcol += (1. - uv.y) * (1. - uv.x * .6) * mix(.06, .035, uDark);
+    gcol += (1. - uv.y) * (1. - uv.x * .6) * mix(.035, .02, uDark);
     // 菲涅尔：边缘一圈更亮
-    gcol += pow(1. - t, 5.) * mix(.16, .13, uDark);
+    gcol += pow(1. - t, 4.) * mix(.07, .05, uDark);
     // 镜面高光：光从左上来（y 向下），左上边最亮，右下边次亮
     vec2 L = normalize(vec2(-.55, -.85));
-    float rim = 1. - smoothstep(0., 1.6, -d);
-    float spec = pow(max(dot(n, L), 0.), 1.6) + .45 * pow(max(dot(n, -L), 0.), 2.5);
-    gcol += rim * spec * mix(.85, .75, uDark);
-    gcol += pow(1. - t, 9.) * pow(max(dot(n, L), 0.), 3.) * mix(.35, .3, uDark);  // 斜面上的宽高光
+    float rim = 1. - smoothstep(0., 1.1, -d);
+    float spec = pow(max(dot(n, L), 0.), 1.6) + .3 * pow(max(dot(n, -L), 0.), 2.5);
+    gcol += rim * spec * mix(.5, .3, uDark);
+    gcol += pow(1. - t, 9.) * pow(max(dot(n, L), 0.), 3.) * mix(.1, .07, uDark);  // 斜面上的宽高光
     // 底边内侧一点暗：板子有厚度
-    gcol -= pow(1. - t, 6.) * max(n.y, 0.) * mix(.05, .12, uDark);
+    gcol -= pow(1. - t, 6.) * max(n.y, 0.) * mix(.025, .06, uDark);
     float a = clamp(.5 - d, 0., 1.);
     if (O.z > .5) a *= smoothstep(uClip - 30., uClip + 10., px.y);
     col = mix(col, gcol, a);
@@ -5922,8 +5958,8 @@ void main(){
               base: U("uBase"), c0: U("uC0"), c1: U("uC1"), c2: U("uC2"), c3: U("uC3"), band: U("uBand") };
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
   const PAL = {
-    light: { base: "#e9ecf3", c0: "#9cc3f5", c1: "#a6e6d3", c2: "#d7bff2", c3: "#f7d2a8", band: "#f4f7ff" },
-    dark: { base: "#0b0c12", c0: "#1d50a8", c1: "#136b62", c2: "#55289a", c3: "#6a3a14", band: "#2c3566" },
+    light: { base: "#eceef2", c0: "#c3d3ec", c1: "#cfe2dc", c2: "#dcd3ea", c3: "#eedfcf", band: "#f8f9fc" },
+    dark: { base: "#09090b", c0: "#1a2a4a", c1: "#123230", c2: "#2a1f40", c3: "#33261a", band: "#1c2030" },
   };
 
   document.documentElement.classList.add("glass-gl");

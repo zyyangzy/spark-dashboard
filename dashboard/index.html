@@ -797,13 +797,6 @@
   #page-agents iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
   /* 平板 / 电脑：进 Agents 后 Spark 导航收起，把宽度让给对话；Agents 顶栏左上角的返回按钮把它作为浮层叫出来 */
   #nav-scrim { display: none; }
-  @media (min-width: 681px) {
-    body.tab-agents main { margin-left: 0; }
-    body.tab-agents .appnav { transform: translateX(calc(-100% - 24px)); visibility: hidden; transition: transform .32s var(--ease), visibility 0s linear .32s; }
-    body.tab-agents.nav-peek .appnav { transform: none; visibility: visible; z-index: 40; transition: transform .32s var(--ease); }
-    body.tab-agents.nav-peek #nav-scrim { display: block; position: fixed; inset: 0; z-index: 39; background: rgba(0,0,0,.08); }
-  }
-  @media (prefers-reduced-motion: reduce) { body.tab-agents .appnav, body.tab-agents.nav-peek .appnav { transition: none; } }
   @media (max-width: 680px) {
     body.tab-agents main { margin-left: 0; padding: 0; }
     /* 手机：让出底部悬浮的胶囊标签栏（10px 间距 + 62px 高 + 安全区） */
@@ -985,6 +978,70 @@
   html.glass-gl .gl-on::after { display: none !important; }
   html.glass-gl header.top::before { display: none; }
 
+  /* ==== 导航：抽屉式（仿 ChatGPT iOS）====
+     所有标签默认不显示导航；左上角的小按钮或从屏幕左边缘向右滑把它拉出来。
+     抽屉是一整块贴边的平面（不再是又一张圆角卡片），盖在内容上，内容变暗；点外面 / Esc / 向左滑 / 选了标签就收回。
+     抽屉要盖在 Agents 的 iframe 上面，所以不用 GPU 画布的玻璃，用 CSS 材质。 */
+  :root, [data-theme="light"] { --drawer: rgba(250,250,252,.9); --drawer-scrim: rgba(0,0,0,.16); --drawer-w: min(300px, 84vw); }
+  [data-theme="dark"] { --drawer: rgba(23,23,25,.9); --drawer-scrim: rgba(0,0,0,.5); }
+  :root { --side-w: 0px !important; }
+  .appnav { position: fixed !important; inset: 0 auto 0 0 !important; width: var(--drawer-w) !important; z-index: 60 !important;
+            flex-direction: column !important; gap: 18px !important; padding: calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)) !important;
+            border: 0 !important; border-radius: 0 !important; background: var(--drawer) !important; background-image: none !important;
+            -webkit-backdrop-filter: saturate(1.6) blur(28px) !important; backdrop-filter: saturate(1.6) blur(28px) !important;
+            box-shadow: .5px 0 0 var(--line-strong), 0 0 60px rgba(0,0,0,.0) !important;
+            transform: translateX(calc(-100% - 2px)); visibility: hidden;
+            transition: transform .42s var(--ease), box-shadow .42s var(--ease), visibility 0s linear .42s; }
+  .appnav::before, .appnav::after { display: none !important; }
+  body.nav-open .appnav { transform: none; visibility: visible; box-shadow: .5px 0 0 var(--line-strong), 18px 0 60px rgba(0,0,0,.14) !important;
+                          transition: transform .42s var(--ease), box-shadow .42s var(--ease); }
+  .appnav.dragging { transition: none !important; visibility: visible; }
+  .appnav .brand { display: flex !important; justify-content: flex-start !important; padding: 6px 12px 2px !important; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+  .appnav .brand span:last-child, .appnav .side-foot { display: block !important; }
+  .appnav .side-foot { padding: 0 12px; font-size: 12px; }
+  nav.tabs { flex-direction: column !important; flex: 0 0 auto !important; justify-content: flex-start !important; gap: 2px !important; padding: 0 !important; }
+  nav.tabs button { flex: 0 0 auto !important; flex-direction: row !important; justify-content: flex-start !important; width: 100%; height: 44px !important; min-height: 0 !important;
+                    gap: 14px !important; padding: 0 12px !important; border-radius: 12px !important; font-size: 15px !important; font-weight: 500 !important; color: var(--text) !important; }
+  nav.tabs button svg { width: 21px !important; height: 21px !important; color: var(--text) !important; opacity: .82; stroke-width: 1.7 !important; }
+  nav.tabs button.on { font-weight: 600 !important; }
+  nav.tabs button.on svg { opacity: 1; }
+  nav.tabs button:hover { background: var(--hover) !important; }
+  nav.tabs > .sthumb { background: var(--fill) !important; }
+  nav.tabs .more-item { display: flex !important; }
+  nav.tabs .more-btn, .more-pop, .more-pop.on { display: none !important; }
+  #nav-scrim { display: block !important; position: fixed; inset: 0; z-index: 59; background: var(--drawer-scrim); opacity: 0; pointer-events: none; transition: opacity .42s var(--ease); }
+  body.nav-open #nav-scrim { opacity: 1; pointer-events: auto; }
+  #nav-scrim.dragging { transition: none; }
+  /* 左上角的小按钮（标题左边） */
+  .nav-btn { flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin: 0 -4px 0 -8px; padding: 0; border: 0; border-radius: 999px;
+             background: none; color: var(--text); cursor: pointer; transition: background .15s, transform .2s var(--ease); }
+  .nav-btn svg { width: 21px; height: 21px; stroke-width: 1.9; }
+  .nav-btn:hover { background: var(--hover); } .nav-btn:active { transform: scale(.92); }
+  body.tab-agents main { margin: 0 !important; }
+  #page-agents.on { height: 100vh !important; height: 100dvh !important; }
+  main { padding-bottom: calc(40px + env(safe-area-inset-bottom)) !important; }
+  #toast { bottom: calc(28px + env(safe-area-inset-bottom)) !important; }
+  @media (prefers-reduced-motion: reduce) { .appnav, body.nav-open .appnav, #nav-scrim { transition-duration: 0s !important; } }
+
+  /* ==== 收敛：高级感来自克制 ====
+     高光边只留一条很细、很淡的顶边；表面光泽和内发光基本去掉；投影只留一层很软的环境阴影 + 半像素的轮廓。 */
+  @media not (prefers-contrast: more) {
+    :root, [data-theme="light"] {
+      --pane-rim-1: rgba(255,255,255,.75); --pane-rim-2: rgba(255,255,255,.22); --pane-rim-3: rgba(255,255,255,.06);
+      --depth-in: inset 0 .5px 0 rgba(255,255,255,.8), inset 0 0 0 .5px rgba(255,255,255,.18);
+      --depth-out: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.03), 0 22px 50px -24px rgba(0,0,0,.16);
+      --depth-out-sm: 0 0 0 .5px rgba(0,0,0,.055), 0 1px 2px rgba(0,0,0,.03), 0 14px 32px -18px rgba(0,0,0,.14);
+      --sheen: linear-gradient(180deg, rgba(255,255,255,.12), transparent 28%);
+    }
+    [data-theme="dark"] {
+      --pane-rim-1: rgba(255,255,255,.2); --pane-rim-2: rgba(255,255,255,.07); --pane-rim-3: rgba(255,255,255,.025);
+      --depth-in: inset 0 .5px 0 rgba(255,255,255,.1);
+      --depth-out: 0 0 0 .5px rgba(0,0,0,.6), 0 24px 56px -24px rgba(0,0,0,.65);
+      --depth-out-sm: 0 0 0 .5px rgba(0,0,0,.55), 0 16px 36px -18px rgba(0,0,0,.55);
+      --sheen: linear-gradient(180deg, rgba(255,255,255,.03), transparent 30%);
+    }
+  }
+
 </style>
 </head>
 <body>
@@ -1013,6 +1070,7 @@
   <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9z"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-nav" viewBox="0 0 24 24"><path d="M4.5 9h15M4.5 15h9"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-term" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12 17h7"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
@@ -1037,6 +1095,7 @@
 <div id="nav-scrim" aria-hidden="true"></div>
 <div class="more-pop" id="more-pop" role="menu"></div>
 <header class="top"><div class="top-in">
+  <button class="nav-btn" id="nav-btn" aria-controls="side" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-nav"/></svg></button>
   <h1 class="page-title" id="page-title"></h1>
   <div class="grow meta" id="meta"></div>
   <div class="tools">
@@ -3480,15 +3539,64 @@ function termRender() {
 document.querySelectorAll("#term-layout button").forEach(b => b.onclick = () => { term.layout = +b.dataset.l; termSave(); termRender(); });
 
 // =============== Spark Agents（内嵌） ===============
-// Agents 里收起的 Spark 导航：iframe 里的返回按钮发 {spark:"nav"} 叫出来；点外面 / Esc / 选了标签就收回
+// Spark 导航抽屉：所有标签默认收起；标题左边的按钮 / Agents 顶栏的按钮（iframe 发 {spark:"nav"}）/ 从左边缘向右滑 拉出来；
+// 点外面 / Esc / 向左滑 / 选了标签 收回
 function navPeek(open) {
-  const on = document.body.classList.toggle("nav-peek", !!open && document.body.classList.contains("tab-agents"));
+  const on = document.body.classList.toggle("nav-open", !!open);
+  $("nav-btn").setAttribute("aria-expanded", String(on));
+  $("side").inert = !on;
   $("page-agents")?.querySelector("iframe")?.contentWindow?.postMessage({ spark: "nav-state", open: on }, location.origin);
-  if (on) document.querySelector("#tabs button.on")?.focus();
+  if (on) setTimeout(() => document.querySelector("#tabs button.on")?.focus({ preventScroll: true }), 60);
 }
-addEventListener("message", e => { if (e.origin === location.origin && e.data?.spark === "nav") navPeek(e.data.open ?? !document.body.classList.contains("nav-peek")); });
+$("side").inert = true;
+$("nav-btn").onclick = () => navPeek(true);
+addEventListener("message", e => { if (e.origin === location.origin && e.data?.spark === "nav") navPeek(e.data.open ?? !document.body.classList.contains("nav-open")); });
 $("nav-scrim").addEventListener("click", () => navPeek(false));
-addEventListener("keydown", e => { if (e.key === "Escape" && document.body.classList.contains("nav-peek")) navPeek(false); });
+addEventListener("keydown", e => { if (e.key === "Escape" && document.body.classList.contains("nav-open")) navPeek(false); });
+// 触摸：左边缘向右滑打开（跟手），抽屉打开时向左滑关闭
+(() => {
+  const nav = $("side"), scrim = $("nav-scrim");
+  let x0 = null, y0 = 0, t0 = 0, w = 0, base = 0, live = false, last = 0;
+  const set = x => { nav.style.transform = `translateX(${x - w}px)`; scrim.style.opacity = String(x / w); };
+  document.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) return;
+    const x = e.touches[0].clientX, open = document.body.classList.contains("nav-open");
+    if (!open && x > 24) return;
+    x0 = last = x; y0 = e.touches[0].clientY; t0 = e.timeStamp; w = nav.offsetWidth; base = open ? w : 0; live = false;
+  }, { passive: true });
+  document.addEventListener("touchmove", e => {
+    if (x0 === null) return;
+    const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+    if (!live) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx) || (base ? dx > 0 : dx < 0)) { x0 = null; return; }
+      live = true; nav.classList.add("dragging"); scrim.classList.add("dragging");
+    }
+    last = e.touches[0].clientX; set(Math.max(0, Math.min(w, base + dx)));
+  }, { passive: true });
+  const end = e => {
+    if (x0 === null) return;
+    const was = live; live = false;
+    const dx = last - x0, v = dx / Math.max(1, e.timeStamp - t0); x0 = null;
+    if (!was) return;
+    const pos = Math.max(0, Math.min(w, base + dx));
+    nav.classList.remove("dragging"); scrim.classList.remove("dragging");
+    nav.style.transform = scrim.style.opacity = "";
+    navPeek(v > .4 ? true : v < -.4 ? false : pos > w / 2);
+  };
+  document.addEventListener("touchend", end, { passive: true });
+  document.addEventListener("touchcancel", end, { passive: true });
+})();
+// 拖文件进来：整个 Dashboard 都不让浏览器"打开这个文件"；在 Agents 标签里放下的转给对话框
+(() => {
+  const files = e => [...(e.dataTransfer?.types || [])].includes("Files");
+  for (const ev of ["dragenter", "dragover"]) addEventListener(ev, e => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = document.body.classList.contains("tab-agents") ? "copy" : "none"; });
+  addEventListener("drop", e => {
+    if (!files(e)) return; e.preventDefault();
+    const f = $("page-agents")?.querySelector("iframe");
+    if (document.body.classList.contains("tab-agents") && f && e.dataTransfer.files.length) f.contentWindow.postMessage({ spark: "files", files: [...e.dataTransfer.files] }, location.origin);
+  });
+})();
 // 第一次打开这一项时才建 iframe，之后切换标签不重新加载（对话、滚动位置都保留）
 function agentsShow() {
   const pg = $("page-agents");
@@ -3641,7 +3749,6 @@ setInterval(() => {
 </script>
 <script>
 window.LG = [
-  [".appnav", { thick: true, bezel: 18, blur: 10 }],
   [".icon-btn", { interactive: true, bezel: 8 }],
   [".more-pop", { thick: true, bezel: 12, blur: 12 }],
   ["dialog", { thick: true, bezel: 18 }],
@@ -3794,7 +3901,7 @@ window.LG = [
 <script>
 /* GLASS-GL BEGIN (由 glass_gl.js 同步) */
 window.GLASS_CFG = {
-  panes: [{ sel: ".appnav", tint: .3 }, { sel: ".page.on .card", tint: .34, kind: 1 }],
+  panes: [{ sel: ".page.on .card", tint: .34, kind: 1 }],
   clipTop: () => { const h = document.querySelector("header.top"); return h ? h.getBoundingClientRect().bottom : 0; },
   // 卡片滚到标题下面时：卡片里的文字和 GPU 画的玻璃一起淡出（代替原来那条不透明的渐变带）
   after: (ps, clip) => ps.forEach(p => {
@@ -3844,16 +3951,16 @@ float g(vec2 q, vec2 c, float r){ vec2 d = (q - c) / r; return exp(-dot(d, d)); 
 vec3 bg(vec2 q){
   vec2 v = uView; float s = min(v.x, v.y);
   vec3 col = uBase;
-  col = mix(col, uC0, g(q, vec2(.06, .08) * v, .62 * s) * .95);
-  col = mix(col, uC1, g(q, vec2(.97, .94) * v, .58 * s) * .85);
-  col = mix(col, uC2, g(q, vec2(.72, .02) * v, .5 * s) * .85);
-  col = mix(col, uC3, g(q, vec2(.3, 1.02) * v, .48 * s) * .7);
+  col = mix(col, uC0, g(q, vec2(.06, .08) * v, .62 * s) * .7);
+  col = mix(col, uC1, g(q, vec2(.97, .94) * v, .58 * s) * .6);
+  col = mix(col, uC2, g(q, vec2(.72, .02) * v, .5 * s) * .55);
+  col = mix(col, uC3, g(q, vec2(.3, 1.02) * v, .48 * s) * .45);
   // 两条斜向的柔和光带：给玻璃"可以折射的东西"，边缘弯曲才看得出来
   vec2 u = q / s;
   float w1 = sin(u.x * 2.1 + sin(u.y * 1.7 + .6) * 1.4 - u.y * 1.3);
   float w2 = sin(u.x * 1.3 - u.y * 2.4 + sin(u.x * 2.2) * .9 + 2.);
-  col = mix(col, uBand, smoothstep(.55, 1., w1) * .5);
-  col = mix(col, uC2, smoothstep(.7, 1., w2) * .28);
+  col = mix(col, uBand, smoothstep(.55, 1., w1) * .32);
+  col = mix(col, uC2, smoothstep(.7, 1., w2) * .12);
   return col;
 }
 float sdRR(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
@@ -3868,12 +3975,12 @@ void main(){
     if (i >= uN) break;
     vec4 R = uR[i]; vec4 O = uO[i];
     vec2 c = R.xy + R.zw * .5, b = R.zw * .5;
-    float ds = sdRR(px - c - vec2(0., 14.), b - 4., O.x);
+    float ds = sdRR(px - c - vec2(0., 12.), b - 6., O.x);
     float dc = sdRR(px - c - vec2(0., 1.5), b, O.x);
     float a = O.z > .5 ? smoothstep(uClip - 30., uClip + 10., px.y) : 1.;
-    shade = max(shade, a * (exp(-max(ds, 0.) / 26.) * .55 + exp(-max(dc, 0.) / 2.2) * .35) * step(0., sdRR(px - c, b, O.x)));
+    shade = max(shade, a * (exp(-max(ds, 0.) / 34.) * .42 + exp(-max(dc, 0.) / 1.6) * .22) * step(0., sdRR(px - c, b, O.x)));
   }
-  col *= 1. - shade * mix(.2, .55, uDark);
+  col *= 1. - shade * mix(.14, .5, uDark);
   // 再画最上面的那块玻璃
   for (int i = ${MAXP - 1}; i >= 0; i--) {
     if (i >= uN) continue;
@@ -3885,12 +3992,12 @@ void main(){
     float e = .5;
     vec2 n = normalize(vec2(sdRR(p + vec2(e, 0.), b, O.x) - sdRR(p - vec2(e, 0.), b, O.x),
                             sdRR(p + vec2(0., e), b, O.x) - sdRR(p - vec2(0., e), b, O.x)) + 1e-5);
-    float bez = min(26., min(b.x, b.y) * .6);
+    float bez = min(16., min(b.x, b.y) * .4);
     float t = clamp(-d / bez, 0., 1.);
-    float edge = pow(1. - t, 2.6);                          // 斜面：越靠边折射越强
-    vec2 off = n * edge * 46.;                              // 往外取样：边缘外的颜色被弯进来
+    float edge = pow(1. - t, 2.2);                          // 斜面：越靠边折射越强
+    vec2 off = n * edge * 13.;                              // 往外取样：边缘外的颜色被弯进来
     // 面内模糊（8 个点的螺旋）
-    vec3 acc = vec3(0.); float rad = 16. + 10. * edge;
+    vec3 acc = vec3(0.); float rad = 24. + 4. * edge;
     for (int k = 0; k < 8; k++) {
       float fk = float(k);
       float ang = fk * 2.39996, rr = sqrt((fk + .5) / 8.) * rad;
@@ -3898,25 +4005,25 @@ void main(){
     }
     vec3 gcol = acc / 8.;
     // 色散：红、蓝两个通道折射量略不同
-    gcol.r = mix(gcol.r, bg(q + off * 1.18).r, edge * .8);
-    gcol.b = mix(gcol.b, bg(q + off * .82).b, edge * .8);
+    gcol.r = mix(gcol.r, bg(q + off * 1.08).r, edge * .3);
+    gcol.b = mix(gcol.b, bg(q + off * .92).b, edge * .3);
     // 提亮 / 压暗 + 着色（O.y = 着色量，内容区更实一点，字才清楚）
     vec3 tint = mix(vec3(1.), vec3(.075, .08, .095), uDark);
     gcol = mix(gcol, tint, O.y);
     gcol *= mix(1.03, 1.0, uDark);
     // 表面光泽：左上到右下的一层很淡的亮度渐变
     vec2 uv = (p + b) / (2. * b);
-    gcol += (1. - uv.y) * (1. - uv.x * .6) * mix(.06, .035, uDark);
+    gcol += (1. - uv.y) * (1. - uv.x * .6) * mix(.035, .02, uDark);
     // 菲涅尔：边缘一圈更亮
-    gcol += pow(1. - t, 5.) * mix(.16, .13, uDark);
+    gcol += pow(1. - t, 4.) * mix(.07, .05, uDark);
     // 镜面高光：光从左上来（y 向下），左上边最亮，右下边次亮
     vec2 L = normalize(vec2(-.55, -.85));
-    float rim = 1. - smoothstep(0., 1.6, -d);
-    float spec = pow(max(dot(n, L), 0.), 1.6) + .45 * pow(max(dot(n, -L), 0.), 2.5);
-    gcol += rim * spec * mix(.85, .75, uDark);
-    gcol += pow(1. - t, 9.) * pow(max(dot(n, L), 0.), 3.) * mix(.35, .3, uDark);  // 斜面上的宽高光
+    float rim = 1. - smoothstep(0., 1.1, -d);
+    float spec = pow(max(dot(n, L), 0.), 1.6) + .3 * pow(max(dot(n, -L), 0.), 2.5);
+    gcol += rim * spec * mix(.5, .3, uDark);
+    gcol += pow(1. - t, 9.) * pow(max(dot(n, L), 0.), 3.) * mix(.1, .07, uDark);  // 斜面上的宽高光
     // 底边内侧一点暗：板子有厚度
-    gcol -= pow(1. - t, 6.) * max(n.y, 0.) * mix(.05, .12, uDark);
+    gcol -= pow(1. - t, 6.) * max(n.y, 0.) * mix(.025, .06, uDark);
     float a = clamp(.5 - d, 0., 1.);
     if (O.z > .5) a *= smoothstep(uClip - 30., uClip + 10., px.y);
     col = mix(col, gcol, a);
@@ -3940,8 +4047,8 @@ void main(){
               base: U("uBase"), c0: U("uC0"), c1: U("uC1"), c2: U("uC2"), c3: U("uC3"), band: U("uBand") };
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
   const PAL = {
-    light: { base: "#e9ecf3", c0: "#9cc3f5", c1: "#a6e6d3", c2: "#d7bff2", c3: "#f7d2a8", band: "#f4f7ff" },
-    dark: { base: "#0b0c12", c0: "#1d50a8", c1: "#136b62", c2: "#55289a", c3: "#6a3a14", band: "#2c3566" },
+    light: { base: "#eceef2", c0: "#c3d3ec", c1: "#cfe2dc", c2: "#dcd3ea", c3: "#eedfcf", band: "#f8f9fc" },
+    dark: { base: "#09090b", c0: "#1a2a4a", c1: "#123230", c2: "#2a1f40", c3: "#33261a", band: "#1c2030" },
   };
 
   document.documentElement.classList.add("glass-gl");

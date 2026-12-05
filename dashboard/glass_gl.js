@@ -38,16 +38,16 @@ float g(vec2 q, vec2 c, float r){ vec2 d = (q - c) / r; return exp(-dot(d, d)); 
 vec3 bg(vec2 q){
   vec2 v = uView; float s = min(v.x, v.y);
   vec3 col = uBase;
-  col = mix(col, uC0, g(q, vec2(.06, .08) * v, .62 * s) * .95);
-  col = mix(col, uC1, g(q, vec2(.97, .94) * v, .58 * s) * .85);
-  col = mix(col, uC2, g(q, vec2(.72, .02) * v, .5 * s) * .85);
-  col = mix(col, uC3, g(q, vec2(.3, 1.02) * v, .48 * s) * .7);
+  col = mix(col, uC0, g(q, vec2(.06, .08) * v, .62 * s) * .7);
+  col = mix(col, uC1, g(q, vec2(.97, .94) * v, .58 * s) * .6);
+  col = mix(col, uC2, g(q, vec2(.72, .02) * v, .5 * s) * .55);
+  col = mix(col, uC3, g(q, vec2(.3, 1.02) * v, .48 * s) * .45);
   // 两条斜向的柔和光带：给玻璃"可以折射的东西"，边缘弯曲才看得出来
   vec2 u = q / s;
   float w1 = sin(u.x * 2.1 + sin(u.y * 1.7 + .6) * 1.4 - u.y * 1.3);
   float w2 = sin(u.x * 1.3 - u.y * 2.4 + sin(u.x * 2.2) * .9 + 2.);
-  col = mix(col, uBand, smoothstep(.55, 1., w1) * .5);
-  col = mix(col, uC2, smoothstep(.7, 1., w2) * .28);
+  col = mix(col, uBand, smoothstep(.55, 1., w1) * .32);
+  col = mix(col, uC2, smoothstep(.7, 1., w2) * .12);
   return col;
 }
 float sdRR(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
@@ -62,12 +62,12 @@ void main(){
     if (i >= uN) break;
     vec4 R = uR[i]; vec4 O = uO[i];
     vec2 c = R.xy + R.zw * .5, b = R.zw * .5;
-    float ds = sdRR(px - c - vec2(0., 14.), b - 4., O.x);
+    float ds = sdRR(px - c - vec2(0., 12.), b - 6., O.x);
     float dc = sdRR(px - c - vec2(0., 1.5), b, O.x);
     float a = O.z > .5 ? smoothstep(uClip - 30., uClip + 10., px.y) : 1.;
-    shade = max(shade, a * (exp(-max(ds, 0.) / 26.) * .55 + exp(-max(dc, 0.) / 2.2) * .35) * step(0., sdRR(px - c, b, O.x)));
+    shade = max(shade, a * (exp(-max(ds, 0.) / 34.) * .42 + exp(-max(dc, 0.) / 1.6) * .22) * step(0., sdRR(px - c, b, O.x)));
   }
-  col *= 1. - shade * mix(.2, .55, uDark);
+  col *= 1. - shade * mix(.14, .5, uDark);
   // 再画最上面的那块玻璃
   for (int i = ${MAXP - 1}; i >= 0; i--) {
     if (i >= uN) continue;
@@ -79,12 +79,12 @@ void main(){
     float e = .5;
     vec2 n = normalize(vec2(sdRR(p + vec2(e, 0.), b, O.x) - sdRR(p - vec2(e, 0.), b, O.x),
                             sdRR(p + vec2(0., e), b, O.x) - sdRR(p - vec2(0., e), b, O.x)) + 1e-5);
-    float bez = min(26., min(b.x, b.y) * .6);
+    float bez = min(16., min(b.x, b.y) * .4);
     float t = clamp(-d / bez, 0., 1.);
-    float edge = pow(1. - t, 2.6);                          // 斜面：越靠边折射越强
-    vec2 off = n * edge * 46.;                              // 往外取样：边缘外的颜色被弯进来
+    float edge = pow(1. - t, 2.2);                          // 斜面：越靠边折射越强
+    vec2 off = n * edge * 13.;                              // 往外取样：边缘外的颜色被弯进来
     // 面内模糊（8 个点的螺旋）
-    vec3 acc = vec3(0.); float rad = 16. + 10. * edge;
+    vec3 acc = vec3(0.); float rad = 24. + 4. * edge;
     for (int k = 0; k < 8; k++) {
       float fk = float(k);
       float ang = fk * 2.39996, rr = sqrt((fk + .5) / 8.) * rad;
@@ -92,25 +92,25 @@ void main(){
     }
     vec3 gcol = acc / 8.;
     // 色散：红、蓝两个通道折射量略不同
-    gcol.r = mix(gcol.r, bg(q + off * 1.18).r, edge * .8);
-    gcol.b = mix(gcol.b, bg(q + off * .82).b, edge * .8);
+    gcol.r = mix(gcol.r, bg(q + off * 1.08).r, edge * .3);
+    gcol.b = mix(gcol.b, bg(q + off * .92).b, edge * .3);
     // 提亮 / 压暗 + 着色（O.y = 着色量，内容区更实一点，字才清楚）
     vec3 tint = mix(vec3(1.), vec3(.075, .08, .095), uDark);
     gcol = mix(gcol, tint, O.y);
     gcol *= mix(1.03, 1.0, uDark);
     // 表面光泽：左上到右下的一层很淡的亮度渐变
     vec2 uv = (p + b) / (2. * b);
-    gcol += (1. - uv.y) * (1. - uv.x * .6) * mix(.06, .035, uDark);
+    gcol += (1. - uv.y) * (1. - uv.x * .6) * mix(.035, .02, uDark);
     // 菲涅尔：边缘一圈更亮
-    gcol += pow(1. - t, 5.) * mix(.16, .13, uDark);
+    gcol += pow(1. - t, 4.) * mix(.07, .05, uDark);
     // 镜面高光：光从左上来（y 向下），左上边最亮，右下边次亮
     vec2 L = normalize(vec2(-.55, -.85));
-    float rim = 1. - smoothstep(0., 1.6, -d);
-    float spec = pow(max(dot(n, L), 0.), 1.6) + .45 * pow(max(dot(n, -L), 0.), 2.5);
-    gcol += rim * spec * mix(.85, .75, uDark);
-    gcol += pow(1. - t, 9.) * pow(max(dot(n, L), 0.), 3.) * mix(.35, .3, uDark);  // 斜面上的宽高光
+    float rim = 1. - smoothstep(0., 1.1, -d);
+    float spec = pow(max(dot(n, L), 0.), 1.6) + .3 * pow(max(dot(n, -L), 0.), 2.5);
+    gcol += rim * spec * mix(.5, .3, uDark);
+    gcol += pow(1. - t, 9.) * pow(max(dot(n, L), 0.), 3.) * mix(.1, .07, uDark);  // 斜面上的宽高光
     // 底边内侧一点暗：板子有厚度
-    gcol -= pow(1. - t, 6.) * max(n.y, 0.) * mix(.05, .12, uDark);
+    gcol -= pow(1. - t, 6.) * max(n.y, 0.) * mix(.025, .06, uDark);
     float a = clamp(.5 - d, 0., 1.);
     if (O.z > .5) a *= smoothstep(uClip - 30., uClip + 10., px.y);
     col = mix(col, gcol, a);
@@ -134,8 +134,8 @@ void main(){
               base: U("uBase"), c0: U("uC0"), c1: U("uC1"), c2: U("uC2"), c3: U("uC3"), band: U("uBand") };
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
   const PAL = {
-    light: { base: "#e9ecf3", c0: "#9cc3f5", c1: "#a6e6d3", c2: "#d7bff2", c3: "#f7d2a8", band: "#f4f7ff" },
-    dark: { base: "#0b0c12", c0: "#1d50a8", c1: "#136b62", c2: "#55289a", c3: "#6a3a14", band: "#2c3566" },
+    light: { base: "#eceef2", c0: "#c3d3ec", c1: "#cfe2dc", c2: "#dcd3ea", c3: "#eedfcf", band: "#f8f9fc" },
+    dark: { base: "#09090b", c0: "#1a2a4a", c1: "#123230", c2: "#2a1f40", c3: "#33261a", band: "#1c2030" },
   };
 
   document.documentElement.classList.add("glass-gl");
