@@ -2562,6 +2562,98 @@ def public(c):
     return {k: v for k, v in c.items() if not k.startswith("_")}
 
 
+# ---- 项目分组：同一个文件夹的不同写法（软链接）算一个项目；共享的项目再把所有同名项目并进来
+_real = {}        # (机器, 路径) -> (真实路径, 时间)
+REAL_TTL = 3600
+REAL_PY = "import os,sys,json; print(json.dumps({p: os.path.realpath(p) for p in sys.argv[1:]}))"
+
+
+def real_paths(target, paths):
+    """路径 -> 解开软链接后的真实路径（一次 ssh 批量解析，缓存一小时；失败时按原样）。"""
+    now = time.time()
+    need = sorted({p for p in paths if p and p.startswith("/") and now - _real.get((target, p), ("", 0))[1] > REAL_TTL})
+    if need:
+        got = {}
+        try:
+            if target == "local":
+                got = {p: os.path.realpath(p) for p in need}
+            else:
+                r = subprocess.run(ssh_base(target) + ["python3 -c " + shlex.quote(REAL_PY) + " " + " ".join(shlex.quote(p) for p in need)],
+                                   capture_output=True, text=True, timeout=20)
+                got = json.loads(r.stdout) if r.returncode == 0 else {}
+        except Exception:
+            got = {}
+        for p in need:
+            _real[(target, p)] = (got.get(p) or p, now if p in got else now - REAL_TTL + 300)  # 失败的 5 分钟后再试
+    return {p: _real.get((target, p), (p, 0))[0] for p in paths}
+
+
+def project_groups(target, home, reg, cwds):
+    """返回 (路径 -> 代表路径, 代表路径 -> {members, name, named, shared, added, report})。
+    规则：真实路径相同的是同一个项目；共享的项目把所有同名（不分大小写）的项目也并进来。
+    代表路径：优先已登记且共享的、有名字的、已登记的路径。"""
+    paths = {p for p in set(cwds) | set(reg) if p and not is_unfiled(p, home)}
+    real = real_paths(target, paths)
+    parent = {p: p for p in paths}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+    by_real = {}
+    for p in sorted(paths):
+        by_real.setdefault(real.get(p, p), []).append(p)
+    for ps in by_real.values():
+        for p in ps[1:]:
+            union(ps[0], p)
+
+    def info():
+        g = {}
+        for p in paths:
+            g.setdefault(find(p), []).append(p)
+        out = {}
+        for ms in g.values():
+            ms.sort(key=lambda p: (not (reg.get(p) or {}).get("shared"), not (reg.get(p) or {}).get("name"), p not in reg, len(p), p))
+            e = [reg.get(p) or {} for p in ms]
+            name = next((x["name"] for x in e if x.get("name")), None)
+            out[ms[0]] = {"members": ms, "name": name, "shared": any(x.get("shared") for x in e),
+                          "added": any(x.get("added") for x in e), "report": any(x.get("report") for x in e)}
+        return out
+    g = info()
+    shared_names = {v["name"].strip().lower() for v in g.values() if v["shared"] and v["name"]}
+    if shared_names:
+        firsts = {}
+        for r, v in g.items():
+            k = (v["name"] or "").strip().lower()
+            if k in shared_names:
+                if k in firsts:
+                    union(firsts[k], r)
+                else:
+                    firsts[k] = r
+        g = info()
+    gmap = {p: r for r, v in g.items() for p in v["members"]}
+    return gmap, g
+
+
+def project_group_of(target, path, extra=()):
+    """一个项目路径所在的组：(代表路径, 组信息, 路径 -> 代表路径)。"""
+    home = target_home(target)
+    reg = read_json(PROJ_FILE, {}).get(target) or {}
+    gmap, g = project_groups(target, home, reg, [path, *extra])
+    rep = gmap.get(path, path)
+    return rep, g.get(rep) or {"members": [path], "name": None, "shared": False}, gmap
+
+
+def is_shared(target, cwd):
+    return bool(project_group_of(target, cwd)[1].get("shared"))
+
+
 def sidebar(target, engine, acct, refresh=False):
     """侧栏：当前机器 + 当前助手的全部对话，分成项目（按文件夹）和未归档；归档的不在这里，只给个数。"""
     if engine not in ENGINES:
@@ -2574,28 +2666,32 @@ def sidebar(target, engine, acct, refresh=False):
     reg = read_json(PROJ_FILE, {}).get(target) or {}
     groups, unfiled = {}, []
     rows = chats_for(target, engine, acct, hist, home, meta, any_acct=True)
-    shared = {p for p, e in reg.items() if e.get("shared")}
-    if shared:  # 共享的项目：也列出其他助手在这个文件夹里的对话
+    if any(e.get("shared") for e in reg.values()):  # 有共享的项目：也取其他助手的对话（分组后只留共享项目里的）
         seen = {(c["engine"], c["id"]) for c in rows}
-        for c in shared_rows(target, engine, acct, home, meta, shared):
+        for c in shared_rows(target, engine, acct, home, meta, None):
             if (c["engine"], c["id"]) not in seen:
                 seen.add((c["engine"], c["id"]))
                 rows.append(c)
+    gmap, ginfo = project_groups(target, home, reg, [c["cwd"] for c in rows if c["cwd"] and not c["unfiled"]])
+    shared = {r for r, v in ginfo.items() if v["shared"]}
     for c in rows:
-        if c["archived"] or (c["engine"] != engine and c["cwd"] not in shared):
+        gk = gmap.get(c["cwd"], c["cwd"])
+        if c["archived"] or (c["engine"] != engine and gk not in shared):
             continue
-        (unfiled if c["unfiled"] else groups.setdefault(c["cwd"], [])).append(public(c))
-    for p, e in reg.items():  # 手动添加、还没有对话的项目
-        if e.get("added"):
-            groups.setdefault(p, [])
+        (unfiled if c["unfiled"] else groups.setdefault(gk, [])).append(public(c))
+    for r, v in ginfo.items():  # 手动添加、还没有对话的项目
+        if v["added"]:
+            groups.setdefault(r, [])
     projects = []
     for p, cs in groups.items():
+        v = ginfo.get(p) or {"members": [p]}
         e = reg.get(p) or {}
         cs.sort(key=lambda c: -c["mtime"])
         if p in shared:
             cs = thread_rows(cs, engine)
-        projects.append({"path": p, "name": e.get("name") or short_path(p, home), "named": bool(e.get("name")),
-                         "added": bool(e.get("added")), "shared": p in shared, "report": bool(e.get("report")),
+        projects.append({"path": p, "name": v.get("name") or short_path(p, home), "named": bool(v.get("name")),
+                         "added": bool(v.get("added")), "shared": p in shared, "report": bool(v.get("report")),
+                         "aliases": [m for m in v["members"] if m != p],
                          "mtime": max([c["mtime"] for c in cs] + [e.get("added") or 0]), "chats": cs})
     projects.sort(key=lambda x: -x["mtime"])
     warm_archive(target)
@@ -2751,10 +2847,20 @@ def project_edit(body, op):
             raise ValueError(d.get("error") or "folder not found")
         path = d["path"]
         store_edit(PROJ_FILE, target, path, {"added": time.time(), **({"name": name} if name else {})})
-    elif op == "rename":
-        store_edit(PROJ_FILE, target, path, {"name": name or None})
-    elif op == "share":  # 所有助手共用这个项目里的对话（见 shared_rows / handoff）
-        store_edit(PROJ_FILE, target, path, {"shared": True if body.get("shared") else None})
+    elif op == "rename":  # 组里登记过的路径一起改名（软链接的另一种写法 / 共享的同名项目）
+        reg = read_json(PROJ_FILE, {}).get(target) or {}
+        _, g, _ = project_group_of(target, path)
+        for p in {path, *[m for m in g["members"] if m in reg]}:
+            store_edit(PROJ_FILE, target, p, {"name": name or None})
+    elif op == "share":  # 所有助手共用这个项目里的对话（见 shared_rows / handoff）；同名项目自动并进来
+        if body.get("shared"):
+            store_edit(PROJ_FILE, target, path, {"shared": True})
+        else:
+            reg = read_json(PROJ_FILE, {}).get(target) or {}
+            _, g, _ = project_group_of(target, path)
+            for p in {path, *g["members"]}:
+                if p in reg:
+                    store_edit(PROJ_FILE, target, p, {"shared": None})
     else:
         with store_lock:
             d = read_json(PROJ_FILE, {})
@@ -2890,7 +2996,7 @@ def shared_rows(target, engine, acct, home, meta, shared):
         t.join(max(0.0, end - time.time()))
     out = []
     for ea in scope:
-        out += [c for c in chats_for(target, ea[0], ea[1], res.get(ea, []), home, meta) if c["cwd"] in shared]
+        out += [c for c in chats_for(target, ea[0], ea[1], res.get(ea, []), home, meta) if shared is None or c["cwd"] in shared]
     return out
 
 
@@ -4292,14 +4398,15 @@ def project_chats(target, path, fresh=True):
     [t.start() for t in ts]
     [t.join(120) for t in ts]
     rows, origs, seen = [], [], set()
-    for ea in scope:
-        for c in chats_for(target, ea[0], ea[1], res.get(ea, []), home, meta):
-            if c["cwd"] != path or not c["id"] or (c["engine"], c["id"]) in seen:
-                continue
-            if c["archived"] and c.get("reason") != "merged":
-                continue
-            seen.add((c["engine"], c["id"]))
-            (origs if c["archived"] else rows).append(c)
+    allc = [(ea, c) for ea in scope for c in chats_for(target, ea[0], ea[1], res.get(ea, []), home, meta)]
+    rep_, _, gmap = project_group_of(target, path, [c["cwd"] for _, c in allc if c["cwd"]])  # 同一个项目的其他写法（软链接 / 共享的同名项目）
+    for ea, c in allc:
+        if gmap.get(c["cwd"], c["cwd"]) != rep_ or not c["id"] or (c["engine"], c["id"]) in seen:
+            continue
+        if c["archived"] and c.get("reason") != "merged":
+            continue
+        seen.add((c["engine"], c["id"]))
+        (origs if c["archived"] else rows).append(c)
     rows.sort(key=lambda c: -c["mtime"])
     origs.sort(key=lambda c: -c["mtime"])
     return rows, origs, errors
@@ -5144,7 +5251,7 @@ def thread_send(body):
     cwd = norm_path((meta.get(skey) or {}).get("cwd") or (s.cwd if s else "") or (h or {}).get("cwd") or "", home)
     if not cwd or is_unfiled(cwd, home):
         raise ValueError("this works in shared projects")
-    if not ((read_json(PROJ_FILE, {}).get(target) or {}).get(cwd) or {}).get("shared"):
+    if not is_shared(target, cwd):
         raise ValueError("turn on Share Across Agents for this project first")
     for j in list(Job.jobs.values()):
         if j.data["kind"] == "tsend" and j.data["state"] in ("running", "cancelling") and j.data["params"]["src"]["key"] == skey:
@@ -5295,7 +5402,7 @@ def handoff_start(body):
     cwd = norm_path((meta.get(skey) or {}).get("cwd") or (h or {}).get("cwd") or (s.cwd if s else ""), home)
     if not cwd or is_unfiled(cwd, home):
         raise ValueError("hand-off works in shared projects")
-    if not ((read_json(PROJ_FILE, {}).get(target) or {}).get(cwd) or {}).get("shared"):
+    if not is_shared(target, cwd):
         raise ValueError("turn on Share Across Agents for this project first")
     title = (meta.get(skey) or {}).get("title") or (s.title if s else "") or (h or {}).get("title") or ""
     j = Job("handoff", target, {"src": {"engine": src_engine, "acct": src_acct, "id": hid, "key": skey, "title": title},
