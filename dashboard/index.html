@@ -1099,6 +1099,9 @@
   /* 带"进行中"点的胶囊，底色跟着变成绿色系（不再是橙色） */
   .pill.warn:has(> .dot.warn) { background: var(--ok-soft); color: var(--ok); }
 
+  /* 全局：胶囊形的控件（按钮、标签、徽章、分段）里的文字一律不换行 —— 两行的胶囊很难看 */
+  .b, .pill, .chip, .icon-btn, .subnav button, .term-tab, .sw-btn { white-space: nowrap; }
+
 </style>
 </head>
 <body>

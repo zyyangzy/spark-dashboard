@@ -1498,6 +1498,21 @@
   /* 带"进行中"点的胶囊，底色跟着变成绿色系（不再是橙色） */
   .pill.warn:has(> .dot.warn) { background: var(--ok-soft); color: var(--ok); }
 
+  /* ==== 面板标签：永不换行 ====
+     340px 宽放不下 4 个"图标 + 名字 + 数字"。只有选中的那一项显示名字（展开 / 收起有动画），其它只显示图标和数字；
+     名字在 title 和读屏里都有。数字是独立的小胶囊。 */
+  .ptabs button { white-space: nowrap; flex: none; gap: 0 !important; }
+  .ptabs button > span:not(.cnt) { display: inline-block; max-width: 0; margin-left: 0; overflow: hidden; opacity: 0; vertical-align: middle;
+                                   transition: max-width .44s cubic-bezier(.32,.72,0,1), margin .44s cubic-bezier(.32,.72,0,1), opacity .25s; }
+  .ptabs button.on > span:not(.cnt) { max-width: 140px; margin-left: 6px; opacity: 1; }
+  .ptabs .cnt { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 5px; padding: 0 5px; border-radius: 999px !important;
+                font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; background: var(--fill); color: var(--muted); }
+  .ptabs button.on .cnt { color: var(--text); }
+  .ptabs .panel-x { margin-left: auto; }
+  @media (prefers-reduced-motion: reduce) { .ptabs button > span:not(.cnt) { transition: none; } }
+  /* 全局：胶囊形的控件（按钮、标签、徽章、分段）里的文字一律不换行 —— 两行的胶囊很难看 */
+  .b, .pill, .chip, .tag, .bgtag, .ac-badge, .seg button, .ac-seg button, .aside-chip, .more, .show-more, .arc-btn, .btn-use, .ibtn, .new-btn { white-space: nowrap; }
+
 </style>
 </head>
 <body>
@@ -1705,6 +1720,7 @@ const t = (k, ...a) => (I18N[lang][k] ?? I18N.en[k] ?? k).replace(/\{(\d)\}/g, (
 function applyI18n() {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   document.querySelectorAll("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
+  document.querySelectorAll("#ptabs [data-p]").forEach(b => { const c = b.querySelector(".cnt"); b.title = t(b.dataset.p) + (c ? " · " + c.textContent : ""); });
   document.querySelectorAll("[data-tp]").forEach(el => el.placeholder = t(el.dataset.tp));
 }
 // act = { label, fn }：带一个按钮（如"撤销"）；spin = 前面加转圈（后台任务进行中）
@@ -3001,7 +3017,7 @@ function renderPanel() {
     renderPanel.tab = S.panel;
   }
   const cnt = c ? Object.keys(c.files).length : 0;
-  $("ptabs").querySelector('[data-p="changes"] span').textContent = t("changes") + (cnt ? ` ${cnt}` : "");
+  ptabCount("changes", cnt);
   trkBadge();
 }
 
@@ -3905,6 +3921,14 @@ function stepDetail(st) {  // 步骤右侧的说明（服务器只给数字）
   return d;
 }
 // 数量：自动 / 范围 / 精确（记在本机，按项目）
+// 面板标签上的数字：单独的小胶囊（不和文字挤在一个 span 里，所以不会换行）；标签名也放进 title / 读屏
+function ptabCount(p, n) {
+  const b = $("ptabs")?.querySelector(`[data-p="${p}"]`); if (!b) return;
+  let c = b.querySelector(".cnt");
+  if (!n) c?.remove();
+  else { if (!c) { c = document.createElement("span"); c.className = "cnt"; b.appendChild(c); } c.textContent = n > 99 ? "99+" : n; }
+  b.title = t(p) + (n ? ` · ${n}` : "");
+}
 function countHtml(cnt) {
   const b = (m, l) => `<button role="tab" type="button" aria-selected="${cnt.mode === m}" class="${cnt.mode === m ? "on" : ""}" data-cnt-mode="${m}">${esc(l)}</button>`;
   const num = (k, v, lab) => `<input type="number" inputmode="numeric" min="1" max="20" step="1" value="${v}" data-cnt="${k}" aria-label="${esc(lab)}">`;
@@ -4677,7 +4701,7 @@ async function loadTrackers() {
 const trkMine = (t, c) => c && (t.sid === c.s.id || (t.chat && t.chat === c.s.native_id));
 function trkBadge() {
   const c = S.conv[S.cur], n = S.trackers.filter(t => trkMine(t, c) && ["running", "stalled", "waiting", "designing"].includes(t.state)).length;
-  const b = $("ptabs")?.querySelector('[data-p="tasks"] span'); if (b) b.textContent = t("tasks") + (n ? ` ${n}` : "");
+  ptabCount("tasks", n);
   $("panel-btn")?.classList.toggle("has-dot", !!n && !$("app").classList.contains("panel-on"));
 }
 function trkStateLabel(s) {
