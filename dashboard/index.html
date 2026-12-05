@@ -982,23 +982,39 @@
      所有标签默认不显示导航；左上角的小按钮或从屏幕左边缘向右滑把它拉出来。
      抽屉没有边框、没有分割线、没有投影：左边是磨砂、往右渐变成透明，融进后面的内容；选项也没有底框，只用字重 / 亮度区分。
      抽屉要盖在 Agents 的 iframe 上面，所以用 CSS 材质（不是 GPU 画布）。 */
-  :root, [data-theme="light"] { --drawer: rgba(247,247,249,.9); --drawer-scrim: rgba(0,0,0,.06); --drawer-w: min(380px, 92vw); }
+  :root, [data-theme="light"] { --drawer: rgba(247,247,249,.9); --drawer-scrim: rgba(0,0,0,.06); --drawer-w: min(440px, 100vw); }
   [data-theme="dark"] { --drawer: rgba(12,12,14,.86); --drawer-scrim: rgba(0,0,0,.28); }
   :root { --side-w: 0px !important; }
   .appnav { position: fixed !important; inset: 0 auto 0 0 !important; width: var(--drawer-w) !important; z-index: 60 !important;
-            flex-direction: column !important; gap: 26px !important; padding: calc(22px + env(safe-area-inset-top)) 0 calc(20px + env(safe-area-inset-bottom)) 26px !important;
+            flex-direction: column !important; gap: 26px !important; padding: calc(26px + env(safe-area-inset-top)) 0 calc(20px + env(safe-area-inset-bottom)) 26px !important;
             border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
-            background: linear-gradient(90deg, var(--drawer) 0%, var(--drawer) 50%, color-mix(in srgb, var(--drawer) 55%, transparent) 75%, transparent 100%) !important;
-            -webkit-backdrop-filter: blur(30px) saturate(1.5) !important; backdrop-filter: blur(30px) saturate(1.5) !important;
-            -webkit-mask-image: linear-gradient(90deg, #000 58%, transparent); mask-image: linear-gradient(90deg, #000 58%, transparent);
+            background: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; isolation: isolate;
             transform: translateX(calc(-100% - 2px)); visibility: hidden;
             transition: transform .45s var(--ease), visibility 0s linear .45s; }
   .appnav::before, .appnav::after { display: none !important; }
+  /* 抽屉右边渐变透明的部分不挡点击：点那里等于点外面（收起） */
+  .appnav { pointer-events: none; } .appnav > :not(.nav-mat) { pointer-events: auto; }
   body.nav-open .appnav { transform: none; visibility: visible; transition: transform .45s var(--ease); }
   .appnav.dragging { transition: none !important; visibility: visible; }
-  .appnav .brand { display: flex !important; justify-content: flex-start !important; gap: 16px !important; padding: 0 !important; font-size: 21px; font-weight: 650; letter-spacing: -.015em; }
-  .appnav .brand .logo { width: 30px; height: 30px; border-radius: 9px; }
-  .appnav .brand span:last-child, .appnav .side-foot { display: block !important; }
+  .appnav .side-foot { display: block !important; }
+  /* 材质：着色按 smoothstep 曲线渐隐（不是直线渐变，过渡处没有"一条边"）；
+     模糊是 4 层叠起来的渐进模糊：越往右模糊越小，最后完全清晰 —— 不会出现"模糊突然停住"的边界 */
+  .nav-mat { position: absolute; inset: 0; z-index: -1; pointer-events: none;
+             background: linear-gradient(90deg, var(--drawer) 0%, var(--drawer) 34%,
+               color-mix(in srgb, var(--drawer) 97%, transparent) 40%, color-mix(in srgb, var(--drawer) 90%, transparent) 46%,
+               color-mix(in srgb, var(--drawer) 79%, transparent) 52%, color-mix(in srgb, var(--drawer) 65%, transparent) 58%,
+               color-mix(in srgb, var(--drawer) 50%, transparent) 64%, color-mix(in srgb, var(--drawer) 35%, transparent) 70%,
+               color-mix(in srgb, var(--drawer) 21%, transparent) 76%, color-mix(in srgb, var(--drawer) 10%, transparent) 82%,
+               color-mix(in srgb, var(--drawer) 3%, transparent) 89%, transparent 96%); }
+  .nav-mat i { position: absolute; inset: 0; }
+  .nav-mat i:nth-child(1) { -webkit-backdrop-filter: blur(28px) saturate(1.4); backdrop-filter: blur(28px) saturate(1.4);
+    -webkit-mask-image: linear-gradient(90deg, #000 40%, transparent 62%); mask-image: linear-gradient(90deg, #000 40%, transparent 62%); }
+  .nav-mat i:nth-child(2) { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    -webkit-mask-image: linear-gradient(90deg, transparent 40%, #000 56%, transparent 74%); mask-image: linear-gradient(90deg, transparent 40%, #000 56%, transparent 74%); }
+  .nav-mat i:nth-child(3) { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    -webkit-mask-image: linear-gradient(90deg, transparent 56%, #000 70%, transparent 86%); mask-image: linear-gradient(90deg, transparent 56%, #000 70%, transparent 86%); }
+  .nav-mat i:nth-child(4) { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+    -webkit-mask-image: linear-gradient(90deg, transparent 70%, #000 82%, transparent 96%); mask-image: linear-gradient(90deg, transparent 70%, #000 82%, transparent 96%); }
   .appnav .side-foot { padding: 0; font-size: 13px; }
   nav.tabs { flex-direction: column !important; flex: 0 0 auto !important; justify-content: flex-start !important; gap: 0 !important; padding: 0 !important; background: none !important; width: 220px; }
   nav.tabs > .sthumb { display: none !important; }
@@ -1100,7 +1116,7 @@
 </svg>
 <div class="share-banner" id="share-banner"></div>
 <aside class="appnav" id="side">
-  <div class="brand"><span class="logo" aria-hidden="true"></span><span>Spark</span></div>
+  <div class="nav-mat" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <nav class="tabs" id="tabs" aria-label="Sections">
     <button data-tab="overview"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg><span data-i18n="overview"></span></button>
     <button data-tab="models"><svg class="i" aria-hidden="true"><use href="#i-brain"/></svg><span data-i18n="models"></span></button>
@@ -3922,6 +3938,7 @@ window.LG = [
 <script>
 /* GLASS-GL BEGIN (由 glass_gl.js 同步) */
 window.GLASS_CFG = {
+  scroll: true,
   panes: [{ sel: ".page.on .card", tint: .34, kind: 1 }],
   clipTop: () => { const h = document.querySelector("header.top"); return h ? h.getBoundingClientRect().bottom : 0; },
   // 卡片滚到标题下面时：卡片里的文字和 GPU 画的玻璃一起淡出（代替原来那条不透明的渐变带）
@@ -3953,7 +3970,17 @@ window.GLASS_CFG = {
 
   const cv = document.createElement("canvas");
   cv.id = "glass-gl"; cv.setAttribute("aria-hidden", "true");
-  cv.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;";
+  // CFG.scroll：页面会滚动（Dashboard）。画布不再固定在窗口上，而是放在文档里、跟内容一起由合成器滚动 ——
+  // 玻璃画在"文档坐标"里，快速滑动时玻璃和上面的文字始终在同一层里一起移动，不会错位；
+  // 画布比窗口上下各多出 M，滚出这个余量才挪位置重画。背景也在文档坐标里（上下镜像重复）。
+  const SCROLL = !!CFG.scroll && !host;
+  let wrap = null, Y0 = 0, M = 0;
+  if (SCROLL) {
+    wrap = document.createElement("div");
+    wrap.style.cssText = "position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;z-index:-1;pointer-events:none;";
+    cv.style.cssText = "position:absolute;left:0;top:0;width:100%;pointer-events:none;";
+    wrap.appendChild(cv);
+  } else cv.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;";
   const gl = cv.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false, powerPreference: "high-performance" });
   if (!gl) return;
   const MAXP = 24;
@@ -3971,6 +3998,7 @@ float g(vec2 q, vec2 c, float r){ vec2 d = (q - c) / r; return exp(-dot(d, d)); 
 // 环境背景：q 是虚拟视口里的 CSS 像素坐标（内嵌时加上 iframe 的偏移）
 vec3 bg(vec2 q){
   vec2 v = uView; float s = min(v.x, v.y);
+  q.y = v.y - abs(mod(q.y, 2. * v.y) - v.y);   // 往下滚：背景上下镜像重复，连续不断
   vec3 col = uBase;
   col = mix(col, uC0, g(q, vec2(.06, .08) * v, .62 * s) * .7);
   col = mix(col, uC1, g(q, vec2(.97, .94) * v, .58 * s) * .6);
@@ -4065,7 +4093,8 @@ void main(){
   };
 
   document.documentElement.classList.add("glass-gl");
-  document.body.prepend(cv);
+  if (SCROLL) { document.body.style.position = "relative"; document.body.style.minHeight = "100vh"; document.body.prepend(wrap); }
+  else document.body.prepend(cv);
   let last = "", marked = new Set(), dirty = true, raf = 0;
   const radius = new WeakMap();
   const isDark = () => document.documentElement.dataset.theme === "dark";
@@ -4075,7 +4104,7 @@ void main(){
       for (const el of document.querySelectorAll(spec.sel)) {
         if (out.length >= MAXP) break;
         const r = el.getBoundingClientRect();
-        if (r.width < 8 || r.height < 8 || r.bottom < -40 || r.top > vh + 40 || r.right < 0 || r.left > vw) continue;
+        if (r.width < 8 || r.height < 8 || r.bottom < -40 - M * 2 || r.top > vh + 40 + M * 2 || r.right < 0 || r.left > vw) continue;
         // 和已有的玻璃板重叠（例如窄屏时浮在上面的侧栏）：这一块不用 GPU 画，留给 CSS 玻璃
         if (out.some(o => r.left < o.r.right - 1 && r.right > o.r.left + 1 && r.top < o.r.bottom - 1 && r.bottom > o.r.top + 1)) continue;
         let rad = radius.get(el);
@@ -4092,16 +4121,23 @@ void main(){
     const clip = CFG.clipTop ? CFG.clipTop() : 0;
     let off = [0, 0], view = [innerWidth, innerHeight];
     if (host) { try { const fr = host.getBoundingClientRect(); off = [fr.left, fr.top]; view = [window.parent.innerWidth, window.parent.innerHeight]; } catch {} }
-    const key = ps.map(p => `${p.r.left|0},${p.r.top|0},${p.r.width|0},${p.r.height|0},${p.rad}`).join(";") + `|${dark}|${clip|0}|${innerWidth}x${innerHeight}|${dpr}|${off}|${view}`;
+    // 画布在文档里的位置：当前滚动位置离画布中心超过余量的一半才挪
+    let ch = innerHeight, sy = 0;
+    if (SCROLL) {
+      M = Math.round(innerHeight * .5); ch = innerHeight + 2 * M; sy = scrollY;
+      if (Math.abs(sy - M - Y0) > M * .5 || cv._h !== ch) { Y0 = Math.max(0, Math.round(sy - M)); cv.style.top = Y0 + "px"; cv.style.height = ch + "px"; cv._h = ch; }
+    }
+    const dy = SCROLL ? sy - Y0 : 0;   // 视口坐标 → 画布坐标
+    const key = ps.map(p => `${(p.r.left)|0},${(p.r.top + dy)|0},${p.r.width|0},${p.r.height|0},${p.rad}`).join(";") + `|${dark}|${(clip + dy)|0}|${innerWidth}x${ch}|${dpr}|${off}|${view}|${Y0}`;
     if (key !== last || dirty) {
       last = key; dirty = false;
-      const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+      const W = Math.round(innerWidth * dpr), H = Math.round(ch * dpr);
       if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
       gl.viewport(0, 0, W, H);
       const R = new Float32Array(MAXP * 4), O = new Float32Array(MAXP * 4);
-      ps.forEach((p, i) => { R.set([p.r.left, p.r.top, p.r.width, p.r.height], i * 4); O.set([p.rad, dark ? Math.min(.7, p.tint + .08) : p.tint, p.kind, 0], i * 4); });
-      gl.uniform2f(u.res, W, H); gl.uniform1f(u.dpr, dpr); gl.uniform2f(u.off, off[0], off[1]); gl.uniform2f(u.view, view[0], view[1]);
-      gl.uniform1i(u.n, ps.length); gl.uniform4fv(u.r, R); gl.uniform4fv(u.o, O); gl.uniform1f(u.dark, dark ? 1 : 0); gl.uniform1f(u.clip, clip);
+      ps.forEach((p, i) => { R.set([p.r.left, p.r.top + dy, p.r.width, p.r.height], i * 4); O.set([p.rad, dark ? Math.min(.7, p.tint + .08) : p.tint, p.kind, 0], i * 4); });
+      gl.uniform2f(u.res, W, H); gl.uniform1f(u.dpr, dpr); gl.uniform2f(u.off, off[0], off[1] + (SCROLL ? Y0 : 0)); gl.uniform2f(u.view, view[0], view[1]);
+      gl.uniform1i(u.n, ps.length); gl.uniform4fv(u.r, R); gl.uniform4fv(u.o, O); gl.uniform1f(u.dark, dark ? 1 : 0); gl.uniform1f(u.clip, clip + dy);
       const pal = PAL[dark ? "dark" : "light"];
       for (const k of ["base", "c0", "c1", "c2", "c3", "band"]) gl.uniform3fv(u[k], hex(pal[k]));
       gl.drawArrays(gl.TRIANGLES, 0, 3);

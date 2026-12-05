@@ -19,7 +19,17 @@
 
   const cv = document.createElement("canvas");
   cv.id = "glass-gl"; cv.setAttribute("aria-hidden", "true");
-  cv.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;";
+  // CFG.scroll：页面会滚动（Dashboard）。画布不再固定在窗口上，而是放在文档里、跟内容一起由合成器滚动 ——
+  // 玻璃画在"文档坐标"里，快速滑动时玻璃和上面的文字始终在同一层里一起移动，不会错位；
+  // 画布比窗口上下各多出 M，滚出这个余量才挪位置重画。背景也在文档坐标里（上下镜像重复）。
+  const SCROLL = !!CFG.scroll && !host;
+  let wrap = null, Y0 = 0, M = 0;
+  if (SCROLL) {
+    wrap = document.createElement("div");
+    wrap.style.cssText = "position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;z-index:-1;pointer-events:none;";
+    cv.style.cssText = "position:absolute;left:0;top:0;width:100%;pointer-events:none;";
+    wrap.appendChild(cv);
+  } else cv.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;";
   const gl = cv.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false, powerPreference: "high-performance" });
   if (!gl) return;
   const MAXP = 24;
@@ -37,6 +47,7 @@ float g(vec2 q, vec2 c, float r){ vec2 d = (q - c) / r; return exp(-dot(d, d)); 
 // 环境背景：q 是虚拟视口里的 CSS 像素坐标（内嵌时加上 iframe 的偏移）
 vec3 bg(vec2 q){
   vec2 v = uView; float s = min(v.x, v.y);
+  q.y = v.y - abs(mod(q.y, 2. * v.y) - v.y);   // 往下滚：背景上下镜像重复，连续不断
   vec3 col = uBase;
   col = mix(col, uC0, g(q, vec2(.06, .08) * v, .62 * s) * .7);
   col = mix(col, uC1, g(q, vec2(.97, .94) * v, .58 * s) * .6);
@@ -131,7 +142,8 @@ void main(){
   };
 
   document.documentElement.classList.add("glass-gl");
-  document.body.prepend(cv);
+  if (SCROLL) { document.body.style.position = "relative"; document.body.style.minHeight = "100vh"; document.body.prepend(wrap); }
+  else document.body.prepend(cv);
   let last = "", marked = new Set(), dirty = true, raf = 0;
   const radius = new WeakMap();
   const isDark = () => document.documentElement.dataset.theme === "dark";
@@ -141,7 +153,7 @@ void main(){
       for (const el of document.querySelectorAll(spec.sel)) {
         if (out.length >= MAXP) break;
         const r = el.getBoundingClientRect();
-        if (r.width < 8 || r.height < 8 || r.bottom < -40 || r.top > vh + 40 || r.right < 0 || r.left > vw) continue;
+        if (r.width < 8 || r.height < 8 || r.bottom < -40 - M * 2 || r.top > vh + 40 + M * 2 || r.right < 0 || r.left > vw) continue;
         // 和已有的玻璃板重叠（例如窄屏时浮在上面的侧栏）：这一块不用 GPU 画，留给 CSS 玻璃
         if (out.some(o => r.left < o.r.right - 1 && r.right > o.r.left + 1 && r.top < o.r.bottom - 1 && r.bottom > o.r.top + 1)) continue;
         let rad = radius.get(el);
@@ -158,16 +170,23 @@ void main(){
     const clip = CFG.clipTop ? CFG.clipTop() : 0;
     let off = [0, 0], view = [innerWidth, innerHeight];
     if (host) { try { const fr = host.getBoundingClientRect(); off = [fr.left, fr.top]; view = [window.parent.innerWidth, window.parent.innerHeight]; } catch {} }
-    const key = ps.map(p => `${p.r.left|0},${p.r.top|0},${p.r.width|0},${p.r.height|0},${p.rad}`).join(";") + `|${dark}|${clip|0}|${innerWidth}x${innerHeight}|${dpr}|${off}|${view}`;
+    // 画布在文档里的位置：当前滚动位置离画布中心超过余量的一半才挪
+    let ch = innerHeight, sy = 0;
+    if (SCROLL) {
+      M = Math.round(innerHeight * .5); ch = innerHeight + 2 * M; sy = scrollY;
+      if (Math.abs(sy - M - Y0) > M * .5 || cv._h !== ch) { Y0 = Math.max(0, Math.round(sy - M)); cv.style.top = Y0 + "px"; cv.style.height = ch + "px"; cv._h = ch; }
+    }
+    const dy = SCROLL ? sy - Y0 : 0;   // 视口坐标 → 画布坐标
+    const key = ps.map(p => `${(p.r.left)|0},${(p.r.top + dy)|0},${p.r.width|0},${p.r.height|0},${p.rad}`).join(";") + `|${dark}|${(clip + dy)|0}|${innerWidth}x${ch}|${dpr}|${off}|${view}|${Y0}`;
     if (key !== last || dirty) {
       last = key; dirty = false;
-      const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+      const W = Math.round(innerWidth * dpr), H = Math.round(ch * dpr);
       if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
       gl.viewport(0, 0, W, H);
       const R = new Float32Array(MAXP * 4), O = new Float32Array(MAXP * 4);
-      ps.forEach((p, i) => { R.set([p.r.left, p.r.top, p.r.width, p.r.height], i * 4); O.set([p.rad, dark ? Math.min(.7, p.tint + .08) : p.tint, p.kind, 0], i * 4); });
-      gl.uniform2f(u.res, W, H); gl.uniform1f(u.dpr, dpr); gl.uniform2f(u.off, off[0], off[1]); gl.uniform2f(u.view, view[0], view[1]);
-      gl.uniform1i(u.n, ps.length); gl.uniform4fv(u.r, R); gl.uniform4fv(u.o, O); gl.uniform1f(u.dark, dark ? 1 : 0); gl.uniform1f(u.clip, clip);
+      ps.forEach((p, i) => { R.set([p.r.left, p.r.top + dy, p.r.width, p.r.height], i * 4); O.set([p.rad, dark ? Math.min(.7, p.tint + .08) : p.tint, p.kind, 0], i * 4); });
+      gl.uniform2f(u.res, W, H); gl.uniform1f(u.dpr, dpr); gl.uniform2f(u.off, off[0], off[1] + (SCROLL ? Y0 : 0)); gl.uniform2f(u.view, view[0], view[1]);
+      gl.uniform1i(u.n, ps.length); gl.uniform4fv(u.r, R); gl.uniform4fv(u.o, O); gl.uniform1f(u.dark, dark ? 1 : 0); gl.uniform1f(u.clip, clip + dy);
       const pal = PAL[dark ? "dark" : "light"];
       for (const k of ["base", "c0", "c1", "c2", "c3", "band"]) gl.uniform3fv(u[k], hex(pal[k]));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
