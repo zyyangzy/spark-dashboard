@@ -17,7 +17,7 @@ struct OverviewView: View {
         GeometryReader { geo in
             ScrollView {
                 if let s = store.stats {
-                    let w = geo.size.width - Spark.pagePadding * 2
+                    let w = min(geo.size.width, Spark.maxContentWidth) - Spark.pagePadding * 2
                     let wide = w > 1000, medium = w > 680
                     VStack(spacing: Spark.gridSpacing) {
                         EqualRows(columns: wide ? 4 : 2) {
@@ -55,6 +55,8 @@ struct OverviewView: View {
                         }
                     }
                     .padding(Spark.pagePadding)
+                    .frame(maxWidth: Spark.maxContentWidth)
+                    .frame(maxWidth: .infinity)        // 宽窗口里居中，左右留白相等
                 } else {
                     ContentUnavailableView {
                         Label(store.error == nil ? "Connecting to Spark…" : "Can't Reach Spark", systemImage: "bolt.horizontal.circle")
@@ -342,7 +344,7 @@ struct NetworkCard: View {
                         .font(.caption)
                 }
                 .padding(10)
-                .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 12, style: .continuous))
+                .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: Radius.inner, style: .continuous))
             }
         }
     }
@@ -373,9 +375,9 @@ struct ServicesCard: View {
                                 .saturation(ok ? 1 : 0)
                                 .opacity(ok ? 1 : 0.55)
                                 .overlay(alignment: .bottomTrailing) {
-                                    Circle().fill(ok ? Color.green : Color.red)
-                                        .frame(width: 13, height: 13)
-                                        .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2.5))
+                                    StatusDot(state: ok ? .ok : .bad, size: 10)
+                                        .padding(2)
+                                        .background(Circle().fill(.primary.opacity(0.1)))
                                         .offset(x: 4, y: 4)
                                 }
                             Text(app.label).font(.callout.weight(.medium))
@@ -497,7 +499,7 @@ struct QuickActionsCard: View {
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 12)
-            .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 12, style: .continuous))
+            .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: Radius.inner, style: .continuous))
 
             HStack(spacing: 10) {
                 Button { ask = .reboot } label: { Label("Restart", systemImage: "arrow.clockwise").frame(maxWidth: .infinity) }
@@ -730,8 +732,8 @@ struct GPUTile: View {
                 .lineLimit(1)
         }
         .padding(10)
-        .background(color.opacity(0.06), in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(color.opacity(0.25), lineWidth: 0.5))
+        .background(color.opacity(0.06), in: .rect(cornerRadius: Radius.inner, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.inner, style: .continuous).strokeBorder(color.opacity(0.25), lineWidth: 0.5))
     }
 }
 
@@ -768,7 +770,7 @@ struct RunningModelsCard: View {
 
     private func modelRow(_ name: String, engine: String, server: String? = nil, trailing: String, ports: [Int]) -> some View {
         HStack(spacing: 8) {
-            Circle().fill(.green).frame(width: 7, height: 7)
+            StatusDot(state: .ok)
             Text(name).lineLimit(1).truncationMode(.middle)
             Badge(text: engine, tint: .accentColor)
             if let server { Badge(text: "@ \(server)", tint: RemoteGPUsCard.mine) }
@@ -816,7 +818,7 @@ struct ContainersCard: View {
             VStack(spacing: 0) {
                 ForEach(running) { c in
                     HStack(spacing: 8) {
-                        Circle().fill(.green).frame(width: 7, height: 7)
+                        StatusDot(state: .ok)
                         Text(c.name ?? c.id).lineLimit(1)
                         Text(c.image ?? "").font(.caption.monospaced()).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 8)

@@ -37,7 +37,7 @@ struct AgentsUserBubble: View {
                 .lineSpacing(2)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(.fill.secondary, in: .rect(cornerRadius: 18, style: .continuous))
+                .background(.fill.secondary, in: .rect(cornerRadius: Radius.pop, style: .continuous))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 6)
@@ -56,8 +56,8 @@ struct AgentsErrorBox: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.red.opacity(0.08), in: .rect(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.red.opacity(0.25), lineWidth: 0.5))
+        .background(.red.opacity(0.08), in: .rect(cornerRadius: Radius.inner))
+        .overlay(RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(.red.opacity(0.25), lineWidth: 0.5))
     }
 }
 
@@ -227,7 +227,7 @@ struct AgentsToolRow: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .background(open ? AnyShapeStyle(.fill.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6))
+            .background(open ? AnyShapeStyle(.fill.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Radius.inner))
             if open {
                 AgentsToolBody(tool: tool)
                     .padding(.leading, 23)
@@ -574,7 +574,7 @@ struct AgentsAskView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(on ? AnyShapeStyle(Color.accentColor.opacity(0.10)) : AnyShapeStyle(.fill.quaternary), in: .rect(cornerRadius: 8))
+                    .background(on ? AnyShapeStyle(Color.accentColor.opacity(0.10)) : AnyShapeStyle(.fill.quaternary), in: .rect(cornerRadius: Radius.inner))
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -611,8 +611,8 @@ struct AgentsBtwView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.fill.quinary, in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
+        .background(.fill.quinary, in: .rect(cornerRadius: Radius.inner))
+        .overlay(RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
     }
 }
 
@@ -625,7 +625,7 @@ struct AgentsNoteView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.fill.quinary, in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
+        .background(.fill.quinary, in: .rect(cornerRadius: Radius.inner))
+        .overlay(RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
     }
 }

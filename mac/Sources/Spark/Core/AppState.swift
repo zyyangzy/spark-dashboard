@@ -45,6 +45,13 @@ final class AppState {
     var newChatRequest = 0
     /// 每次 +1 表示"刷新当前页面"（⌘R）。各页面观察它。
     var refreshRequest = 0
+    /// 抽屉式导航是否打开（所有页面默认收起）
+    var drawer = false
+
+    func setDrawer(_ open: Bool) {
+        guard drawer != open else { return }
+        withAnimation(.smooth(duration: 0.45)) { drawer = open }
+    }
 
     func newChat() {
         page = .agents

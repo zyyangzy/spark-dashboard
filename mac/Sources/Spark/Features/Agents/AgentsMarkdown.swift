@@ -343,8 +343,8 @@ struct AgentsMDNodeView: View {
                 }
                 .padding(12)
             }
-            .background(.background.secondary, in: .rect(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator, lineWidth: 0.5))
+            .background(.background.secondary, in: .rect(cornerRadius: Radius.inner))
+            .overlay(RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(.separator, lineWidth: 0.5))
         }
     }
 }
@@ -387,8 +387,8 @@ struct AgentsCodeBlock: View {
                     .padding(12)
             }
         }
-        .background(.background.secondary, in: .rect(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator, lineWidth: 0.5))
+        .background(.background.secondary, in: .rect(cornerRadius: Radius.inner))
+        .overlay(RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(.separator, lineWidth: 0.5))
     }
 }
 
@@ -415,8 +415,8 @@ struct AgentsOutputBox: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: .rect(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
+        .background(.background.secondary, in: .rect(cornerRadius: Radius.inner))
+        .overlay(RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
     }
 
     private var trimmed: (String, Int) {
@@ -478,9 +478,9 @@ struct AgentsDiffView: View {
                 Text("\(rows.count - maxRows) more lines").font(.caption).foregroundStyle(.tertiary).padding(8)
             }
         }
-        .background(.background.secondary, in: .rect(cornerRadius: 8))
-        .clipShape(.rect(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
+        .background(.background.secondary, in: .rect(cornerRadius: Radius.inner))
+        .clipShape(.rect(cornerRadius: Radius.inner))
+        .overlay(RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
     }
 
     private func color(_ k: Character) -> Color {

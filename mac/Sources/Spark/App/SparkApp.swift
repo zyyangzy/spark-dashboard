@@ -42,7 +42,10 @@ struct SparkCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
-        SidebarCommands()
+        CommandGroup(replacing: .sidebar) {
+            Button(app.drawer ? "Hide Navigation" : "Show Navigation") { app.setDrawer(!app.drawer) }
+                .keyboardShortcut("s", modifiers: [.control, .command])
+        }
         InspectorCommands()
         ToolbarCommands()
 
@@ -65,6 +68,7 @@ struct SparkCommands: Commands {
                 Button(p.title) {
                     openWindow(id: "main")
                     app.page = p
+                    app.setDrawer(false)
                 }
                 .keyboardShortcut(p.shortcut)
             }
@@ -89,43 +93,39 @@ struct SparkCommands: Commands {
 }
 
 // MARK: - 主窗口
+//
+// 没有常驻的侧边栏：内容占满窗口（居中），导航是一个默认收起的抽屉（App/Drawer.swift）。
+// 背景是整窗的环境渐变（MeshGradient），内容卡片是放在上面的平面玻璃。
 
 struct ContentView: View {
     @Environment(StatsStore.self) private var store
     @Environment(AppState.self) private var app
 
     var body: some View {
-        @Bindable var app = app
-        NavigationSplitView {
-            List(selection: Binding(get: { app.page }, set: { if let p = $0 { app.page = p } })) {
-                Section("This Spark") {
-                    ForEach(Page.machine) { p in row(p) }
-                }
-                Section("Work") {
-                    ForEach(Page.work) { p in row(p) }
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
-            .safeAreaInset(edge: .bottom) { ConnectionFooter() }
-        } detail: {
+        NavigationStack {
             detail
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        Button { app.setDrawer(!app.drawer) } label: {
+                            Label { Text("Navigation") } icon: { NavGlyph() }
+                        }
+                        .help("Show Navigation (⌃⌘S)")
+                        .accessibilityLabel(Text(app.drawer ? "Hide Navigation" : "Show Navigation"))
+                    }
+                }
+        }
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)   // 标题栏透明：背景一直延伸到顶部，没有一条硬边
+        .background { AmbientBackground() }
+        .buttonBorderShape(.capsule)                // 所有带边框的按钮都是胶囊（统一圆角规则）
+        .overlay {
+            if app.drawer { NavDrawer().zIndex(10) }
         }
         .onAppear {
+            DrawerSwipe.shared.install()
             // 自动化/调试：open Spark.app --args -startPage models
             if let s = UserDefaults.standard.string(forKey: "startPage"), let p = Page(rawValue: s) { app.page = p }
+            if UserDefaults.standard.bool(forKey: "openDrawer") { app.setDrawer(true) }
         }
-    }
-
-    private func row(_ p: Page) -> some View {
-        Label(p.title, systemImage: p.symbol)
-            .badge(alertBadge(p))
-            .tag(p)
-    }
-
-    /// Ollama / Docker 服务异常时在侧边栏显示提示（和网页版一样）
-    private func alertBadge(_ p: Page) -> Text? {
-        guard let svc = store.stats?.services?.first(where: { $0.tab == p.rawValue }), svc.ok == false else { return nil }
-        return Text("!").foregroundStyle(.red)
     }
 
     @ViewBuilder private var detail: some View {

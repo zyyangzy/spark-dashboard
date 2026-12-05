@@ -1,0 +1,140 @@
+import SwiftUI
+import AppKit
+
+// MARK: - Spark 玻璃设计（和网页版同一套：环境背景 + 平面玻璃 + 统一圆角 + 三态状态点）
+//
+// 全部用系统自带的 GPU 渲染：
+// • 环境背景是 MeshGradient（Core Animation / Metal 上插值，不占主线程）；
+// • 内容卡片是"平面玻璃，有厚度"：系统材质（窗口内的实时模糊）+ 很淡的着色 + 1pt 边缘高光（左上 / 右下两个对角更亮）
+//   + 往里 3pt 一条极淡的底面边线 + 很软的投影。没有凸透镜式的斜面，也没有大面积的光泽。
+//   玻璃是卡片自己的背景层，滚动时和内容在同一层里移动，不会错位；
+// • 浮在内容上的功能层（Agents 侧栏、输入框、提示条、工具栏）用系统的 Liquid Glass（.glassEffect）。
+
+enum Radius {
+    /// 容器：卡片、面板、输入区、对话框
+    static let outer: CGFloat = 28
+    /// 容器里的块：列表组、代码块、行
+    static let inner: CGFloat = 16
+    /// 弹出菜单 / 浮层
+    static let pop: CGFloat = 22
+}
+
+// MARK: 环境背景
+
+struct AmbientBackground: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        // 和网页的 GPU 背景同一套颜色：降低饱和度的中性色，不是糖果色
+        let base = dark ? Color(hex: 0x09090B) : Color(hex: 0xECEEF2)
+        let c0 = dark ? Color(hex: 0x1A2A4A) : Color(hex: 0xC3D3EC)   // 左上：蓝
+        let c1 = dark ? Color(hex: 0x123230) : Color(hex: 0xCFE2DC)   // 右下：青
+        let c2 = dark ? Color(hex: 0x2A1F40) : Color(hex: 0xDCD3EA)   // 右上：紫
+        let c3 = dark ? Color(hex: 0x33261A) : Color(hex: 0xEEDFCF)   // 左下：暖
+        MeshGradient(width: 3, height: 3, points: [
+            [0, 0], [0.55, 0], [1, 0],
+            [0, 0.5], [0.45, 0.55], [1, 0.45],
+            [0, 1], [0.5, 1], [1, 1],
+        ], colors: [
+            c0, base.mix(c2, 0.45), c2,
+            base.mix(c0, 0.5), base, base.mix(c1, 0.45),
+            c3, base.mix(c3, 0.4), c1,
+        ], smoothsColors: true)
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: 平面玻璃卡片
+
+struct GlassPane: ViewModifier {
+    var radius: CGFloat = Radius.outer
+    /// 着色量：内容卡片 0.34（字要清楚），大面板更实一点
+    var tint: Double = 0.34
+    var shadow = true
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let dark = scheme == .dark
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return content.background {
+            ZStack {
+                if reduceTransparency || contrast == .increased {
+                    shape.fill(Color(nsColor: dark ? .underPageBackgroundColor : .textBackgroundColor))
+                } else {
+                    shape.fill(.ultraThinMaterial)
+                    shape.fill(dark ? Color(white: 0.07).opacity(min(0.8, tint + 0.2)) : Color.white.opacity(tint))
+                }
+                // 顶面边缘：1pt 亮线，左上和右下两个对角更亮
+                shape.strokeBorder(LinearGradient(stops: [
+                    .init(color: .white.opacity(dark ? 0.22 : 0.85), location: 0),
+                    .init(color: .white.opacity(dark ? 0.06 : 0.35), location: 0.3),
+                    .init(color: .white.opacity(dark ? 0.04 : 0.25), location: 0.7),
+                    .init(color: .white.opacity(dark ? 0.14 : 0.6), location: 1),
+                ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                // 底面的边：往里 3pt 一条极淡的线 —— 读出"有厚度"
+                shape.inset(by: 3).strokeBorder(dark ? Color.white.opacity(0.035) : Color.black.opacity(0.035), lineWidth: 0.5)
+                if contrast == .increased { shape.strokeBorder(Color.primary.opacity(0.5), lineWidth: 1) }
+            }
+            .compositingGroup()
+            .shadow(color: .black.opacity(shadow ? (dark ? 0.45 : 0.1) : 0), radius: 18, y: 10)
+            .shadow(color: .black.opacity(shadow ? (dark ? 0.5 : 0.05) : 0), radius: 0.5, y: 0)
+        }
+    }
+}
+
+extension View {
+    func glassPane(radius: CGFloat = Radius.outer, tint: Double = 0.34, shadow: Bool = true) -> some View {
+        modifier(GlassPane(radius: radius, tint: tint, shadow: shadow))
+    }
+    /// 容器里的块（列表组、提示行）：16pt 圆角的淡填充
+    func innerBlock(_ fill: some ShapeStyle = .fill.quaternary) -> some View {
+        background(fill, in: .rect(cornerRadius: Radius.inner, style: .continuous))
+    }
+}
+
+// MARK: 状态点（两端统一的规则）
+//
+//   恒绿        = 正常 / 在线 / 就绪 / 空闲
+//   绿色缓慢呼吸 = 正在进行（运行中、加载中、部署中）——2.4 秒一次，只降亮度；减弱动态效果时停住
+//   红          = 需要你处理：出错、离线、退出、卡住、等你确认
+//   灰          = 未知 / 未连接
+
+enum DotState { case ok, busy, bad, off }
+
+struct StatusDot: View {
+    let state: DotState
+    var size: CGFloat = 8
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dim = false
+
+    var color: Color {
+        switch state {
+        case .ok, .busy: .green
+        case .bad: .red
+        case .off: Color(nsColor: .tertiaryLabelColor)
+        }
+    }
+
+    var body: some View {
+        Circle().fill(color)
+            .frame(width: size, height: size)
+            .opacity(state == .busy && dim ? 0.4 : 1)
+            .animation(state == .busy && !reduceMotion ? .easeInOut(duration: 1.2).repeatForever(autoreverses: true) : .default, value: dim)
+            .onAppear { if state == .busy && !reduceMotion { dim = true } }
+            .onChange(of: state) { dim = state == .busy && !reduceMotion }
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: 颜色工具
+
+extension Color {
+    init(hex: UInt32) {
+        self.init(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+    func mix(_ other: Color, _ t: Double) -> Color { self.mix(with: other, by: t) }
+}

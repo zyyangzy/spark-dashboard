@@ -181,7 +181,7 @@ struct AgentsFolderPicker: View {
         .font(.callout)
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(highlighted ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6))
+        .background(highlighted ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Radius.inner))
         .contentShape(.rect)
     }
 

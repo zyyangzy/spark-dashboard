@@ -22,9 +22,14 @@ struct AgentsRootView: View {
                     .transition(.move(edge: .leading).combined(with: .opacity))
                     .zIndex(1)
             }
+            // 对话区：和网页一样是一块浮着的平面玻璃，和侧栏之间留 10pt 的缝
             detail
                 .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
+                .clipShape(.rect(cornerRadius: Radius.outer, style: .continuous))
+                .glassPane(tint: 0.44)
+                .padding(.leading, store.showList ? 10 : 10)
+                .padding([.trailing, .bottom], 10)
+                .padding(.top, 6)
         }
         .background { AgentsAmbientBackground() }
         .navigationTitle(title)
@@ -98,9 +103,9 @@ struct AgentsRootView: View {
         }
         .overlay {
             if dropping {
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: Radius.outer)
                     .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-                    .background(Color.accentColor.opacity(0.06), in: .rect(cornerRadius: 16))
+                    .background(Color.accentColor.opacity(0.06), in: .rect(cornerRadius: Radius.outer))
                     .overlay {
                         Label("Drop files to upload to \(Agents.targetName(store.curTarget))", systemImage: "arrow.down.doc")
                             .font(.title3.weight(.medium))
@@ -218,24 +223,9 @@ private struct AgentsDebugAppearance: ViewModifier {
     }
 }
 
-/// 内容区后面很淡的环境色（和网页一样：左上偏蓝、上方偏紫、右下偏青），给浮着的玻璃侧栏和输入框一点可以折射的东西
+/// Agents 用和整个窗口同一张环境背景（Core/Glass.swift 的 MeshGradient）
 struct AgentsAmbientBackground: View {
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        let k = scheme == .dark ? 1.6 : 1.0
-        GeometryReader { g in
-            let r = max(g.size.width, g.size.height)
-            ZStack {
-                Color(nsColor: .textBackgroundColor)
-                RadialGradient(colors: [Color.blue.opacity(0.07 * k), .clear], center: .topLeading, startRadius: 0, endRadius: r * 0.45)
-                RadialGradient(colors: [Color.purple.opacity(0.06 * k), .clear], center: UnitPoint(x: 0.6, y: 0.08), startRadius: 0, endRadius: r * 0.42)
-                RadialGradient(colors: [Color.teal.opacity(0.07 * k), .clear], center: .bottomTrailing, startRadius: 0, endRadius: r * 0.5)
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
+    var body: some View { AmbientBackground().allowsHitTesting(false) }
 }
 
 // MARK: - 侧栏（浮着的玻璃面板，和网页一样）
@@ -264,7 +254,7 @@ struct AgentsListColumn: View {
             AgentsAccountChip()
                 .padding(.vertical, 2)
         }
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .glassEffect(.regular, in: .rect(cornerRadius: Radius.outer))
         .popover(isPresented: $addingProject, arrowEdge: .trailing) {
             AgentsFolderPicker(target: store.target, adding: true) { p in
                 addingProject = false
@@ -315,7 +305,7 @@ struct AgentsListColumn: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 30)
-            .background(.fill.tertiary, in: .rect(cornerRadius: 10))
+            .background(.fill.tertiary, in: .rect(cornerRadius: Radius.inner))
         }
         .padding(.horizontal, 12)
         .padding(.top, 12)
@@ -327,7 +317,7 @@ struct AgentsListColumn: View {
         let ok = store.engine.available(on: t.id)
         return Button { store.setTarget(t.id) } label: {
             HStack(spacing: 6) {
-                Circle().fill(t.online == false ? Color.red : t.online == true ? Color.green : Color.secondary).frame(width: 6, height: 6)
+                StatusDot(state: t.online == false ? .bad : t.online == true ? .ok : .off)
                 Text(Agents.targetName(t.id)).lineLimit(1)
             }
             .font(.callout.weight(on ? .medium : .regular))
@@ -405,7 +395,7 @@ struct AgentsListColumn: View {
                         Button { store.openChat(c) } label: { AgentsChatRow(chat: c) }
                             .buttonStyle(.plain)
                             .contextMenu { chatMenu(c) }
-                            .listRowBackground(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear)).padding(.horizontal, 10))
+                            .listRowBackground(RoundedRectangle(cornerRadius: Radius.inner, style: .continuous).fill(on ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear)).padding(.horizontal, 10))
                             .accessibilityAddTraits(on ? .isSelected : [])
                     }
                     if more {
@@ -439,7 +429,7 @@ struct AgentsListColumn: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             if store.isCollapsed(g.id) && g.all.contains(where: \.active) {
-                Circle().fill(.green).frame(width: 6, height: 6)
+                StatusDot(state: .ok)
             }
             Spacer(minLength: 4)
             if !g.all.isEmpty {
@@ -502,7 +492,7 @@ struct AgentsListColumn: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 30)
-            .background(on ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
+            .background(on ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Radius.inner))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -524,8 +514,8 @@ struct AgentsCardButtonStyle: ButtonStyle {
     @State private var hover = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(.background.opacity(configuration.isPressed ? 0.6 : hover ? 1 : 0.85), in: .rect(cornerRadius: 11))
-            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(.separator.opacity(0.5), lineWidth: 0.5))
+            .background(.background.opacity(configuration.isPressed ? 0.6 : hover ? 1 : 0.85), in: .rect(cornerRadius: Radius.inner))
+            .overlay(RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(.separator.opacity(0.5), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
             .onHover { hover = $0 }
     }
@@ -557,7 +547,7 @@ struct AgentsChatRow: View {
             Spacer(minLength: 4)
             Text(AgentsFmt.agoShort(chat.mtime)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
             if chat.active {
-                Circle().fill(Agents.statusColor(status) ?? .green).frame(width: 6, height: 6)
+                StatusDot(state: Agents.dotState(status))
                     .accessibilityLabel(Agents.statusTitle(status))
             }
         }
@@ -636,8 +626,8 @@ struct AgentsNewChatView: View {
             .font(.callout)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .background(.orange.opacity(0.08), in: .rect(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.orange.opacity(0.25), lineWidth: 0.5))
+            .background(.orange.opacity(0.08), in: .rect(cornerRadius: Radius.inner))
+            .overlay(RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(.orange.opacity(0.25), lineWidth: 0.5))
         }
     }
 
@@ -801,7 +791,7 @@ struct AgentsChatView: View {
             }
             .font(.callout)
             .padding(12)
-            .background(.fill.quinary, in: .rect(cornerRadius: 12))
+            .background(.fill.quinary, in: .rect(cornerRadius: Radius.inner))
         } else if conv.isBusy && !conv.hasLive {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)

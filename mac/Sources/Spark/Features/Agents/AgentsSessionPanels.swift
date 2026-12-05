@@ -32,8 +32,8 @@ struct AgentsWorkPanel: View {
                 if plan != nil && !files.isEmpty { Divider().padding(.horizontal, 12) }
                 if !files.isEmpty { changesBar(files) }
             }
-            .background(.background, in: .rect(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.separator.opacity(0.7), lineWidth: 0.5))
+            .background(.background, in: .rect(cornerRadius: Radius.inner))
+            .overlay(RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(.separator.opacity(0.7), lineWidth: 0.5))
         }
     }
 

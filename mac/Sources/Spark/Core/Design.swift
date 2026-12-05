@@ -3,7 +3,8 @@ import SwiftUI
 // MARK: - Spark 设计系统（所有页面共用，保证一致）
 //
 // 规则（Apple HIG，见 docs/macos-design.md）：
-// • 玻璃只在功能层：系统的侧边栏 / 工具栏 / 弹窗 / 菜单自动获得 Liquid Glass。内容层（卡片、列表、表格）绝不用 .glassEffect。
+// • 玻璃分两种（见 Core/Glass.swift）：功能层（工具栏、浮动面板、输入框、提示条）用系统 Liquid Glass（.glassEffect）；
+//   内容卡片是"平面玻璃"（.glassPane：系统材质 + 淡着色 + 细边缘高光），放在整窗的环境渐变上。
 // • 视图切换放在工具栏里的系统分段控件（Picker + .segmented），不要自己画圆角矩形的"选项卡"。
 // • 多列数据用 SwiftUI Table（可排序、可调列宽）；单列用 List；设置/表单用 Form(.grouped)。
 // • 每个视图最多一个着色主操作（.borderedProminent / .glassProminent，放在工具栏尾部）。其余按钮单色。
@@ -11,10 +12,13 @@ import SwiftUI
 // • 颜色：蓝 = 可操作（系统强调色）；绿 = 运行中/在线；红 = 破坏性/错误；橙 = 警告。一种颜色一种含义。
 // • 文案：按钮、菜单项、列标题用 Title Case（"Run Container"）；说明文字用句子格式。
 // • 破坏性操作要确认（.confirmationDialog），反馈放在界面里（Toast），不要用 alert 报成功。
-// • 圆角：卡片 16（系统 .rect(cornerRadius:) 连续曲率），图标 tile 用 .rect(cornerRadius: size*0.225)。
+// • 圆角只有三档（Radius）：控件一律胶囊；容器（卡片、面板、输入区）28；容器里的块 16。图标 tile 用 size*0.225。
+// • 状态点只有三种（StatusDot）：恒绿 = 正常；绿色呼吸 = 进行中；红 = 需要处理（灰 = 未知）。
 
 enum Spark {
-    static let cardRadius: CGFloat = 16
+    static let cardRadius: CGFloat = Radius.outer
+    /// 页面内容最大宽度（宽窗口里居中，左右留白相等）
+    static let maxContentWidth: CGFloat = 1440
     static let gridSpacing: CGFloat = 16
     static let pagePadding: CGFloat = 20
 }
@@ -40,7 +44,7 @@ struct Card<Content: View, Accessory: View>: View {
             }
             content
         }
-        .padding(18)
+        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)   // 在等高网格里撑满整行高度
         .cardBackground()
     }
@@ -56,13 +60,7 @@ extension Card where Accessory == EmptyView {
 }
 
 struct CardBackground: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-    func body(content: Content) -> some View {
-        content
-            .background(.background, in: .rect(cornerRadius: Spark.cardRadius))
-            .overlay(RoundedRectangle(cornerRadius: Spark.cardRadius).strokeBorder(.separator.opacity(scheme == .dark ? 0.9 : 0.5), lineWidth: 0.5))
-            .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.05), radius: 6, y: 2)
-    }
+    func body(content: Content) -> some View { content.glassPane() }
 }
 
 extension View {
@@ -83,24 +81,23 @@ struct Badge: View {
     }
 }
 
-/// 状态点 + 文字（运行中 / 在线 / 已停止）
+/// 状态点 + 文字（运行中 / 在线 / 已停止）。warn 和 busy 都是"进行中"（绿色呼吸），见 StatusDot 的规则。
 struct StatusLabel: View {
     enum State { case ok, off, bad, warn, busy }
     let text: String
     let state: State
-    var color: Color {
+    var dot: DotState {
         switch state {
-        case .ok: .green
-        case .off: .secondary
-        case .bad: .red
-        case .warn: .orange
-        case .busy: .accentColor
+        case .ok: .ok
+        case .off: .off
+        case .bad: .bad
+        case .warn, .busy: .busy
         }
     }
     var body: some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)
-            Text(text).foregroundStyle(state == .off ? .secondary : color)
+        HStack(spacing: 6) {
+            StatusDot(state: dot)
+            Text(text).foregroundStyle(state == .off ? AnyShapeStyle(.secondary) : state == .bad ? AnyShapeStyle(.red) : AnyShapeStyle(.green))
         }
         .font(.callout)
     }
@@ -109,8 +106,8 @@ struct StatusLabel: View {
 struct StatusDotStyle: LabelStyle {
     let color: Color
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 7, height: 7)
+        HStack(spacing: 6) {
+            StatusDot(state: color == .red ? .bad : color == .green ? .ok : .off)
             configuration.title.font(.caption.weight(.medium)).foregroundStyle(color)
         }
     }

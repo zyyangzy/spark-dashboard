@@ -160,6 +160,14 @@ extension Agents {
         }
     }
 
+    /// 状态点（统一规则）：运行中 = 绿色呼吸；等你确认 / 出错 = 红；其它（空闲）= 恒绿
+    static func dotState(_ s: String) -> DotState {
+        switch s {
+        case "running": .busy
+        case "waiting", "error": .bad
+        default: .ok
+        }
+    }
     static func statusColor(_ s: String) -> Color? {
         switch s {
         case "running": .green

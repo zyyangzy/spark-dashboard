@@ -129,7 +129,7 @@ struct AgentsArchiveView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(on ? AnyShapeStyle(Color.accentColor.opacity(0.12)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 10))
+        .background(on ? AnyShapeStyle(Color.accentColor.opacity(0.12)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Radius.inner))
         .contentShape(.rect)
         .onTapGesture { if on { store.archiveSelection.remove(c.id) } else { store.archiveSelection.insert(c.id) } }
         .help([c.displayTitle, [c.engine.title, AgentsFmt.tilde(c.cwd, home: store.home), AgentsFmt.ago(c.mtime)].filter { !$0.isEmpty }.joined(separator: " · ")].joined(separator: "\n"))

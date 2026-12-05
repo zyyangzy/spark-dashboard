@@ -187,7 +187,7 @@ struct AgentsComposer: View {
         .padding(.horizontal, 12)
         .padding(.top, 13)
         .padding(.bottom, 8)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .glassEffect(.regular, in: .rect(cornerRadius: Radius.outer))
     }
 
     private var placeholder: String {
@@ -348,7 +348,7 @@ struct AgentsComposer: View {
                     .font(.caption)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
-                    .background(.fill.tertiary, in: .rect(cornerRadius: 8))
+                    .background(.fill.tertiary, in: .capsule)
                     .help(a.path ?? a.name)
                 }
             }
@@ -427,7 +427,7 @@ struct AgentsCommandPopup: View {
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(i == selected ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
+                            .background(i == selected ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Radius.inner))
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
@@ -440,7 +440,7 @@ struct AgentsCommandPopup: View {
             .fixedSize(horizontal: false, vertical: true)
             .onChange(of: selected) { proxy.scrollTo(selected, anchor: nil) }
         }
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .glassEffect(.regular, in: .rect(cornerRadius: Radius.pop))
     }
 }
 

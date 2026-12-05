@@ -47,7 +47,7 @@ struct MenuBarPanel: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(s.services ?? []) { svc in
                         HStack(spacing: 8) {
-                            Circle().fill(svc.ok == true ? Color.green : Color.secondary.opacity(0.4)).frame(width: 7, height: 7)
+                            StatusDot(state: svc.ok == true ? .ok : .off)
                             Text(svc.name).font(.callout)
                             Spacer()
                         }
@@ -95,7 +95,7 @@ private struct Meter: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 12))
+        .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: Radius.inner))
     }
 }
 
