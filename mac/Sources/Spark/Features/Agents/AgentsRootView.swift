@@ -117,15 +117,7 @@ struct AgentsRootView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            Picker("Agent", selection: Binding(get: { store.conv?.s.engine ?? store.engine }, set: { store.setEngine($0) })) {
-                ForEach(Agents.Engine.allCases) { e in
-                    Label(e.title, systemImage: e.symbol).labelStyle(.titleOnly).tag(e)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .help("Agent")
+            AgentsEngineSwitcher(current: store.conv?.s.engine ?? store.engine, target: store.conv?.s.target ?? store.target) { store.setEngine($0) }
         }
         ToolbarItemGroup(placement: .primaryAction) {
             AgentsJobsToolbarButton()
@@ -525,16 +517,116 @@ struct AgentsCardButtonStyle: ButtonStyle {
     }
 }
 
+/// 助手图标：和网页一样的淡色方块 + 彩色字形（Claude 橙、Codex 靛蓝、opencode 中性、Antigravity 蓝）
 struct AgentsEngineIcon: View {
     let engine: Agents.Engine
     var size: CGFloat = 22
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        Image(systemName: engine.symbol)
-            .font(.system(size: size * 0.5, weight: .semibold))
-            .foregroundStyle(.white)
+        let (fg, bg) = colors
+        AgentsEngineGlyph(engine: engine)
+            .foregroundStyle(fg)
+            .frame(width: size * 0.64, height: size * 0.64)
             .frame(width: size, height: size)
-            .background(Color.accentColor.gradient, in: .rect(cornerRadius: size * 0.27, style: .continuous))
+            .background(bg, in: .rect(cornerRadius: size * 0.3, style: .continuous))
             .accessibilityLabel(engine.title)
+    }
+
+    private var colors: (Color, Color) {
+        let dark = scheme == .dark
+        switch engine {
+        case .claude: return (dark ? Color(hex: 0xE8916F) : Color(hex: 0xB5532F), Color(hex: dark ? 0xE8916F : 0xD97757).opacity(dark ? 0.16 : 0.14))
+        case .codex: return (dark ? Color(hex: 0x9D9BFF) : Color(hex: 0x4A5AE0), Color(hex: dark ? 0x9D9BFF : 0x5E5CE6).opacity(dark ? 0.16 : 0.12))
+        case .opencode: return (.primary, Color.primary.opacity(dark ? 0.14 : 0.08))
+        case .antigravity: return (Color(hex: 0x4285F4), Color(hex: 0x4285F4).opacity(0.14))
+        }
+    }
+}
+
+/// 字形（与网页 #g-claude / #g-codex / #g-opencode / #g-antigravity 同一组路径，24×24 坐标）
+struct AgentsEngineGlyph: View {
+    let engine: Agents.Engine
+    var body: some View {
+        Canvas { ctx, sz in
+            let k = min(sz.width, sz.height) / 24
+            let t = CGAffineTransform(scaleX: k, y: k)
+            let w = 2.2 * k
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+            switch engine {
+            case .claude:
+                let pts: [(CGFloat, CGFloat)] = [(12, 2.5), (13.6, 8.7), (19.1, 5.4), (15.8, 10.9), (22, 12.5), (15.8, 14.1), (19.1, 19.6), (13.6, 16.3),
+                                                 (12, 22.5), (10.4, 16.3), (4.9, 19.6), (8.2, 14.1), (2, 12.5), (8.2, 10.9), (4.9, 5.4), (10.4, 8.7)]
+                var p = Path(); p.move(to: pt(pts[0].0, pts[0].1)); pts.dropFirst().forEach { p.addLine(to: pt($0.0, $0.1)) }; p.closeSubpath()
+                ctx.fill(p.applying(t), with: .foreground)
+            case .codex:
+                var p = Path(CGRect(x: 4, y: 5, width: 16, height: 14))
+                p.move(to: pt(8, 10)); p.addLine(to: pt(11, 12.2)); p.addLine(to: pt(8, 14.4))
+                p.move(to: pt(13, 15)); p.addLine(to: pt(17, 15))
+                ctx.stroke(p.applying(t), with: .foreground, style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
+            case .opencode:
+                var p = Path(roundedRect: CGRect(x: 4.5, y: 3.5, width: 15, height: 17), cornerRadius: 2.5)
+                p.move(to: pt(9, 3.5)); p.addLine(to: pt(9, 20.5))
+                ctx.stroke(p.applying(t), with: .foreground, style: StrokeStyle(lineWidth: w))
+            case .antigravity:
+                var p = Path()
+                p.move(to: pt(4, 19.5)); p.addLine(to: pt(10.2, 6.2)); p.addQuadCurve(to: pt(13.8, 6.2), control: pt(12, 3.2)); p.addLine(to: pt(20, 19.5))
+                p.move(to: pt(8.5, 15.5)); p.addLine(to: pt(15.5, 15.5))
+                ctx.stroke(p.applying(t), with: .foreground, style: StrokeStyle(lineWidth: 2.3 * k, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// 工具栏里的助手切换（和网页一样）：每一项是图标，只有选中的那一项展开名字；滑块和名字的展开都有动画。
+/// 本机才有的助手（opencode）在远程机器上变灰。⌥⌘1–⌥⌘4 和菜单命令不变。
+struct AgentsEngineSwitcher: View {
+    let current: Agents.Engine
+    let target: String
+    let select: (Agents.Engine) -> Void
+    @Namespace private var ns
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Agents.Engine.allCases) { e in
+                let on = e == current, ok = e.available(on: target)
+                Button { if ok && !on { select(e) } } label: {
+                    HStack(spacing: 7) {
+                        AgentsEngineIcon(engine: e, size: 20)
+                        if on {
+                            Text(e.title)
+                                .font(.callout.weight(.semibold))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
+                        }
+                    }
+                    .padding(.horizontal, on ? 10 : 8)
+                    .frame(height: 30)
+                    .background {
+                        if on {
+                            Capsule()
+                                .fill(scheme == .dark ? Color.white.opacity(0.16) : Color.white)
+                                .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.12), radius: 2, y: 1)
+                                .matchedGeometryEffect(id: "thumb", in: ns)
+                        }
+                    }
+                    .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .disabled(!ok)
+                .opacity(ok ? 1 : 0.4)
+                .help(ok ? e.title : "\(e.title) — \(String(localized: "this Spark only"))")
+                .accessibilityLabel(e.title)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.44), value: current)
+        .fixedSize()
     }
 }
 
