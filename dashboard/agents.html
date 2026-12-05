@@ -1165,6 +1165,14 @@
   .mg-ck .st svg { width: 15px; height: 15px; }
   .mg-ck.fixed .st { color: var(--accent-ink); }
   .mg-ring { position: relative; } .mg-ring::after { content: ""; position: absolute; inset: -8px; }  /* 小圆圈的点击区域放大到 38px */
+  .aside .as-clear, .aside .as-ask { border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: 12.5px; cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+  .aside .as-clear:hover, .aside .as-ask:hover { background: var(--accent-soft); } .aside .as-ask { display: block; margin: 4px 0 0 auto; }
+  .trk-more > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; font-size: 12px; color: var(--muted, #86868b); padding: 4px 0 2px; }
+  .trk-more > summary::-webkit-details-marker { display: none; } .trk-more > summary .chev { width: 11px; height: 11px; transition: transform .15s; } .trk-more[open] > summary .chev { transform: rotate(90deg); }
+  .trk-more > summary .n { margin-left: auto; }
+  .mg-more { margin: 6px 0 10px; } .mg-more > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; font-size: 13px; color: var(--muted, #86868b); padding: 4px 0; }
+  .mg-more > summary::-webkit-details-marker { display: none; } .mg-more > summary .chev { width: 12px; height: 12px; transition: transform .15s; } .mg-more[open] > summary .chev { transform: rotate(90deg); }
+  .mg-more > summary .chg { margin-left: auto; color: var(--accent-ink); } .mg-more[open] > summary .chg { visibility: hidden; }
   .mg-ck.pend .st { color: var(--muted, #86868b); }
   .mg-ck.bad .st { color: var(--warn); }
   .mg-ck .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -1184,7 +1192,9 @@
   #qa.dragging { user-select: none; }
   #qa .qa-h { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 8px 10px 14px; border-bottom: 1px solid var(--line); cursor: grab; }
   #qa.dragging .qa-h { cursor: grabbing; }
-  #qa .qa-eng svg { width: 18px; height: 18px; display: block; }
+  #qa .qa-eng { display: inline-flex; align-items: center; gap: 2px; border: 0; background: none; padding: 4px; margin: -4px 0 -4px -4px; border-radius: 6px; color: inherit; cursor: pointer; }
+  #qa .qa-eng:hover:not(:disabled) { background: var(--hover, rgba(0,0,0,.06)); } #qa .qa-eng:disabled { cursor: inherit; }
+  #qa .qa-eng svg { width: 18px; height: 18px; display: block; } #qa .qa-eng .chev { width: 10px; height: 10px; opacity: .6; }
   #qa .qa-tt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
   #qa .qa-tt b { font-size: 13px; font-weight: 600; }
   #qa .qa-tt span { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1284,6 +1294,7 @@
   .as-it.err .md { color: var(--bad, #e5484d); }
   .as-it .working { margin: 2px 0; }
   .as-in { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
+  .as-in[hidden] { display: none; }
   .as-in .mono { font-size: 11.5px; color: var(--accent-ink); font-weight: 600; }
   .as-in input { flex: 1; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 13px; }
   .aside-chip { align-self: flex-end; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--card); box-shadow: var(--shadow); color: var(--text); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
@@ -3742,9 +3753,12 @@ async function mergeSheet(p, opts = {}) {
       `<input type="checkbox" data-mk="${i}" ${g.active ? "disabled" : sel.has(g.key) ? "checked" : ""} aria-label="${esc(g.title)}">${engStack(g.engines)}<span class="tt">${esc(g.title || t("newChat"))}</span>` +
       (g.active ? `<span class="why">${esc(L("Open in Spark — close it to include", "正在 Spark 里打开，关掉后才能选"))}</span>` : ex && !inc.has(g.key) ? `<span class="why ex">${esc(L("left out last time", "上次未纳入"))}</span>` : tag || `<span class="tm">${esc(agoShort(g.mtime))}</span>`) + `</label>`;
   };
-  const opts_ = () => `<div class="mg-opts">${countHtml(cnt)}</div>` +
+  // 数量和做整理的助手默认收起（摘要里写着当前选择），只有要求输入框一直显示
+  const optSum = () => [cnt.mode === "auto" ? L("as many chats as there are topics", "按话题自动决定数量") : cnt.mode === "exact" ? L(`${cnt.n} chats`, `${cnt.n} 个对话`) : L(`${cnt.min}–${cnt.max} chats`, `${cnt.min}–${cnt.max} 个对话`), ENG[weng]].join(" · ");
+  const opts_ = () => `<details class="mg-more" ${S.mgMoreOpen ? "open" : ""}><summary>${ic("i-chev", "i chev")}<span>${esc(optSum())}</span><span class="chg">${esc(L("Change", "更改"))}</span></summary>` +
+    `<div class="mg-opts">${countHtml(cnt)}</div>` +
     `<div class="mg-opts"><label>${esc(L("Agent that does the work", "做整理的助手"))}<select class="mg-sel" data-mg-eng>${engs.map(e => `<option value="${e}" ${e === weng ? "selected" : ""}>${esc(ENG[e])}</option>`).join("")}</select></label>` +
-    `<label>${esc(L("Model", "模型"))}<select class="mg-sel" data-mg-model><option value="">${esc(L("Default", "默认"))}</option></select></label></div>` +
+    `<label>${esc(L("Model", "模型"))}<select class="mg-sel" data-mg-model><option value="">${esc(L("Default", "默认"))}</option></select></label></div></details>` +
     `<label class="mg-extra">${esc(L("Your requirements (optional, followed strictly and checked at the end)", "你的要求（可选，严格遵守，最后会逐条自检）"))}<textarea data-mg-extra maxlength="4000" rows="3" placeholder="${esc(split
       ? L("e.g. One chat for the data pipeline, one for the model; drop the environment setup", "例如：数据处理一个对话，模型一个对话；去掉环境配置")
       : L("e.g. Keep the encoder and the planner apart; all ablations in one topic; write the report in Chinese", "例如：编码器和规划器分开；所有消融实验放一个话题；报告用中文写"))}">${esc(extra)}</textarea></label>`;
@@ -4243,7 +4257,7 @@ function qaRender() {
   let w = $("qa");
   if (!w) {
     w = document.createElement("section"); w.id = "qa"; w.setAttribute("role", "dialog"); w.setAttribute("aria-label", L("Quick Question", "临时提问"));
-    w.innerHTML = `<header class="qa-h" data-qa-drag><span class="qa-eng"></span><div class="qa-tt"><b></b><span></span></div>` +
+    w.innerHTML = `<header class="qa-h" data-qa-drag><button class="qa-eng" data-qa-eng type="button"></button><div class="qa-tt"><b></b><span></span></div>` +
       `<button class="qa-keep" data-qa-keep title="${esc(L("Keep this as a chat in the project", "保留为项目里的对话"))}">${esc(L("Keep", "保留"))}</button>` +
       `<button class="ibtn sm" data-qa-min title="${esc(L("Minimize", "最小化"))}" aria-label="${esc(L("Minimize", "最小化"))}">${ic("i-down")}</button>` +
       `<button class="ibtn sm" data-qa-x title="${esc(L("Close and Delete", "关闭并删除"))}" aria-label="${esc(L("Close and Delete", "关闭并删除"))}">${ic("i-x")}</button></header>` +
@@ -4258,7 +4272,10 @@ function qaRender() {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); qaSend(); }
       if (e.key === "Escape") { e.stopPropagation(); if (QA.c?.s.status === "running") api(`/sessions/${QA.c.s.id}/control`, { action: "interrupt" }).catch(() => {}); }
     });
-    w.addEventListener("keydown", e => e.stopPropagation());  // 不触发主窗口的快捷键（回车批准 / Esc 中断）
+    w.addEventListener("keydown", e => {  // 不触发主窗口的快捷键（Esc 中断等）；Esc 先关掉弹出的菜单
+      if (e.key === "Escape" && document.querySelector(".pop")) { e.preventDefault(); closePops(); }
+      e.stopPropagation();
+    });
     qaDragBind(w);
   }
   w.classList.toggle("min", QA.min);
@@ -4266,8 +4283,11 @@ function qaRender() {
   if (at) { w.style.left = at.x + "px"; w.style.top = at.y + "px"; w.style.right = w.style.bottom = "auto"; }
   else w.style.left = w.style.top = w.style.right = w.style.bottom = "";
   if (QA.min) requestAnimationFrame(() => qaClamp(w));
-  w.querySelector(".qa-eng").innerHTML = engGlyph(QA.eng);
-  w.querySelector(".qa-eng").title = ENG[QA.eng];
+  const qe = w.querySelector(".qa-eng"), fixed = !!QA.c;  // 助手选择器只在标题栏；问过之后助手就固定了
+  qe.innerHTML = engGlyph(QA.eng) + (fixed ? "" : ic("i-down", "i chev"));
+  qe.disabled = fixed;
+  qe.title = fixed ? ENG[QA.eng] : L(`${ENG[QA.eng]} — choose the agent`, `${ENG[QA.eng]} · 选择助手`);
+  qe.setAttribute("aria-label", qe.title);
   w.querySelector(".qa-tt b").textContent = L("Quick Question", "临时提问");
   w.querySelector(".qa-tt span").textContent = QA.p.name;
   w.querySelector(".qa-pill span").textContent = L(`Quick Question · ${QA.p.name}`, `临时提问 · ${QA.p.name}`);
@@ -4281,9 +4301,8 @@ function qaPaint() {
   const sb = $("qa-send"); sb.innerHTML = ic(busy && !$("qa-in").value.trim() ? "i-stop" : "i-send");
   if (!c || !c.blocks.length) {
     if (!c) { QA.els = []; QA.vers = []; }
-    host.innerHTML = `<div class="qa-empty">${engGlyph(QA.eng, "qa-big")}<p>${esc(L(`Ask anything about “${QA.p.name}”. ${ENG[QA.eng]} can read the project but won't change it.`, `问任何关于「${QA.p.name}」的问题。${ENG[QA.eng]} 能读项目里的文件，但不会改动。`))}</p>` +
-      `<p class="sub">${esc(L("This chat isn't saved. Close it and it's gone, and it never shows up in the chat list.", "这段对话不会保存：关掉就删除，也不会出现在对话列表里。"))}</p>` +
-      (!c ? `<button class="pill" data-qa-eng>${engGlyph(QA.eng)}<span>${esc(ENG[QA.eng])}</span>${ic("i-down", "i chev")}</button>` : `<div class="working"><span class="spin"></span><span class="shimmer">${t("working")}…</span></div>`) + `</div>`;
+    host.innerHTML = `<div class="qa-empty"><p class="sub">${esc(L("Reads this project without changing it. Deleted when closed, unless you keep it as a chat.", "只读查看此项目。关闭后删除，可保留为对话。"))}</p>` +
+      (c ? `<div class="working"><span class="spin"></span><span class="shimmer">${t("working")}…</span></div>` : "") + `</div>`;
     QA.els = []; QA.vers = [];
     return;
   }
@@ -4345,7 +4364,7 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-qa-eng]"))) {
     e.stopPropagation();
     e.stopImmediatePropagation();
-    return popMenu(x, ENGINES.filter(g => engOk(g, QA.p.target)).map(g => ({ v: g, label: ENG[g], on: g === QA.eng })), v => { QA.eng = v; qaSave(); qaPaint(); w.querySelector(".qa-eng").innerHTML = engGlyph(v); });
+    return popMenu(x, ENGINES.filter(g => engOk(g, QA.p.target)).map(g => ({ v: g, label: ENG[g], on: g === QA.eng })), v => { QA.eng = v; qaSave(); qaPaint(); qaRender(); });
   }
 });
 async function qaRestore() {  // 刷新页面后接上之前的临时提问（服务器还留着的话）
@@ -4501,7 +4520,14 @@ function trkCard(t, other) {
     `<button class="ibtn sm" data-trk-menu="${esc(t.id)}" aria-label="${esc(L("Tracker Actions", "追踪操作"))}">${ic("i-dots")}</button></div>`;
   if (st === "designing") h += `<div class="tb-s">${esc(L(`${ENG[t.engine]} is reading the log and choosing progress bars for this job…`, `${ENG[t.engine]} 正在读日志，为这个任务挑选和设计进度条…`))}</div>`;
   else if (t.error && !t.bars) h += `<div class="err-blk">${esc(t.error)}</div>`;
-  else h += (t.bars || []).map(b => trkBar(t, b)).join("");
+  else {  // 默认只显示主进度和一个关键指标；其他进度条和日志收进"详情"（失败时自动展开）
+    const bs = t.bars || [], main = bs.find(b => ["fraction", "percent"].includes(b.kind)) || bs[0], key = bs.find(b => b !== main && b.kind === "metric");
+    const top = bs.filter(b => b === main || b === key), rest = bs.filter(b => !top.includes(b));
+    h += top.map(b => trkBar(t, b)).join("");
+    const logs = t.lines?.length && st !== "designing" ? `<pre class="trk-log mono">${esc(t.lines.join("\n"))}</pre>` : "";
+    if (rest.length || logs) h += `<details class="trk-more" data-trk-more="${esc(t.id)}" ${st === "failed" || S.trkOpen?.has(t.id) ? "open" : ""}><summary>${ic("i-chev", "i chev")}${esc(L("Details", "详情"))}` +
+      `${rest.length ? `<span class="n">${esc(L(`${rest.length} more`, `另外 ${rest.length} 项`))}</span>` : ""}</summary>${rest.map(b => trkBar(t, b)).join("")}${logs}</details>`;
+  }
   if (t.redesigning) h += `<div class="tb-s"><span class="spin" style="display:inline-block;width:10px;height:10px;vertical-align:-1px"></span> ${esc(L("Redesigning; the current bars stay until the new ones are ready…", "正在重新设计，新方案好之前保留现在的进度条…"))}</div>`;
   if (t.redesign_error) h += `<div class="tb-s warn">${esc(L("Redesign failed, kept the current bars: ", "重新设计失败，已保留原来的进度条：") + t.redesign_error)}</div>`;
   if (t.fail_line && st !== "done") h += `<div class="trk-fail mono">${esc(t.fail_line)}</div>`;
@@ -4509,7 +4535,6 @@ function trkCard(t, other) {
   if (t.scanning) h += `<div class="tb-s">${esc(L("Reading the earlier part of the log…", "正在读取日志前面的部分…"))}</div>`;
   if (t.runs > 1 && st !== "designing") h += `<div class="tb-s">${esc(L(`The log was rewritten; showing run ${t.runs}.`, `日志被重写过，显示的是第 ${t.runs} 轮。`))}</div>`;
   if (t.poll_error) h += `<div class="tb-s warn">${esc(t.poll_error)}</div>`;
-  if (t.lines?.length && st !== "designing") h += `<pre class="trk-log mono">${esc(t.lines.join("\n"))}</pre>`;
   return h + `</div>`;
 }
 function tasksPanel(c) {
@@ -4564,12 +4589,13 @@ function renderAbove() {
   let card = $("aside"), chip = $("aside-chip");
   if (items.length && c.asideOpen) {
     chip?.remove();
-    if (!card || card.dataset.c !== c.s.id) {
-      card?.remove(); card = document.createElement("div"); card.id = "aside"; card.className = "aside"; card.dataset.c = c.s.id;
+    if (!card || card.dataset.cid !== c.s.id) {
+      card?.remove(); card = document.createElement("div"); card.id = "aside"; card.className = "aside"; card.dataset.cid = c.s.id;
       card.innerHTML = `<div class="as-h"><b>${esc(L("Side notes", "旁问"))}</b><span>${esc(L("Not part of the conversation", "不写进对话"))}</span>` +
-        `<button class="ibtn sm" data-aside-clear title="${esc(L("Clear", "清空"))}" aria-label="${esc(L("Clear", "清空"))}">${ic("i-archive")}</button>` +
+        `<button class="as-clear" data-aside-clear>${esc(L("Clear", "清空"))}</button>` +
         `<button class="ibtn sm" data-aside-x title="${esc(L("Hide", "收起"))}" aria-label="${esc(L("Hide", "收起"))}">${ic("i-down")}</button></div>` +
-        `<div class="as-list"></div><div class="as-in"><span class="mono">/btw</span><input placeholder="${esc(L("Ask another side question…", "再问一个旁支问题…"))}"></div>`;
+        `<div class="as-list"></div><button class="as-ask" data-aside-ask>${esc(L("Ask a Follow-up", "继续追问"))}</button>` +
+        `<div class="as-in" hidden><span class="mono">/btw</span><input placeholder="${esc(L("Ask another side question…", "再问一个旁支问题…"))}"></div>`;
       const inp = card.querySelector(".as-in input");
       inp.addEventListener("keydown", async e => {
         if (e.key !== "Enter" || e.isComposing || !inp.value.trim()) return;
@@ -4603,7 +4629,8 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-trk-new]")) && c) return trkNew(c);
   if ((x = el.closest("[data-aside-x]")) && c) { c.asideOpen = false; return renderAbove(); }
   if ((x = el.closest("[data-aside-clear]")) && c) { c.asides = []; c.asideOpen = false; c.asideV++; return renderAbove(); }
-  if ((x = el.closest("#aside-chip")) && c) { c.asideOpen = true; renderAbove(); return setTimeout(() => document.querySelector("#aside .as-in input")?.focus(), 30); }
+  if ((x = el.closest("#aside-chip")) && c) { c.asideOpen = true; return renderAbove(); }
+  if ((x = el.closest("[data-aside-ask]"))) { const card = x.closest("#aside"); x.hidden = true; card.querySelector(".as-in").hidden = false; return card.querySelector(".as-in input").focus(); }
 });
 
 // ======================================================================= SSE
@@ -4803,7 +4830,7 @@ document.addEventListener("click", e => {
     if (!S.cur) loadModels(S.target, S.engine);
     return render();
   }
-  if ((x = el.closest("[data-c]"))) return openChat(ROWS[+x.dataset.c]);
+  if ((x = el.closest(".item.ch[data-c]")) && ROWS[+x.dataset.c]) return openChat(ROWS[+x.dataset.c]);
   if ((x = el.closest("[data-doc-t]"))) return toggleDoc(x);
   if ((x = el.closest("[data-ctx-t]"))) return toggleCtx(x);
   if ((x = el.closest("a[data-chatlink]"))) { e.preventDefault(); const [eng, id] = x.dataset.chatlink.split(":"); x.closest(".modal-bg")?._close(); return openChatRef(eng, id); }
@@ -4838,6 +4865,8 @@ document.addEventListener("input", e => {  // 问答卡片的自由回答：边�
 });
 document.addEventListener("toggle", e => {
   const d = e.target;
+  if (d.classList?.contains("mg-more")) S.mgMoreOpen = d.open;
+  if (d.classList?.contains("trk-more") && d.dataset.trkMore) (S.trkOpen ||= new Set())[d.open ? "add" : "delete"](d.dataset.trkMore);
   if (d.dataset?.tool) {
     const id = d.dataset.tool, c = convAt(d);
     if (d.open) openTools.add(id); else openTools.delete(id);

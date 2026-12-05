@@ -579,8 +579,12 @@
   .grow-row .gr-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .grow-row .gr-txt b { font-size: 13px; font-weight: 500; }
   .grow-row .gr-txt small { font-size: 12px; color: var(--muted); line-height: 1.35; }
-  .power-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-  .power-row .b { justify-content: center; height: 34px; }
+  .power-menu { position: relative; margin-top: 12px; }
+  .power-menu > summary { list-style: none; justify-content: center; height: 34px; cursor: pointer; }
+  .power-menu > summary::-webkit-details-marker { display: none; }
+  .power-menu[inert] > summary { opacity: .5; cursor: default; }
+  .power-menu .pm-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .power-menu .pm-list .b { justify-content: center; height: 34px; }
   .note code { background: var(--fill); }
   .action { border: 0; background: var(--fill-2); border-radius: 14px; padding: 12px 14px; transition: background .15s, transform .12s var(--ease); }
   .action:hover { background: var(--fill); }
@@ -2237,10 +2241,13 @@ function rerender() {
       <button class="grow-row share-only-owner" onclick="openShare()" title="${t("shareSub")}"><span class="ticon sm" style="--c:#34c759">${icon("globe")}</span>
         <span class="gr-txt"><b>${t("share")}</b><small>${t("qShare")}</small></span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
     </div>
-    <div class="power-row">
-      <button class="b owner-full" onclick="sysAction('reboot')" ${ctl ? "" : "disabled"} title="${t("restartSub")}">${icon("restart")}${t("restart")}</button>
-      <button class="b danger owner-full" onclick="sysAction('poweroff')" ${ctl ? "" : "disabled"} title="${t("shutdownSub")}">${icon("power")}${t("shutdown")}</button>
-    </div>`);
+    <details class="power-menu owner-full" ${ctl ? "" : "inert"}>
+      <summary class="b" ${ctl ? "" : 'aria-disabled="true"'}>${icon("power")}${lang === "zh" ? "电源" : "Power"}</summary>
+      <div class="pm-list" role="menu">
+        <button class="b" role="menuitem" onclick="this.closest('details').open=false;sysAction('reboot')" title="${t("restartSub")}">${icon("restart")}${t("restart")}</button>
+        <button class="b danger" role="menuitem" onclick="this.closest('details').open=false;sysAction('poweroff')" title="${t("shutdownSub")}">${icon("power")}${t("shutdown")}</button>
+      </div>
+    </details>`);
   put("quick-note", ctl ? "" : `${t("needControl")} <code>~/.local/share/spark/install-power-control.sh</code>`);
 
   // 运行中的模型（Ollama + vLLM）
