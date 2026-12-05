@@ -1478,34 +1478,23 @@
   .btw { border-radius: 0 var(--r-in) var(--r-in) 0 !important; }
   .u .bubble { border-radius: 22px 22px 8px 22px !important; }
 
-  /* ==== 状态点：统一三种状态 + 玻璃质感 ====
+  /* ==== 状态点：统一三种状态 ====
      规则（两页一致）：
        恒绿        = 正常 / 在线 / 就绪 / 空闲（.on .ok）
        绿色缓慢呼吸 = 正在进行（运行中、加载中、部署中）（.run .warn）—— 2.4s 一次，只降亮度，不闪；减弱动态效果时停住
        红          = 需要你处理：出错、离线、退出、卡住、等你确认（.bad .wait）
        灰          = 未知 / 未连接（不带状态类）
-     质感：每个点是一枚小的彩色玻璃圆片 —— 顶部一道高光、底部颜色更深、半像素亮边、同色的柔和光晕。 */
+     样式回到最初的纯色圆点；所有列表里的点统一 8px、没有外圈光环；图标角上的徽标统一 10px。 */
   :root, [data-theme="light"] { --st-g: #34c759; --st-r: #ff3b30; --st-n: #aeaeb2; }
   [data-theme="dark"] { --st-g: #30d158; --st-r: #ff453a; --st-n: #636366; }
   .dot, .ticon .badge, .ac-st i { --c: var(--st-n); }
   .dot.on, .dot.ok, .dot.run, .dot.warn, .ticon .badge, .ac-st.on i { --c: var(--st-g); }
   .dot.bad, .dot.wait, .ticon .badge.bad { --c: var(--st-r); }
-  .dot, .ac-st i { width: 8px !important; height: 8px !important; }
-  .dot, .ticon .badge, .ac-st i {
-    border-radius: 50% !important; opacity: 1 !important;
-    background:
-      linear-gradient(155deg, color-mix(in srgb, var(--c) 62%, #fff) 0%, color-mix(in srgb, var(--c) 88%, #fff) 38%, var(--c) 70%, color-mix(in srgb, var(--c) 86%, #000) 100%) !important;
-    box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--c) 72%, #000), inset -.4px -.7px .8px -.2px color-mix(in srgb, var(--c) 60%, #000),
-                0 1px 2px color-mix(in srgb, var(--c) 35%, transparent), 0 0 7px color-mix(in srgb, var(--c) 28%, transparent) !important;
-    animation: none !important; }
-  .dot:not(.on):not(.ok):not(.run):not(.warn):not(.bad):not(.wait), .ac-st:not(.on) i { box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--c) 75%, #000) !important; }
-  .ticon .badge { width: 13px !important; height: 13px !important;
-    box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--c) 72%, #000), inset -.6px -1px 1.2px -.3px color-mix(in srgb, var(--c) 60%, #000),
-                0 1px 3px color-mix(in srgb, var(--c) 40%, transparent), 0 0 9px color-mix(in srgb, var(--c) 30%, transparent) !important; }
+  .dot, .ac-st i { width: 8px !important; height: 8px !important; border-radius: 50% !important; background: var(--c) !important; box-shadow: none !important; opacity: 1 !important; animation: none !important; }
+  .ticon .badge { width: 10px !important; height: 10px !important; right: -2px !important; bottom: -2px !important; background: var(--c) !important; box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 10%, transparent) !important; }
   .dot.run, .dot.warn { animation: stBreath 2.4s ease-in-out infinite !important; }
-  @keyframes stBreath { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .42; transform: scale(.82); } }
+  @keyframes stBreath { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
   @media (prefers-reduced-motion: reduce) { .dot.run, .dot.warn { animation: none !important; } }
-  @media (prefers-contrast: more) { .dot, .ticon .badge, .ac-st i { background: var(--c) !important; box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 60%, #000) !important; } }
   /* 带"进行中"点的胶囊，底色跟着变成绿色系（不再是橙色） */
   .pill.warn:has(> .dot.warn) { background: var(--ok-soft); color: var(--ok); }
 
