@@ -1731,7 +1731,7 @@ const S = {
   side: {},             // `${target}|${engine}` -> /sidebar 的结果（项目 / 未分类 / 归档数）；null = 加载失败
   view: null,           // "archive" = 主区域显示归档
   arc: {},              // 机器 -> /archive 的结果
-  arcSel: new Set(),    // 归档里选中的 "engine:id"
+  arcSel: new Set(),    // 归档里选中的 "engine:account:id"
   sideMore: new Set(),  // 展开了"再显示 N 个"的分组
   collapsed: {},        // 机器 -> 折叠的分组（项目路径 / "@unfiled"），存在 localStorage
   cur: null,            // 当前打开的会话 id
@@ -2256,7 +2256,7 @@ function permHtml(c, b) {
   }
   const canSession = b.engine === "codex" || b.engine === "opencode" || (b.suggestions && b.suggestions.length);
   return `<div class="perm">${`<h5>${ic("i-shield")}${esc(t("permTitle", who, what))}</h5>`}${why ? `<div class="why">${esc(why)}</div>` : ""}${body}` +
-    `<div class="acts"><button class="b primary" data-perm="${esc(b.rid)}" data-d="allow">${t("allow")} <kbd>⏎</kbd></button>` +
+    `<div class="acts"><button class="b primary" data-perm="${esc(b.rid)}" data-d="allow">${t("allow")}</button>` +
     (canSession ? `<button class="b" data-perm="${esc(b.rid)}" data-d="allow_session">${t("allowSession")}</button>` : "") +
     `<button class="b danger" data-perm="${esc(b.rid)}" data-d="deny">${t("deny")} <kbd>Esc</kbd></button></div></div>`;
 }
@@ -3446,10 +3446,14 @@ async function threadSend(c, text) {
     if (nc && queued.length) { queued.forEach(q => (nc.queue ||= []).push(addBlock(nc, { kind: "user", text: q.text, pending: true, queued: true }))); flushQueue(nc); }
     loadSidebar(true);
   } catch (e) {
+    // 失败：这一条和后面排队的都放回输入框（按顺序），一条都不丢
+    const all = [text, ...(c.thrQueue || []).map(q => q.text)];
     c.thrJob = false; c.thrBusy = false;
     removeBlock(c, b); (c.thrQueue || []).forEach(q => removeBlock(c, q.b)); c.thrQueue = [];
-    toast(e.message, 7000);
-    const inp = $("input"); if (inp && !inp.value) { inp.value = text; autosize(); }
+    toast(L(`Not sent: ${e.message}. Your message${all.length > 1 ? "s are" : " is"} back in the box.`, `没有发出：${e.message}。消息已放回输入框。`), 8000);
+    const inp = $("input");
+    if (inp && S.cur === c.s.id) { inp.value = [...all, inp.value].filter(x => x && x.trim()).join("\n\n"); autosize(); inp.focus(); }
+    else c.draftBack = all;
     schedule();
   }
 }
@@ -3890,7 +3894,7 @@ function addProject() {
 }
 
 // ---- 归档（主区域）：这台机器上所有助手的归档对话；可恢复、删除所选或全部
-const arcKey = c => c.engine + ":" + c.id;
+const arcKey = c => c.engine + ":" + (c.account || "") + ":" + c.id;  // 不同账户可能有同 id 的对话
 let ARC = [];
 function openArchive() {
   S.view = "archive"; S.cur = null; S.arcSel.clear(); history.replaceState(null, "", "#");
@@ -3923,8 +3927,7 @@ function renderArchive() {
   else if (!n) h += `<div class="arc-empty">${ic("i-archive")}<b>${esc(L("The archive is empty", "归档是空的"))}</b>${esc(L("Unfiled chats you haven't touched in 30 days show up here.", "30 天没动过的未分类对话会出现在这里。"))}</div>`;
   else {
     h += `<div class="arc-bar"><label class="ckl"><input type="checkbox" id="arc-all" ${sel === n ? "checked" : ""}>${esc(L("Select All", "全选"))}</label><span class="grow"></span>` +
-      `<button class="b sm danger" data-arc-del="sel" ${sel ? "" : "disabled"}>${esc(sel ? L(`Delete ${sel}`, `删除 ${sel} 个`) : L("Delete Selected", "删除所选"))}</button>` +
-      `<button class="b sm danger" data-arc-del="all">${esc(L("Delete All", "全部删除"))}</button></div>`;
+      `<button class="b sm danger" data-arc-del="sel" ${sel ? "" : "disabled"}>${esc(sel ? L(`Delete ${sel}`, `删除 ${sel} 个`) : L("Delete Selected", "删除所选"))}</button></div>`;
     let last = null;
     ARC.forEach((c, i) => {
       const b = arcBucket(c.mtime || 0);
@@ -3943,13 +3946,13 @@ async function arcRestore(c) {
   S.arc[S.target].items = ARC.filter(x => x !== c); renderArchive(); loadSidebar();
   toast(L("Restored", "已恢复"));
 }
-function arcDelete(all) {
-  const tg = S.target, items = all ? ARC : ARC.filter(c => S.arcSel.has(arcKey(c))), n = items.length;
+function arcDelete() {  // 只删确认框里数到的那些：确认时冻结列表，按助手 + 账户 + id 发给服务器
+  const tg = S.target, items = ARC.filter(c => S.arcSel.has(arcKey(c))), n = items.length;
   if (!n) return;
-  confirmDialog(all ? L(`Delete all ${n} archived chats?`, `删除全部 ${n} 个归档对话？`) : L(`Delete ${n} chat${n === 1 ? "" : "s"}?`, `删除 ${n} 个对话？`),
+  confirmDialog(L(`Delete ${n} chat${n === 1 ? "" : "s"}?`, `删除 ${n} 个对话？`),
     L(`Their conversation history on ${tname(tg)} is deleted permanently. Folders and files are kept.`, `${tname(tg)}上这些对话的记录会被永久删除，文件夹和文件会保留。`), t("delete"), async () => {
       try {
-        const r = await api("/archive/delete", all ? { target: tg, all: true } : { target: tg, items: items.map(c => ({ engine: c.engine, account: c.account, id: c.id })) });
+        const r = await api("/archive/delete", { target: tg, items: items.map(c => ({ engine: c.engine, account: c.account, id: c.id })) });
         const k = r.skipped?.length || 0;
         toast(L(`Deleted ${r.deleted.length}`, `已删除 ${r.deleted.length} 个`) + (k ? L(` · ${k} skipped: `, ` · 跳过 ${k} 个：`) + r.skipped[0].reason : ""), k ? 6000 : 2600);
       } catch (e) { toast(e.message, 6000); }
@@ -4291,6 +4294,8 @@ function trkCard(t, other) {
   if (st === "designing") h += `<div class="tb-s">${esc(L(`${ENG[t.engine]} is reading the log and choosing progress bars for this job…`, `${ENG[t.engine]} 正在读日志，为这个任务挑选和设计进度条…`))}</div>`;
   else if (t.error && !t.bars) h += `<div class="err-blk">${esc(t.error)}</div>`;
   else h += (t.bars || []).map(b => trkBar(t, b)).join("");
+  if (t.redesigning) h += `<div class="tb-s"><span class="spin" style="display:inline-block;width:10px;height:10px;vertical-align:-1px"></span> ${esc(L("Redesigning; the current bars stay until the new ones are ready…", "正在重新设计，新方案好之前保留现在的进度条…"))}</div>`;
+  if (t.redesign_error) h += `<div class="tb-s warn">${esc(L("Redesign failed, kept the current bars: ", "重新设计失败，已保留原来的进度条：") + t.redesign_error)}</div>`;
   if (t.fail_line && st !== "done") h += `<div class="trk-fail mono">${esc(t.fail_line)}</div>`;
   if (t.missing) h += `<div class="tb-s">${esc(L("The log isn't there yet.", "日志文件还没出现。"))}</div>`;
   if (t.poll_error) h += `<div class="tb-s warn">${esc(t.poll_error)}</div>`;
@@ -4311,13 +4316,10 @@ function trkMenu(anchor, t) {
     try {
       if (v === "refresh") { await api(`/trackers/${t.id}/refresh`, {}); return loadTrackers(); }
       if (v === "remove") { await api(`/trackers/${t.id}/remove`, {}); S.trackers = S.trackers.filter(x => x.id !== t.id); renderPanel(); return trkBadge(); }
-      if (v === "redo") {
-        const c = Object.values(S.conv).find(x => trkMine(t, x)); if (!c) return toast(L("Open that chat first", "先打开那个对话"));
+      if (v === "redo")  // 旧的进度条保留到新方案设计成功为止
         return formDialog(L("Redesign Progress Bars", "重新设计进度条"), t.title, [{ value: "", ph: L("What do you want to see? e.g. per-dataset progress, val accuracy", "想看什么？例如每个数据集的进度、验证集准确率") }], L("Redesign", "重新设计"), async ([hint]) => {
-          await api(`/trackers/${t.id}/remove`, {}); S.trackers = S.trackers.filter(x => x.id !== t.id);
-          trkStart(c, { tl: { id: t.tool, output: "" }, cmd: t.command }, hint);
+          try { await api(`/trackers/${t.id}/redesign`, { hint }); loadTrackers(); } catch (e) { toast(e.message, 5000); }
         });
-      }
     } catch (e) { toast(e.message, 5000); }
   });
 }
@@ -4409,7 +4411,11 @@ function openSession(s) {
   loadModels(s.target, s.engine);
   document.getElementById("app").classList.remove("side-on");
   render();
-  setTimeout(() => $("input")?.focus(), 50);
+  setTimeout(() => {
+    const inp = $("input"), cc = S.conv[s.id];
+    if (inp && cc?.draftBack) { inp.value = [...cc.draftBack, inp.value].filter(x => x && x.trim()).join("\n\n"); cc.draftBack = null; autosize(); }
+    inp?.focus();
+  }, 50);
 }
 setInterval(() => document.querySelectorAll(".el[data-t0]").forEach(el => { el.textContent = fmtDur(Date.now() - Number(el.dataset.t0)); }), 1000);
 let raf = 0;
@@ -4591,7 +4597,7 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-gt]"))) return toggleGroup(x.dataset.gt);
   if ((x = el.closest("[data-archive]"))) return openArchive();
   if ((x = el.closest("[data-arc-restore]"))) { e.preventDefault(); return arcRestore(ARC[+x.dataset.arcRestore]); }
-  if ((x = el.closest("[data-arc-del]"))) return arcDelete(x.dataset.arcDel === "all");
+  if ((x = el.closest("[data-arc-del]"))) return arcDelete();
   if ((x = el.closest("[data-perm]"))) return x.dataset.opt ? resolvePerm(x.dataset.perm, null, { option: x.dataset.opt }, convAt(x)) : resolvePerm(x.dataset.perm, x.dataset.d, {}, convAt(x));
   if ((x = el.closest("[data-ask]"))) { const c = convAt(x), b = c?.byKey["p" + x.dataset.ask]; if (b) { b.sel = b.sel || {}; b.sel[x.dataset.q] = x.dataset.o; touch(b); schedule(); qaPaint(); } return; }
   if ((x = el.closest("[data-ask-send]"))) return sendAnswers(x.dataset.askSend, convAt(x));
@@ -4613,14 +4619,18 @@ document.addEventListener("toggle", e => {
 }, true);
 document.addEventListener("keydown", e => {
   const c = S.conv[S.cur];
-  if (c && Object.keys(c.pending).length && document.activeElement?.id !== "input" && !document.activeElement?.classList.contains("ask-other")) {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); return newChat(); }
+  // 回车不再全局批准：只由获得焦点的按钮自己响应（之前焦点在"拒绝"上按回车会变成允许，在旁问框里回车也会顺带批准）。
+  // Esc：菜单 / 弹窗 / 输入框先处理；都没有时才拒绝待审批的请求或中断这一轮
+  if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(".pop,.modal-bg")) return;
+  const ae = document.activeElement;
+  if (ae && ae.id !== "input" && (ae.matches("input,textarea,select,[contenteditable]") || ae.closest("#qa,#aside,.trk-offer"))) return;
+  if (c && Object.keys(c.pending).length) {
     const rid = Object.keys(c.pending)[0], pb = c.pending[rid];
     if (pb && (pb.tool === "AskUserQuestion" || pb.method === "item/tool/requestUserInput")) return;
-    if (e.key === "Enter") { e.preventDefault(); return resolvePerm(rid, "allow"); }
-    if (e.key === "Escape") { e.preventDefault(); return resolvePerm(rid, "deny"); }
+    e.preventDefault(); return resolvePerm(rid, "deny", {}, c);
   }
-  if (e.key === "Escape" && c && c.s.status === "running") interrupt();
-  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); newChat(); }
+  if (c && c.s.status === "running") interrupt();
 });
 // 新对话：默认不选项目（未分类）；keep = 保留已选的目录（"在这里新建对话"、/clear）
 function newChat(keep) {

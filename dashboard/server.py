@@ -1742,9 +1742,9 @@ def vllm_profile(repo, freed=0, exclude=None, image=None):
 
     # 3) 补充推断的参数
     rc_file = remote_code_file(snap)
-    if rc_file and "--trust-remote-code" not in have:
-        flags.append(["--trust-remote-code", None])
-        notes.append(f"auto:--trust-remote-code — the model ships custom code (auto_map in {rc_file})")
+    if rc_file and "--trust-remote-code" not in have:  # 不自动打开：执行模型自带代码要由你在配方里明确同意
+        notes.append(f"warn:The model ships its own code (auto_map in {rc_file}). It only runs if you turn on --trust-remote-code "
+                     f"in this recipe; do that only if you trust {repo}.")
     if task == "chat" and "--tool-call-parser" not in have:
         ttool, treason = _template_parsers(snap, cfg)
         rec = vllm_recommend(repo, cfg, official)
@@ -2618,13 +2618,19 @@ def _replace_restore(st):
     rp = st.get("replace") or {}
     if not rp.get("moved") or rp.get("gone"):
         return
+    try:  # 新容器可能已经占了原名但 id 还没记下：按名字找到它（不是旧容器）就删掉
+        cur = docker("GET", f"/containers/{quote(st['name'])}/json", timeout=10)
+        if cur.get("Id") and not cur["Id"].startswith(rp["id"]) and not rp["id"].startswith(cur["Id"]):
+            _remove_ctr(cur["Id"])
+    except Exception:
+        pass
     try:
         docker("POST", f"/containers/{quote(rp['id'])}/rename?name={quote(st['name'])}")
         if rp.get("was_running"):
             docker("POST", f"/containers/{quote(rp['id'])}/start")
         rp.update(moved=False, restored=True)
-    except Exception:
-        pass
+    except Exception as e:
+        rp["restore_error"] = str(e)[:300]  # 显示出来：旧容器停在 old_name，可以手动恢复
 
 
 def _want_tool(repo, cfg, official):
@@ -2766,11 +2772,7 @@ def deploy_fix(code, detail, log, st, caps, cfg, mem=None):
                 arg_del(items, b)
                 gone.append(b)
         return done({"code": "drop", "flag": " ".join(gone)}) if gone else None
-    if code == "remote_code":
-        if arg_get(items, "--trust-remote-code") is True:
-            return None
-        arg_set(items, "--trust-remote-code", True)
-        return done({"code": "remote_code"})
+    # remote_code：不自动修正——执行模型自带代码必须由所有者在配方里打开 --trust-remote-code
     return None
 
 
@@ -2892,21 +2894,33 @@ def _deploy_watch(st):
 
 
 def _deploy_ready(st, log):
-    """健康检查通过：以后开机自动启动；替换部署删掉旧容器；记下实测内存；有自动修正（或要求保存）时写回配方。"""
+    """健康检查通过：以后开机自动启动；替换部署删掉旧容器；记下实测内存；有自动修正（或要求保存）时写回配方。
+    从这里起新容器就是正式版本（committed）：之后的任何错误只记成提醒，不再回滚、不删新容器。"""
+    st["committed"] = True
+    warns = []
     try:
         docker("POST", f"/containers/{st['cid']}/update", {"RestartPolicy": {"Name": "unless-stopped"}})
-    except Exception:
-        pass
+    except Exception as e:
+        warns.append(f"restart policy: {e}"[:200])
     rp = st.get("replace") or {}
     if rp.get("moved") and not rp.get("gone"):
-        _remove_ctr(rp["id"])
-    rep = parse_mem_report(log)
-    if rep.get("non_kv"):
-        with _deploys_lock:
-            m = _read_json(MEASURED_FILE) or {}
-            m[st["model"]] = {"non_kv": round(rep["non_kv"], 2), "kv": rep.get("kv"), "image": st["image"],
-                              "gpu_mem": st["recipe"].get("gpu_mem"), "time": time.time()}
-            _write_json(MEASURED_FILE, m)
+        try:
+            _remove_ctr(rp["id"])
+            rp["gone"] = True
+        except Exception as e:
+            warns.append(f"old container {rp.get('old_name')} was not removed: {e}"[:200])
+    try:
+        rep = parse_mem_report(log)
+        if rep.get("non_kv"):
+            with _deploys_lock:
+                m = _read_json(MEASURED_FILE) or {}
+                m[st["model"]] = {"non_kv": round(rep["non_kv"], 2), "kv": rep.get("kv"), "image": st["image"],
+                                  "gpu_mem": st["recipe"].get("gpu_mem"), "time": time.time()}
+                _write_json(MEASURED_FILE, m)
+    except Exception as e:
+        warns.append(f"memory record: {e}"[:200])
+    if warns:
+        st["warnings"] = warns
     changed = [f for f in st["fixes"] if f.get("code") != "tools"]
     if st.get("save") or changed:
         r = recipe_clean(st["recipe"])
@@ -2922,6 +2936,10 @@ def _deploy_ready(st, log):
 
 
 def _deploy_failed(st, code, detail, log="", info=None):
+    if st.get("committed"):  # 新容器已经接管：收尾出错只提醒，不回滚
+        st.setdefault("warnings", []).append(f"{code}: {detail}"[:200])
+        _dset(st, step="ready", progress=None, error=None, ready_at=st.get("ready_at") or time.time())
+        return
     if st.get("replace"):
         _replace_restore(st)
     _dset(st, step="failed", progress=None,
@@ -4490,6 +4508,26 @@ def shares():
     return _read_json(SHARES_FILE, [])
 
 
+def share_can_see_logs(link_id):
+    """分享链接能不能看原始日志：只有"管理"或"完全控制"权限可以（和网关的日志接口规则一致）。"""
+    link = next((x for x in shares() if x.get("id") == link_id), None)
+    return bool(link) and bool({"manage", "full"} & set(link.get("perms") or []))
+
+
+def scrub_logs(obj):
+    """去掉响应里所有 error.log（部署失败的原始日志，可能含路径、令牌片段等），其余不变。"""
+    if isinstance(obj, list):
+        return [scrub_logs(x) for x in obj]
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            if k == "error" and isinstance(v, dict):
+                v = {ek: ev for ek, ev in v.items() if ek != "log"}
+            out[k] = scrub_logs(v)
+        return out
+    return obj
+
+
 def save_shares(lst):
     os.makedirs(CONF, exist_ok=True)
     tmp = SHARES_FILE + ".tmp"
@@ -4973,6 +5011,9 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _json(self, obj, status=200):
+        sid = self.headers.get("X-Spark-Share")
+        if sid and not share_can_see_logs(sid):  # 只读 / 聊天链接：去掉部署错误里的原始日志
+            obj = scrub_logs(obj)
         body = json.dumps(obj).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")

@@ -285,11 +285,32 @@ class Fixes(unittest.TestCase):
             out = S.deploy_fix("arch", "", LOG_ARCH, state(""), NGC_CAPS, QWEN4_CFG)
         self.assertEqual(out["info"], {"kind": "arch", "arch": "Qwen4MoeForConditionalGeneration", "image": "vllm/vllm-openai:qwen4"})
 
-    def test_remote_code(self):
+    def test_remote_code_needs_owner_consent(self):
+        # 执行模型自带代码必须由所有者在配方里打开，自愈不会替你加 --trust-remote-code
         st = state("")
-        out = S.deploy_fix("remote_code", "", "", st, Q4_CAPS, QWEN4_CFG)
-        self.assertEqual(out["fix"]["code"], "remote_code")
-        self.assertIsNone(S.deploy_fix("remote_code", "", "", st, Q4_CAPS, QWEN4_CFG))  # 已经有了：不再重复
+        self.assertIsNone(S.deploy_fix("remote_code", "", "", st, Q4_CAPS, QWEN4_CFG))
+        self.assertNotIn("--trust-remote-code", " ".join(str(x) for x in st.get("args") or []))
+
+    def test_replace_commits_after_health_check(self):
+        # 新容器通过健康检查后，即使记录实测内存失败，也只记提醒：旧容器删掉、新容器保留，不回滚
+        st = state("", fixes=[])
+        st.update(cid="new-ctr", fixes=[], replace={"id": "old-ctr", "moved": True, "old_name": "vllm-x-old-1"})
+        with mock.patch.object(S, "docker"), mock.patch.object(S, "_remove_ctr") as rm, \
+                mock.patch.object(S, "_deploys_save"), mock.patch.object(S, "parse_mem_report", return_value={"non_kv": 3.0}), \
+                mock.patch.object(S, "_write_json", side_effect=OSError("disk full")), mock.patch.object(S, "_read_json", return_value={}):
+            S._deploy_ready(st, "")
+            S._deploy_failed(st, "error", "late bookkeeping error")
+        rm.assert_called_once_with("old-ctr")
+        self.assertEqual((st["step"], st["cid"], st["committed"]), ("ready", "new-ctr", True))
+        self.assertTrue(any("memory record" in w for w in st["warnings"]))
+
+    def test_read_only_share_gets_no_deploy_logs(self):
+        data = [{"name": "m", "deploy": {"step": "failed", "error": {"code": "oom", "detail": "x", "log": "secret line"}}}]
+        out = S.scrub_logs(data)
+        self.assertEqual(out[0]["deploy"]["error"], {"code": "oom", "detail": "x"})
+        self.assertIn("log", data[0]["deploy"]["error"])  # 原对象不变
+        with mock.patch.object(S, "shares", return_value=[{"id": "ro", "perms": ["view"]}, {"id": "mg", "perms": ["view", "manage"]}]):
+            self.assertEqual((S.share_can_see_logs("ro"), S.share_can_see_logs("mg"), S.share_can_see_logs("gone")), (False, True, False))
 
     def test_unknown_has_no_fix(self):
         self.assertIsNone(S.deploy_fix("unknown", "boom", "boom", state(""), Q4_CAPS, QWEN4_CFG))

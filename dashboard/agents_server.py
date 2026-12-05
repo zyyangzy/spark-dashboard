@@ -2781,22 +2781,23 @@ def archive_set(body):
 
 def archive_delete(body):
     """永久删除归档里的对话（只删对话记录，不碰文件夹和文件）。正在 Spark 里运行的跳过并说明原因。"""
+    # 只删确认时列出的那些（助手 + 账户 + 对话 id 精确匹配）；不接受"全部"——列表可能在确认之后变了
     target = body.get("target") or "local"
+    if body.get("all") and not body.get("items"):
+        raise ValueError("list the chats to delete (this client is out of date; update it)")
     items, _ = archive_list(target)
-    arch = {(c["engine"], c["id"]): c for c in items}
-    if body.get("all"):
-        want = list(arch)
-    else:
-        want = [(i.get("engine"), i.get("id")) for i in body.get("items") or [] if isinstance(i, dict)]
+    arch = {(c["engine"], c["account"], c["id"]): c for c in items}
+    want = [(i.get("engine"), i.get("account"), i.get("id")) for i in body.get("items") or [] if isinstance(i, dict)]
     deleted, skipped = [], []
-    for engine, hid in want:
-        c = arch.get((engine, hid))
+    for engine, aid, hid in want:
+        c = arch.get((engine, aid, hid))
         if not c:
-            skipped.append({"id": hid, "engine": engine, "reason": "not in the archive"})
+            skipped.append({"id": hid, "engine": engine, "account": aid, "reason": "not in the archive (restored or already deleted)"})
             continue
-        s = next((x for x in sessions.values() if x.native_id == hid and x.target == target and x.engine == engine), None)
+        s = next((x for x in sessions.values() if x.native_id == hid and x.target == target and x.engine == engine
+                  and acct_id(engine, target, x.acct) == aid), None)
         if s and s.status in LIVE:
-            skipped.append({"id": hid, "engine": engine, "reason": "open in Spark"})
+            skipped.append({"id": hid, "engine": engine, "account": aid, "reason": "open in Spark"})
             continue
         if s:  # 断开了的旧会话（服务重启后留下的）：先从 Spark 里关掉
             s.close()
@@ -2806,10 +2807,10 @@ def archive_delete(body):
         try:
             delete_history(target, engine, hid, c["_acct"])
         except Exception as e:
-            skipped.append({"id": hid, "engine": engine, "reason": str(e)[-200:]})
+            skipped.append({"id": hid, "engine": engine, "account": aid, "reason": str(e)[-200:]})
             continue
-        deleted.append(hid)
-    return {"deleted": deleted, "skipped": skipped}
+        deleted.append({"id": hid, "engine": engine, "account": aid})
+    return {"deleted": [d["id"] for d in deleted], "deleted_items": deleted, "skipped": skipped}
 
 
 def chat_rename(body):
@@ -4474,7 +4475,8 @@ def track_start(body):
     tid = uuid.uuid4().hex[:10]
     t = {"id": tid, "target": s.target, "engine": s.engine, "acct": s.acct, "chat": s.native_id, "sid": s.id, "cwd": s.cwd,
          "tool": str(body.get("tool") or "")[:80], "command": cmd, "title": " ".join(cmd.split())[:60] or "Background job",
-         "state": "designing", "created": time.time(), "updated": time.time(), "lang": "zh" if body.get("lang") == "zh" else "en"}
+         "state": "designing", "created": time.time(), "updated": time.time(), "lang": "zh" if body.get("lang") == "zh" else "en",
+         "_model": s.model, "output": str(body.get("output") or "")[-6000:]}
     with trk_lock:
         trackers[tid] = t
     trk_save()
@@ -4483,34 +4485,40 @@ def track_start(body):
     return trk_public(t)
 
 
+def trk_spec(t, out, hint, ctx):
+    """请对话的助手按任务设计进度条，返回校验过的方案（失败抛异常）。"""
+    paths, tmux = trk_candidates(t["command"], out)
+    probe = {}
+    try:
+        probe = hist_json(t["target"], "track-read", input=json.dumps({"probe": {"paths": paths, "tmux": tmux, "cwd": t["cwd"]}}), timeout=60)
+    except Exception as e:
+        probe = {"error": str(e)[:200]}
+    pv = []
+    for p, v in (probe.get("files") or {}).items():
+        pv.append(f"--- file {p}: " + ("(does not exist yet)" if v is None else f"{v['size']} bytes, modified {int(time.time() - v['mtime'])} s ago\n{v['tail']}"))
+    for n, v in (probe.get("tmux") or {}).items():
+        pv.append(f"--- tmux session {n}: " + ("(not found)" if v is None else "\n" + v))
+    prompt = TRK_PROMPT.format(lang="Simplified Chinese" if t["lang"] == "zh" else "English", cwd=t["cwd"], cmd=t["command"],
+                               out=out or "(none)", hint=f"What the user wants to track: {hint}\n" if hint else "",
+                               ctx=f"What the agent said about it:\n{ctx}\n" if ctx else "",
+                               probe="\n".join(pv) or "(no log file found yet; the job may write elsewhere, use your best judgement)")
+    err, spec = None, None
+    for _ in range(2):
+        reply = llm_once(t["target"], t["engine"], t["acct"], t["cwd"], t.get("_model"),
+                         prompt if not err else prompt + f"\n\nYour previous answer was invalid ({err}). Answer with the JSON object only.", timeout=300)
+        try:
+            spec = trk_validate(parse_json_reply(reply), probe)
+            break
+        except (ValueError, TypeError, re.error) as e:
+            err = str(e)[:200]
+    if not spec:
+        raise ValueError(f"the agent could not design a tracker ({err})")
+    return spec
+
+
 def track_design(t, s, out, hint, ctx):
     try:
-        paths, tmux = trk_candidates(t["command"], out)
-        probe = {}
-        try:
-            probe = hist_json(t["target"], "track-read", input=json.dumps({"probe": {"paths": paths, "tmux": tmux, "cwd": t["cwd"]}}), timeout=60)
-        except Exception as e:
-            probe = {"error": str(e)[:200]}
-        pv = []
-        for p, v in (probe.get("files") or {}).items():
-            pv.append(f"--- file {p}: " + ("(does not exist yet)" if v is None else f"{v['size']} bytes, modified {int(time.time() - v['mtime'])} s ago\n{v['tail']}"))
-        for n, v in (probe.get("tmux") or {}).items():
-            pv.append(f"--- tmux session {n}: " + ("(not found)" if v is None else "\n" + v))
-        prompt = TRK_PROMPT.format(lang="Simplified Chinese" if t["lang"] == "zh" else "English", cwd=t["cwd"], cmd=t["command"],
-                                   out=out or "(none)", hint=f"What the user wants to track: {hint}\n" if hint else "",
-                                   ctx=f"What the agent said about it:\n{ctx}\n" if ctx else "",
-                                   probe="\n".join(pv) or "(no log file found yet; the job may write elsewhere, use your best judgement)")
-        err, spec = None, None
-        for _ in range(2):
-            reply = llm_once(t["target"], s.engine, s.acct, s.cwd, s.model,
-                             prompt if not err else prompt + f"\n\nYour previous answer was invalid ({err}). Answer with the JSON object only.", timeout=300)
-            try:
-                spec = trk_validate(parse_json_reply(reply), probe)
-                break
-            except (ValueError, TypeError, re.error) as e:
-                err = str(e)[:200]
-        if not spec:
-            raise ValueError(f"the agent could not design a tracker ({err})")
+        spec = trk_spec(t, out, hint, ctx)
         src = spec["source"]
         dup = next((x for x in list(trackers.values()) if x is not t and x.get("state") in ("running", "stalled", "designing")
                     and (x.get("chat") == t["chat"] or x.get("sid") == t["sid"]) and x.get("source")
@@ -4606,10 +4614,43 @@ def trk_poller():
             pass
 
 
-def track_edit(tid, action):
+def track_redesign(t, hint):
+    """重新设计：旧的进度条和采样一直保留，新方案设计成功后才原地替换（失败只提示，不丢东西）。"""
+    try:
+        spec = trk_spec(t, t.get("output") or "", hint, "")
+        old = {(b["kind"], b.get("regex"), str(b.get("stages"))): b["id"] for b in t.get("bars") or []}
+        vals = t.get("values") or {}
+        keep = {}
+        for b in spec["bars"]:  # 没变的进度条保留已采样的历史
+            oid = old.get((b["kind"], b.get("regex"), str(b.get("stages"))))
+            if oid and oid in vals:
+                keep[b["id"]] = vals[oid]
+        t.update(spec)
+        t["values"], t["title"] = keep, spec["title"] or t["title"]
+        if t.get("state") in ("done", "failed", "ended"):
+            t["state"] = "running"
+        t.pop("redesign_error", None)
+        trk_poll([t])
+    except Exception as e:
+        t["redesign_error"] = str(e)[:300]
+    finally:
+        t.pop("redesigning", None)
+        t["updated"] = time.time()
+        trk_save()
+
+
+def track_edit(tid, action, body=None):
     t = trackers.get(tid)
     if not t:
         raise ValueError("no such tracker")
+    if action == "redesign":
+        if t.get("redesigning") or t.get("state") == "designing":
+            raise ValueError("already designing")
+        t["redesigning"] = True
+        t.pop("redesign_error", None)
+        trk_save()
+        threading.Thread(target=track_redesign, args=(t, str((body or {}).get("hint") or "")[:1000]), daemon=True).start()
+        return trk_public(t)
     if action == "remove":
         with trk_lock:
             trackers.pop(tid, None)
@@ -5701,8 +5742,8 @@ def run_thread_send(job):
     if to["engine"] == src["engine"] and to["account"] == skey.split(":")[1]:
         dkey = skey
     else:
-        cands = [k for k in members if k.split(":", 1)[0] == to["engine"]]
-        dkey = next((k for k in cands if k.split(":")[1] == to["account"]), cands[0] if cands else None)
+        # 只认同一助手、同一账户的成员；这个账户还没有成员就在它下面新建（不借用另一个账户的会话）
+        dkey = next((k for k in members if k.split(":", 1)[0] == to["engine"] and k.split(":")[1] == to["account"]), None)
     job.step("prepare", "running")
     mem, errs = thread_load(target, tid, meta, include=[skey] + ([dkey] if dkey else []))
     owns = {m["key"]: m["own"] for m in mem}
@@ -5722,7 +5763,8 @@ def run_thread_send(job):
         job.check()
         job.step("send", "running")
         e, a, did = key_acct(target, dkey)
-        live = next((x for x in sessions.values() if x.native_id == did and x.engine == e and x.target == target), None)
+        live = next((x for x in sessions.values() if x.native_id == did and x.engine == e and x.target == target
+                     and acct_id(e, target, x.acct) == dkey.split(":")[1]), None)
         if live and live.status in ("disconnected", "error"):
             live.revive()
         if not live:
@@ -6281,8 +6323,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(handoff_start(body))
             if p == "/agents/api/trackers":
                 return self._json(track_start(body))
-            if m := re.fullmatch(r"/agents/api/trackers/(\w+)/(remove|refresh)", p):
-                return self._json(track_edit(m.group(1), m.group(2)))
+            if m := re.fullmatch(r"/agents/api/trackers/(\w+)/(remove|refresh|redesign)", p):
+                return self._json(track_edit(m.group(1), m.group(2), body))
             if p == "/agents/api/merge":
                 return self._json(merge_start(body))
             if p == "/agents/api/threads/send":
