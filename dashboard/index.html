@@ -1264,7 +1264,7 @@
 
 <dialog id="logs">
   <div class="dlg-h"><b id="logs-title"></b><span class="grow"></span>
-    <button class="b sm" onclick="showLogs()" data-i18n="refresh"></button><button class="b sm" onclick="logs.close()" data-i18n="close"></button></div>
+    <button class="b sm" id="logs-refresh" onclick="showLogs()" data-i18n="refresh"></button><button class="b sm" onclick="logs.close()" data-i18n="close"></button></div>
   <pre id="logs-body"></pre>
 </dialog>
 
@@ -1399,7 +1399,7 @@ const I18N = {
     fNote: "Ports are bound to localhost only. Click a port in the container list to open it — no extra forwarding needed.",
     run: "Run", running: "Starting… (first run may pull the image)", started: "Container started", close: "Close", save: "Save", clear: "Clear",
     rcTitle: "Deployment recipe", rcRecommended: "Recommended", rcCustom: "Customized", rcReset: "Reset to recommended", rcResetDone: "Back to the recommended recipe",
-    rcSave: "Save recipe", rcSaved: "Recipe saved", rcRestart: "Restart with recipe", rcRestartTip: "Recreate this deployment from the model's recipe (same port). The model reloads.",
+    rcSave: "Save recipe", rcSaved: "Recipe saved", rcRestart: "Restart with recipe", rcApply: "Apply & Restart", rcRestartTip: "Recreate this deployment from the model's recipe (same port). The model reloads.",
     rcConfirmRestart: "Recreate {0} from this recipe?\n\nThe model is unloaded and loaded again (a few minutes). Its port and model name stay the same.",
     rcEngine: "Engine", rcImage: "vLLM image", rcImgPull: "not downloaded yet — downloaded when you deploy",
     rcImageTip: "Leave empty to choose automatically: a local image whose model registry supports this model, else the image named by the official vLLM recipe or README, else vllm/vllm-openai:latest. Any image with vLLM works.",
@@ -1412,7 +1412,7 @@ const I18N = {
     engNote: "Each model runs on the image whose model registry supports it. A missing image is downloaded as part of the deploy.",
     dstep_queued: "Queued", dstep_probing: "Checking image", dstep_pulling: "Downloading image", dstep_creating: "Creating", dstep_starting: "Starting",
     dstep_loading: "Loading weights", dstep_warmup: "Warming up", dstep_retrying: "Retrying", dstep_ready: "Ready", dstep_failed: "Failed", dstep_cancelled: "Cancelled",
-    depAttempt: "Attempt {0} of {1}", depFixes: "Auto-fixed:", depCancel: "Cancel", depDismiss: "Dismiss", depEdit: "Edit recipe", depDetails: "Details",
+    depAttempt: "Attempt {0} of {1}", depFixes: "Auto-fixed:", depCancel: "Cancel", depDismiss: "Dismiss", depEdit: "Edit Recipe", depRestoreErr: "The previous deployment could not be restored. It is stopped as “{0}”; start or rename it in Containers.", depRestored: "The previous deployment was restored.", depWarn: "Ready, with {0} warning(s)", depDetails: "Details",
     depFixRedeploy: "Fix & redeploy", depConfirmCancel: "Cancel deploying {0}?", depReadyMsg: "Ready on port {0}.",
     depCloseOk: "You can close this window — the deployment card shows the same progress.",
     probLoop: "Crash loop", probFailed: "Exited with error",
@@ -1459,7 +1459,7 @@ const I18N = {
     tokenSet: "Token set", tokenNone: "Add token",
     // dynamic
     uptime: "Up", updates: "updates available", util: "Utilization", power: "Power", clock: "Clock", driver: "Driver",
-    load: "Load", coresLabel: "Cores", iface: "Interface", used: "Used", available: "Available", cache: "Cache", swap: "Swap", off: "Off",
+    load: "Load", coresLabel: "Cores", iface: "Interface", used: "Used", available: "Available", cache: "Cache", swap: "Swap", off: "Off", memAvail: "Available", memCacheIn: "incl. cache", memCacheTip: "File cache counted in Available; the system frees it when apps need memory.",
     read: "Read", write: "Write", free: "Free", online: "Online", offline: "Offline", wifi: "Wi‑Fi", signal: "Signal", ipv4: "IPv4",
     gateway: "Gateway", dns: "DNS", down: "Down", up: "Up", latency: "Latency",
     notRunning: "not running", noGpuProcs: "No GPU processes", noModels: "No models loaded — load one from the Models tab",
@@ -1585,7 +1585,7 @@ const I18N = {
     fNote: "端口只对本机开放；在容器列表点端口号即可打开，无需额外转发。",
     run: "运行", running: "启动中（首次可能需要拉取镜像）…", started: "容器已启动", close: "关闭", save: "保存", clear: "清除",
     rcTitle: "部署配方", rcRecommended: "推荐", rcCustom: "已自定义", rcReset: "恢复推荐", rcResetDone: "已恢复推荐配方",
-    rcSave: "保存配方", rcSaved: "配方已保存", rcRestart: "按配方重启", rcRestartTip: "按模型配方重建这个部署（端口不变），模型会重新加载。",
+    rcSave: "保存配方", rcSaved: "配方已保存", rcRestart: "按配方重启", rcApply: "应用并重启", rcRestartTip: "按模型配方重建这个部署（端口不变），模型会重新加载。",
     rcConfirmRestart: "按这个配方重建 {0}？\n\n模型会先卸载再重新加载（需要几分钟），端口和模型名保持不变。",
     rcEngine: "引擎", rcImage: "vLLM 镜像", rcImgPull: "还没下载——部署时自动下载",
     rcImageTip: "留空则自动选择：模型注册表支持这个模型的本地镜像 → 官方 vLLM 配方或 README 指定的镜像 → vllm/vllm-openai:latest。任何带 vLLM 的镜像都可以。",
@@ -1598,7 +1598,7 @@ const I18N = {
     engNote: "每个模型会用模型注册表支持它的镜像运行；缺少的镜像会在部署时自动下载。",
     dstep_queued: "排队中", dstep_probing: "检查镜像", dstep_pulling: "下载镜像", dstep_creating: "创建中", dstep_starting: "启动中",
     dstep_loading: "加载权重", dstep_warmup: "预热中", dstep_retrying: "重试中", dstep_ready: "就绪", dstep_failed: "失败", dstep_cancelled: "已取消",
-    depAttempt: "第 {0}/{1} 次尝试", depFixes: "已自动修正：", depCancel: "取消", depDismiss: "移除", depEdit: "编辑配方", depDetails: "详情",
+    depAttempt: "第 {0}/{1} 次尝试", depFixes: "已自动修正：", depCancel: "取消", depDismiss: "移除", depEdit: "编辑配方", depRestoreErr: "没能恢复之前的部署，它停在“{0}”，可以在容器页启动或改名。", depRestored: "已恢复之前的部署。", depWarn: "已就绪，有 {0} 条提醒", depDetails: "详情",
     depFixRedeploy: "修复并重新部署", depConfirmCancel: "取消部署 {0}？", depReadyMsg: "已在端口 {0} 就绪。",
     depCloseOk: "可以关闭这个窗口——部署卡片上会显示同样的进度。",
     probLoop: "反复重启", probFailed: "出错退出",
@@ -1644,7 +1644,7 @@ const I18N = {
     hfTokenNote: "只有受限模型（Llama、Gemma 等）需要。在 <a href='https://huggingface.co/settings/tokens' target='_blank'>huggingface.co/settings/tokens</a> 创建，并先在模型页面同意许可协议。只保存在本机。",
     tokenSet: "已设置 Token", tokenNone: "添加 Token",
     uptime: "已运行", updates: "个系统更新可用", util: "使用率", power: "功耗", clock: "频率", driver: "驱动",
-    load: "负载", coresLabel: "核心数", iface: "接口", used: "已用", available: "可用", cache: "缓存", swap: "Swap", off: "未启用",
+    load: "负载", coresLabel: "核心数", iface: "接口", used: "已用", available: "可用", cache: "缓存", swap: "Swap", off: "未启用", memAvail: "可用", memCacheIn: "其中缓存", memCacheTip: "文件缓存已算在“可用”里，程序需要内存时系统会自动释放。",
     read: "读取", write: "写入", free: "剩余", online: "在线", offline: "离线", wifi: "Wi‑Fi", signal: "信号", ipv4: "IPv4",
     gateway: "网关", dns: "DNS", down: "下载", up: "上传", latency: "延迟",
     notRunning: "未运行", noGpuProcs: "当前没有 GPU 进程", noModels: "没有加载中的模型，去「模型」页加载一个",
@@ -2109,7 +2109,8 @@ function chart(id, data, max) {
   g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
   g.strokeStyle = accent; g.lineWidth = 1.6 * dpr; g.lineJoin = "round"; g.stroke();
 }
-// 统一内存分布：GPU 进程（按容器名）/ 其他已用 / 缓存 / 空闲
+// 统一内存分布：GPU 进程（按容器名）/ 其他已用 / 可用（= MemAvailable，部署预算用的口径）
+// 缓存大多可以回收、已经算在“可用”里：不单独占一段（否则合计会超过 100%），只在图例里注明
 let lastServices = [];
 function renderMemBar(m, apps, ctrs) {
   const G = 2 ** 30, tot = m.total, used = m.used, cache = m.cached || 0;
@@ -2120,13 +2121,13 @@ function renderMemBar(m, apps, ctrs) {
   let gpu = Math.min(procs.reduce((x, p) => x + p.b, 0), used);
   const segs = procs.map((p, i) => ({ cls: "s-gpu" + (i % 2 ? " alt" : ""), name: p.name, b: p.b }));
   segs.push({ cls: "s-other", name: t("memOther"), b: Math.max(used - gpu, 0) });
-  segs.push({ cls: "s-cache", name: t("cache"), b: cache });
-  const free = Math.max(tot - used - cache, 0);
+  const free = Math.max(tot - used, 0);
   $("mem-bar").innerHTML = segs.filter(x => x.b > 0).map(x => `<i class="${x.cls}" style="width:${(100 * x.b / tot).toFixed(2)}%" title="${esc(x.name)} ${(x.b / G).toFixed(1)} GB"></i>`).join("");
-  $("mem-bar").setAttribute("aria-label", segs.map(x => `${x.name} ${(x.b / G).toFixed(1)} GB`).join(", ") + `, ${t("free")} ${(free / G).toFixed(1)} GB`);
+  $("mem-bar").setAttribute("aria-label", segs.map(x => `${x.name} ${(x.b / G).toFixed(1)} GB`).join(", ") + `, ${t("memAvail")} ${(free / G).toFixed(1)} GB`);
   const row = (cls, name, b) => `<i class="${cls}"></i><span title="${esc(name)}">${esc(name)}</span><b>${(b / G).toFixed(1)} GB</b>`;
   $("mem-leg").innerHTML = segs.map(x => row(x.cls, x.name, x.b)).join("") +
-    `<i class="s-free"></i><span>${t("free")}</span><b>${(free / G).toFixed(1)} GB</b>` +
+    `<i class="s-free"></i><span>${t("memAvail")}</span><b>${(free / G).toFixed(1)} GB</b>` +
+    (cache ? `<i style="visibility:hidden"></i><span class="faint" title="${esc(t("memCacheTip"))}">${t("memCacheIn")}</span><b class="faint">${(cache / G).toFixed(1)} GB</b>` : "") +
     (m.swap_total ? `<i style="visibility:hidden"></i><span>${t("swap")}</span><b>${(m.swap_used / G).toFixed(1)} / ${(m.swap_total / G).toFixed(0)} GB</b>` : "");
 }
 function redrawCharts() {
@@ -2426,13 +2427,17 @@ function depBox(c) {
     const fx = (d.fixes || []).filter(f => f.code !== "tools");
     if (fx.length) out.push(`<div class="dep-line"><span>${t("depFixes")}</span>${fx.map(f => `<span class="chip">${esc(fixText(f))}</span>`).join("")}</div>`);
     if (d.step === "failed" && d.error) out.push(depErrHtml(d.error));
+    if (d.restore_error) out.push(`<div class="msg err" style="margin:6px 0 0">${esc(t("depRestoreErr", d.old_name || "?"))} <span class="mono">${esc(d.restore_error)}</span></div>`);
+    else if (d.restored && d.step !== "ready") out.push(`<div class="dep-line faint">${esc(t("depRestored"))}</div>`);
+    if (d.warnings?.length) out.push(`<div class="dep-line faint" title="${esc(d.warnings.join("\n"))}">${esc(t("depWarn", d.warnings.length))}</div>`);
   } else if (c.problem) out.push(depErrHtml(c.problem));
   return out.length ? `<div class="dep-box">${out.join("")}</div>` : "";
 }
 function showDepLog(name) {
   const c = vstat?.deployments.find(x => x.name === name), e = c?.deploy?.error;
   if (!e) return;
-  showLogs.id = c.id || showLogs.id; $("logs-title").textContent = t("logsTitle", name);
+  // 失败快照：有容器时刷新看容器的实时日志；没有容器就只显示快照，不留上一个容器的 id（否则刷新会显示别的模型的日志）
+  showLogs.id = c.id || null; $("logs-refresh").hidden = !c.id; $("logs-title").textContent = t("logsTitle", name);
   $("logs-body").textContent = e.log || e.detail || t("noLogs");
   if (!logs.open) logs.showModal();
   $("logs-body").scrollTop = 1e9;
@@ -2476,7 +2481,8 @@ function renderVllm() {
         (c.id && !on ? `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${esc(c.name)}',loadVllm)">${t("remove")}</button>` : "");
     } else {
       const fix = (c.tools_ok === false || p) && local ? `<button class="b sm primary" title="${esc(t("rcRestartTip"))}" onclick="openDeploy('${esc(c.model)}','${c.id}')">${t(p ? "depFixRedeploy" : "rcRestart")}</button>` : "";
-      btns = fix + (on && port && !tf && !fix && c.ready ? `<a class="b sm" href="${viaProxy(port)}docs" target="_blank">${t("apiDocs")} ${icon("ext")}</a>` : "") +
+      const edit = !fix && local && !tf && c.id ? `<button class="b sm" title="${esc(t("rcRestartTip"))}" onclick="openDeploy('${esc(c.model)}','${c.id}')">${t("depEdit")}</button>` : "";  // 健康的部署也能直接改配方（端口不变）
+      btns = fix + edit + (on && port && !tf && !fix && c.ready ? `<a class="b sm" href="${viaProxy(port)}docs" target="_blank">${t("apiDocs")} ${icon("ext")}</a>` : "") +
         `<button class="b sm" onclick="showLogs('${c.id}','${esc(c.name)}')">${t("logs")}</button>` +
         (on ? `<button class="b sm" onclick="ctrAct('${c.id}','stop',null,loadVllm)">${t("stop")}</button>` : `<button class="b sm" onclick="ctrAct('${c.id}','start',null,loadVllm)">${t("start")}</button>`) +
         `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${esc(c.name)}',loadVllm)">${t("remove")}</button>`;
@@ -2647,16 +2653,21 @@ const rcRow = (title, why, ctl, cls = "", tip = "") => `<div class="grow-row rro
 const rcWhy = code => t("rcWhy_" + String(code || "name").replace("-", "_"));
 
 function openDeploy(repo, replace, mode) {
+  if (!replace) {  // 这个模型已经在本机部署着：从下载行打开也绑定到那个实例（应用后重启它，而不是被拒绝）
+    const cur = (vstat?.deployments || []).find(d => d.model === repo && d.id && d.engine !== "tensorfold" && !d.deploy?.active);
+    if (cur) replace = cur.id;
+  }
   rc = { repo, replace: replace || null, name: replace ? (vstat.deployments.find(d => d.id === replace) || {}).name : null, mode: mode || "deploy" };
   $("deploy-model").textContent = repo; $("deploy-model").title = repo; $("deploy-msg").innerHTML = ""; $("gm-warn").innerHTML = ""; $("args-notes").innerHTML = "";
   $("extra-args").value = ""; $("env-vars").value = ""; $("args-src").textContent = t("loadingProfile"); $("rc-fixes").innerHTML = "";
   $("rc-feat").innerHTML = ""; $("rc-perf").innerHTML = ""; $("rc-engine").innerHTML = ""; $("rc-badge").textContent = ""; $("rc-badge").className = "pill"; $("rc-adv").open = false;
   $("gm-plan").textContent = ""; $("deploy-btn").disabled = $("rc-save").disabled = $("rc-reset").disabled = true;
-  $("deploy-btn").textContent = t(replace ? "rcRestart" : "deploy");
+  $("deploy-btn").textContent = t(replace ? "rcApply" : "deploy");
   $("deploy-btn").className = "b " + (rc.mode === "recipe" ? "" : "primary"); $("rc-save").className = "b " + (rc.mode === "recipe" ? "primary" : "");
   deployDlg.showModal();
+  const me = rc;
   api("/api/vllm/recipe?model=" + encodeURIComponent(repo) + (replace ? "&replace=" + encodeURIComponent(replace) : ""))
-    .then(v => { if (rc?.repo === repo) recipeRender(v); })
+    .then(v => { if (rc === me) recipeRender(v); })
     .catch(e => { $("args-src").textContent = e.message; });
 }
 function openRecipe(repo) { openDeploy(repo, null, "recipe"); }
@@ -2700,15 +2711,15 @@ function recipeImage(v) {
   $("rc-image").onchange = () => recipeImageChanged();
 }
 async function recipeImageChanged() {
-  const repo = rc.repo, image = $("rc-image").value.trim();
+  const repo = rc.repo, image = $("rc-image").value.trim(), me = rc, seq = rc.imgSeq = (rc.imgSeq || 0) + 1;
   try {
     const v = await api("/api/vllm/recipe?model=" + encodeURIComponent(repo) + "&image=" + encodeURIComponent(image) + (rc.replace ? "&replace=" + encodeURIComponent(rc.replace) : ""));
-    if (rc?.repo !== repo) return;
+    if (rc !== me || rc.imgSeq !== seq || $("rc-image").value.trim() !== image) return;  // 已经换了别的镜像 / 关掉了：丢掉这个迟到的回答
     // 只换镜像相关的部分（解析器列表、说明），保留编辑中的参数
     Object.assign(rc.view, { schema: v.schema, notes: v.notes, image: v.image, adapt: v.adapt, images: v.images, effective: { ...rc.view.effective, image: v.effective.image } });
     $("args-notes").innerHTML = (v.notes || []).map(n => { const [kind, ...rest] = n.split(":"); return `<div>${{ skip: "⊘", warn: "⚠", fix: "↻", info: "ℹ" }[kind] || "✓"} <span class="mono" style="font-size:11.5px">${esc(rest.join(":"))}</span></div>`; }).join("");
     recipeImage(rc.view); $("rc-image").value = image; recipeControls();
-  } catch (e) { $("deploy-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  } catch (e) { if (rc === me && rc.imgSeq === seq) $("deploy-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 }
 
 // 当前参数原文 -> 开关 / 选择 / 数字（重新生成两组行）
@@ -2896,6 +2907,8 @@ function ctrAct(id, action, name, reload = loadContainers) {
 const logs = $("logs");
 async function showLogs(id, name) {
   if (id) { showLogs.id = id; $("logs-title").textContent = t("logsTitle", name); }
+  if (!showLogs.id) return;
+  $("logs-refresh").hidden = false;
   if (!logs.open) logs.showModal();
   $("logs-body").textContent = "…";
   try { $("logs-body").textContent = (await api("/api/docker/logs?id=" + showLogs.id)).logs || t("noLogs"); }
