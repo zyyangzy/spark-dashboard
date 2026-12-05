@@ -1164,6 +1164,8 @@
   .mg-ck .st { flex: none; width: 18px; display: grid; place-items: center; margin-top: 1px; }
   .mg-ck .st svg { width: 15px; height: 15px; }
   .mg-ck.fixed .st { color: var(--accent-ink); }
+  .mg-ring { position: relative; } .mg-ring::after { content: ""; position: absolute; inset: -8px; }  /* 小圆圈的点击区域放大到 38px */
+  .mg-ck.pend .st { color: var(--muted, #86868b); }
   .mg-ck.bad .st { color: var(--warn); }
   .mg-ck .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .mg-ck .tx b { font-weight: 500; overflow-wrap: anywhere; }
@@ -1290,6 +1292,8 @@
   .att .retry { width: auto; padding: 0 8px; font-size: 11.5px; font-weight: 600; color: var(--accent-ink); }
   .ask-q .ask-m { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 6px; }
   .to-h .to-more { margin-left: 8px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+  .np-why { margin: -4px 0 6px; min-height: 0; font-size: 12px; color: var(--red, #d70015); }
+  .np-why:empty { display: none; }
   .more-tools { display: block; margin: 2px 0 8px; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: 12.5px; cursor: pointer; padding: 2px 0; }
   .md-pre > :last-child { margin-bottom: 1em; } .md-tail > :first-child { margin-top: 0; }
 </style>
@@ -3328,7 +3332,8 @@ let ROWS = [];  // 侧栏当前显示的对话（data-c 是下标）
 const sideKey = (tg = S.target, eng = S.engine) => `${tg}|${eng}`;
 const sideHome = (tg = S.target) => S.side[sideKey(tg)]?.home || S.targets.find(x => x.target === tg)?.home || "";
 const absPath = p => { const h = sideHome(); return p && h && (p === "~" || p.startsWith("~/")) ? h + p.slice(1) : p || ""; };
-const projectOf = cwd => { const a = absPath(cwd); return (S.side[sideKey()]?.projects || []).find(p => p.path === a); };
+const projIs = a => p => p.path === a || (p.aliases || []).includes(a);  // 项目的代表路径或别名（软链接 / 共享的同名目录）
+const projectOf = cwd => { const a = absPath(cwd); return (S.side[sideKey()]?.projects || []).find(projIs(a)); };
 const folderName = cwd => cwd ? projectOf(cwd)?.name || fpName(cwd) : L("No project", "无项目");
 const NO_PROJ_D = () => L("No project (Unfiled): the chat gets its own new folder in ~/.spark/chats", "无项目（未分类）：对话放在 ~/.spark/chats 下新建的单独目录里");
 const sideCollapsed = k => (S.collapsed[S.target] || []).includes(k);
@@ -3450,19 +3455,35 @@ async function moveChat(c, to, undo) {
     toast(L(`Moved to ${placeName(r.to)}`, `已移到 ${placeName(r.to)}`) + files, 9000, { label: L("Undo", "撤销"), fn: () => moveChat(c, null, r.undo) });
   } catch (e) { toast(e.message, 7000); loadSidebar(true); }
 }
-async function moveThread(c, to) {  // 共享项目里的话题：每个成员都移过去（不提供撤销）
+async function moveThread(c, to) {  // 共享项目里的话题：所有成员一起移；先检查，有一个失败就把已移的移回去；完成后可整体撤销
   const ms = membersOf(c);
+  const busy = ms.find(m => ["running", "waiting", "starting"].includes(m.status));
+  if (busy) return toast(L(`${ENG[busy.engine] || busy.engine} is still working in this topic. Wait for it to finish (or stop it), then move the topic.`,
+    `${ENG[busy.engine] || busy.engine} 还在这个话题里工作，等它结束（或停止）后再移动。`), 7000);
   toast(L("Moving…", "正在移动…"), 60000, null, true);
+  const done = [];  // [成员, 撤销参数]
+  const reopen = r => { if (r.session && r.old_sid) { drop(r.old_sid); delete S.conv[r.old_sid]; if (S.cur === r.old_sid) { S.cur = null; return r.session; } } };
+  let cur = null, last = null;
   try {
-    let last = null;
     for (const m of ms) {
       const r = await api("/chats/move", { ...chatRef(m), to });
-      if (r.session && r.old_sid) { drop(r.old_sid); delete S.conv[r.old_sid]; if (S.cur === r.old_sid) { S.cur = null; await loadSessions(); openSession(r.session); } }
-      last = r.to || last;
+      if (r.unchanged) continue;
+      done.push(r.undo); cur = reopen(r) || cur; last = r.to || last;
     }
-    await loadSessions(); await loadSidebar(true);
-    toast(L(`Moved to ${placeName(last || to)}`, `已移到 ${placeName(last || to)}`), 6000);
-  } catch (e) { toast(e.message, 7000); loadSidebar(true); }
+  } catch (e) {
+    let back = 0;
+    for (const u of done.reverse()) { try { if (u) { const r = await api("/chats/move", u); cur = reopen(r) || cur; back++; } } catch {} }
+    await loadSessions(); if (cur) openSession(cur); await loadSidebar(true);
+    return toast(e.message + (done.length ? L(` · nothing was moved (${back}/${done.length} moved back)`, ` · 已全部移回（${back}/${done.length}）`) : ""), 9000);
+  }
+  await loadSessions(); if (cur) openSession(cur); await loadSidebar(true);
+  if (!done.length) return toast(L("It's already there", "已经在那里了"));
+  toast(L(`Moved to ${placeName(last || to)}`, `已移到 ${placeName(last || to)}`), 9000, { label: L("Undo", "撤销"), fn: async () => {
+    toast(L("Moving back…", "正在移回…"), 60000, null, true);
+    let cur2 = null;
+    for (const u of [...done].reverse()) { try { if (u) { const r = await api("/chats/move", u); cur2 = reopen(r) || cur2; } } catch (e) { toast(e.message, 7000); } }
+    await loadSessions(); if (cur2) openSession(cur2); await loadSidebar(true); toast(L("Moved back", "已移回"));
+  } });
 }
 let DRAG = null;
 const dzOf = el => el?.closest?.("[data-dz]")?.dataset.dz ?? null;
@@ -3502,9 +3523,9 @@ $("list").addEventListener("dragend", dzEnd);
 function sharedAt(cwd, tg = S.target) {
   const a = absPath(cwd);
   if (!a) return false;
-  const own = (S.side[sideKey(tg)]?.projects || []).find(p => p.path === a);
+  const own = (S.side[sideKey(tg)]?.projects || []).find(projIs(a));
   if (own) return !!own.shared;
-  for (const [k, d] of Object.entries(S.side)) if (k.startsWith(tg + "|") && d) { const p = d.projects.find(x => x.path === a); if (p) return !!p.shared; }
+  for (const [k, d] of Object.entries(S.side)) if (k.startsWith(tg + "|") && d) { const p = d.projects.find(projIs(a)); if (p) return !!p.shared; }
   return false;
 }
 const thrMode = c => !!c && c.s.target === S.target && engOk(S.engine, S.target) && sharedAt(c.info?.cwd || c.s.cwd, c.s.target);
@@ -3659,7 +3680,9 @@ async function mergeSheet(p, opts = {}) {
   const box = bg.querySelector("[data-mg]");
   let jobs = [];
   try { jobs = await api(`/jobs?target=${encodeURIComponent(tg)}`); } catch {}
-  const run = jobs.find(j => j.kind === "merge" && j.params?.path === p.path && ["running", "cancelling", "interrupted"].includes(j.state));
+  // 这个项目最近的一次合并：还在跑，或者中断 / 出错 / 取消了（可以继续）就先显示它；"重新开始"时跳过
+  const last = jobs.find(j => j.kind === "merge" && j.params?.path === p.path && (split ? ["running", "cancelling"].includes(j.state) : (j.params?.mode || "merge") === "merge"));
+  const run = last && (["running", "cancelling"].includes(last.state) || (!opts.fresh && ["interrupted", "error", "cancelled"].includes(last.state))) ? last : null;
   if (run && !opts.redo) return mergeProgress(bg, box, run, p);
   let data = { chats: [], originals: [], excluded_last: {} };
   if (!split) {
@@ -3682,9 +3705,9 @@ async function mergeSheet(p, opts = {}) {
   const projs = (S.side[sideKey(tg)]?.projects || []).filter(x => x.path !== p.path);
   const dk = "spark.splitDest:" + tg;
   let dest = { mode: "here", path: "", name: "", parent: localStorage.getItem("spark.newProjParent:" + tg) || "~/Projects", folder: "", folderEdited: false };
-  const slug = v => v.trim().toLowerCase().replace(/[&]+/g, " ").replace(/[^\w.+@ -]+/g, "").trim().replace(/\s+/g, "-").replace(/-+/g, "-").slice(0, 60);
+  const slug = v => v.trim().toLowerCase().replace(/[&]+/g, " ").replace(/[^\p{L}\p{N}_.+@ -]+/gu, "").trim().replace(/\s+/g, "-").replace(/-+/g, "-").slice(0, 60);
   const destPath = () => dest.mode === "new" ? (dest.folder.trim() ? dest.parent.replace(/\/+$/, "") + "/" + dest.folder.trim() : "") : dest.mode === "proj" ? dest.path : "";
-  const destOk = () => dest.mode === "here" || (dest.mode === "proj" ? !!dest.path : !!destPath() && /^[\w.+@ -]+$/.test(dest.folder.trim()));
+  const destOk = () => dest.mode === "here" || (dest.mode === "proj" ? !!dest.path : !!destPath() && !folderWhy(dest.folder));
   const destHtml = () => {
     const here = p.unfiled || !projectOf(p.path) ? L("Unfiled (where it is now)", "未分类（原位置）") : L(`${p.name} (where it is now)`, `${p.name}（原位置）`);
     return `<div class="mg-dest"><label class="np-f"><span>${esc(L("Put the Topic Chats In", "话题对话放到"))}</span><select class="mg-sel" data-dest>` +
@@ -3819,7 +3842,7 @@ function mergeRing(tg, path) {
   if (!w) return "";
   const pct = mergePct(w.j), C = 2 * Math.PI * 6;
   const tip = w.j.params?.mode === "split" ? L(`Splitting… ${pct}% — show progress`, `拆分中… ${pct}% · 点击查看进度`) : L(`Split & Merge… ${pct}% — show progress`, `拆分合并中… ${pct}% · 点击查看进度`);
-  return `<button class="mg-ring ${pct ? "" : "ind"}" data-gmerge="${esc(path)}" title="${esc(tip)}" aria-label="${esc(tip)}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">` +
+  return `<button class="mg-ring ${pct ? "" : "ind"}" data-gmerge="${esc(path)}" title="${esc(tip)}" aria-label="${esc(tip)}">` +
     `<svg viewBox="0 0 16 16"><circle class="bgc" cx="8" cy="8" r="6"/><circle class="fgc" cx="8" cy="8" r="6" stroke-dasharray="${(pct ? pct / 100 : .25) * C} ${C}"/></svg></button>`;
 }
 function ringUpdate(j) {  // 原地更新圆圈；出现 / 消失时重画侧栏
@@ -3828,7 +3851,11 @@ function ringUpdate(j) {  // 原地更新圆圈；出现 / 消失时重画侧栏
   const old = h?.querySelector(".mg-ring"), html = mergeRing(j.target, j.params?.path);
   if (!h) return;
   if (!old !== !html) return renderSide();
-  if (old && html) old.outerHTML = html;
+  if (old && html) {  // 只改属性和弧长，按钮节点不换（键盘焦点不丢）
+    const t = document.createElement("div"); t.innerHTML = html; const nw = t.firstElementChild;
+    for (const a of ["class", "title", "aria-label"]) old.setAttribute(a, nw.getAttribute(a));
+    old.querySelector(".fgc")?.setAttribute("stroke-dasharray", nw.querySelector(".fgc").getAttribute("stroke-dasharray"));
+  }
 }
 function watchJob(j, sub) {  // 每个任务只轮询一次；sub 收到每次更新
   const w = MJ[j.id] || (MJ[j.id] = { j, subs: new Set(), on: false });
@@ -3874,6 +3901,14 @@ function mergePct(j) {  // 总进度：各步按权重，压缩 / 写报告 / �
   }
   return Math.min(100, Math.round(pct));
 }
+// 重画一块区域时保住键盘焦点：按同样的 data-* 属性找回原来那个控件
+function keepFocus(box, fn) {
+  const a = document.activeElement, has = a && box.contains(a) && a !== box;
+  const sel = has && [...a.attributes].filter(x => x.name.startsWith("data-")).map(x => `[${x.name}="${CSS.escape(x.value)}"]`).join("");
+  const r = fn();
+  if (has && !a.isConnected) { const b = sel && box.querySelector(a.tagName.toLowerCase() + sel); (b || box.querySelector(".acts .b, button"))?.focus?.(); }
+  return r;
+}
 function mergeProgress(bg, box, j, p) {
   const split = () => j.params?.mode === "split";
   const nowText = () => {
@@ -3892,7 +3927,8 @@ function mergeProgress(bg, box, j, p) {
   };
   const timer = setInterval(() => { if (!bg.isConnected) clearInterval(timer); else tick(); }, 1000);
   const inc = new Set();
-  const draw = () => {
+  const draw = () => keepFocus(box, draw0);
+  const draw0 = () => {
     const live = ["running", "cancelling"].includes(j.state), done = j.state === "done";
     const chats = j.chats || [], left = chats.filter(c => c.relevant === false), used = chats.filter(c => c.relevant !== false);
     const segs = chats.flatMap(c => (c.segments || []).map(s => ({ ...s, chat: c })));
@@ -3904,23 +3940,28 @@ function mergeProgress(bg, box, j, p) {
     const chatRow = c => `<div class="mg-row" title="${esc([c.title, c.method || "", c.error || ""].filter(Boolean).join("\n"))}"><span class="st">${stIcon(c.status)}</span>${engStack(engsOf(c))}<span class="tt">${esc(c.title || c.id)}</span>` +
       (c.error ? `<span class="why">${esc(L("failed", "失败"))}</span>` : c.segments?.length > 1 ? `<span class="tm">${esc(L(`${c.segments.length} parts`, `${c.segments.length} 个部分`))}</span>` : "") +
       (c.category === "forced" ? `<span class="tag2">${esc(L("included by you", "你选择保留"))}</span>` : c.archived_done ? `<span class="why">${esc(L("archived", "已归档"))}</span>` : "") + `</div>`;
-    const ckRow = x => `<div class="mg-ck ${x.ok ? "ok" : x.fixed ? "fixed" : "bad"}"><span class="st">${x.ok ? ic("i-check", "i ok-ic") : x.fixed ? ic("i-check", "i") : ic("i-warn", "i")}</span>` +
-      `<span class="tx"><b>${esc(L(x.label, x.label_zh || x.label))}</b>${x.detail ? `<small>${esc(x.detail === "applies to the writing" ? L(x.detail, "在写作时执行") : L(x.detail, x.detail_zh || x.detail))}</small>` : ""}</span>` +
-      (x.fixed ? `<span class="tag2">${esc(L("fixed", "已修正"))}</span>` : !x.ok ? `<span class="tag2 warn">${esc(L("not met", "未满足"))}</span>` : "") + `</div>`;
+    const ckRow = x => { const pend = x.pending, rev = x.review, ok = x.ok && !pend && !rev;
+      return `<div class="mg-ck ${pend ? "pend" : rev ? "bad" : ok ? "ok" : x.fixed ? "fixed" : "bad"}"><span class="st">${pend ? "<i class='dot'></i>" : ok ? ic("i-check", "i ok-ic") : x.fixed ? ic("i-check", "i") : ic("i-warn", "i")}</span>` +
+      `<span class="tx"><b>${esc(L(x.label, x.label_zh || x.label))}</b>${x.detail && !pend ? `<small>${esc(x.detail === "applies to the writing" ? L(x.detail, "在写作时执行") : L(x.detail, x.detail_zh || x.detail))}</small>` : ""}</span>` +
+      (pend ? `<span class="tag2">${esc(L("checked after writing", "写完后检查"))}</span>` : rev ? `<span class="tag2 warn">${esc(L("needs review", "需复核"))}</span>`
+        : x.fixed ? `<span class="tag2">${esc(L("fixed", "已修正"))}</span>` : !x.ok ? `<span class="tag2 warn">${esc(L("not met", "未满足"))}</span>` : "") + `</div>`; };
+    const allOk = chk.every(x => (x.ok || x.fixed) && !x.pending && !x.review);
     const wEng = j.params?.worker?.engine;
     const nUsed = used.filter(c => !c.error).length, rp = (j.result?.report || "").split("/").pop();
     box.innerHTML = (live ? `<div class="mg-now"><span class="spin"></span><span class="tx">${esc(nowText())}</span><span class="el" data-mg-el></span></div>` : "") +
       `<div class="mg-bar ${live && !pct ? "ind" : ""}" role="progressbar" aria-label="${esc(L("Progress", "进度"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>` +
       (j.params?.instructions ? `<div class="mg-quote" title="${esc(L("Your requirements", "你的要求"))}">${esc(j.params.instructions)}</div>` : "") +
       (done ? `<p class="mg-note">${esc(split()
-        ? L(`Split into ${topics.length} topic chat${topics.length === 1 ? "" : "s"}. The original chat is in the Archive.`, `已拆成 ${topics.length} 个话题对话。原对话在归档里。`)
+        ? L(`Split into ${topics.length} topic chat${topics.length === 1 ? "" : "s"}. ` + (j.kept_open?.length ? "The original chat stays open; archive it when you no longer need it." : "The original chat is in the Archive."),
+            `已拆成 ${topics.length} 个话题对话。` + (j.kept_open?.length ? "原对话仍然打开，可以继续用；不需要时自己归档。" : "原对话在归档里。"))
         : L(`Wrote ${rp || "the report"} and ${topics.length || parts.length} topic chat${(topics.length || parts.length) === 1 ? "" : "s"} from ${nUsed} chats.` + (left.length ? ` ${left.length} chat${left.length === 1 ? " was" : "s were"} left out and stay where they are.` : ""),
             `已从 ${nUsed} 个对话写出 ${rp || "报告"} 和 ${topics.length || parts.length} 个话题对话。` + (left.length ? `${left.length} 个对话未纳入，留在原处。` : "")))}</p>` : "") +
       `<div class="mg-steps">${(j.steps || []).map(st => `<div class="mg-step ${st.status}"><span class="st">${stIcon(st.status)}</span>${esc(L(...(MG_STEPS[st.key] || [st.key, st.key])))}<span class="dt">${esc(stepDetail(st))}</span></div>`).join("")}</div>` +
       (j.error ? `<p class="mg-err">${esc(j.error)}</p>` : "") +
       (j.state === "cancelled" ? `<p class="mg-err">${esc(L("Cancelled. Nothing was archived; steps already done are kept and can be continued.", "已取消。没有归档任何对话；已完成的步骤保留，可以继续。"))}</p>` : "") +
       (j.state === "interrupted" ? `<p class="mg-err">${esc(L("Interrupted by a restart. Continue picks up where it stopped.", "因重启中断。继续会从中断处接着做。"))}</p>` : "") +
-      (chk.length ? `<div class="mg-sub">${esc(L("Self-check", "自检"))}<span class="n">· ${esc(j.check?.repaired ? L("the plan was repaired to meet them", "已修正方案以满足要求") : chk.every(x => x.ok) ? L("everything holds", "全部满足") : L("see below", "见下"))}</span></div><div class="mg-cks">${chk.map(ckRow).join("")}</div>` : "") +
+      (chk.length ? `<div class="mg-sub">${esc(L("Self-check", "自检"))}<span class="n">· ${esc(!allOk ? (chk.some(x => x.pending) && chk.every(x => x.ok || x.fixed || x.pending) ? L("writing requirements are checked at the end", "写作方面的要求最后检查") : L("not everything holds; see below", "有未满足的项，见下"))
+        : j.check?.repaired ? L("the plan was repaired to meet them", "已修正方案以满足要求") : L("everything holds", "全部满足"))}</span></div><div class="mg-cks">${chk.map(ckRow).join("")}</div>` : "") +
       (topics.length ? `<div class="mg-sub">${esc(split() ? L("Topic chats", "话题对话") : L("Topics — one chat and one report section each", "话题：各成为一个对话和一节报告"))}</div><div class="mg-parts">${topics.map(x => {
         const n = new Set((x.segments || []).map(id => segs.find(s => s.id === id)?.chat.key)).size;
         return `<div class="mg-part"><span class="k">${esc(L(...(KIND_L[x.kind] || KIND_L.other)))}</span><span class="tt" title="${esc(x.title)}">${esc(x.title)}</span>` +
@@ -3935,7 +3976,7 @@ function mergeProgress(bg, box, j, p) {
           (done && !split() ? `<label class="inc"><input type="checkbox" data-mg-inc="${esc(c.key)}" ${inc.has(c.key) ? "checked" : ""}>${esc(L("Include anyway", "仍然合并"))}</label>` : "") + `</div>`).join("") + `</div>` : "") +
       `<div class="mg-sub">${esc(L("Chats", "对话"))}<span class="n">· ${used.length}</span></div><div class="mg-list">${used.map(chatRow).join("")}</div>` +
       `<div class="acts">${live ? `<button class="b" data-mg-cancel ${j.state === "cancelling" ? "disabled" : ""}>${esc(j.state === "cancelling" ? L("Cancelling…", "正在取消…") : L("Cancel", "取消任务"))}</button><button class="b primary" data-x>${esc(L("Run in Background", "在后台运行"))}</button>`
-        : `${["interrupted", "error", "cancelled"].includes(j.state) ? `<button class="b" data-mg-resume>${esc(L("Continue", "继续"))}</button>` : ""}` +
+        : `${["interrupted", "error", "cancelled"].includes(j.state) ? (j.params?.mode === "split" ? "" : `<button class="b" data-mg-fresh title="${esc(L("Discard this run and choose the chats again", "放弃这次，重新选择对话"))}">${esc(L("Start Over…", "重新开始…"))}</button>`) + `<button class="b" data-mg-resume title="${esc(L("Pick up where it stopped; finished steps are kept", "从停下的地方接着做，已完成的步骤保留"))}">${esc(L("Continue", "继续"))}</button>` : ""}` +
           (done && inc.size ? `<button class="b" data-mg-rerun>${esc(L(`Re-run Including ${inc.size}…`, `重新开始（加上 ${inc.size} 个）…`))}</button>` : "") +
           (done && j.result?.report ? `<button class="b" data-mg-report>${esc(L("Open Report", "打开报告"))}</button>` : "") +
           `<button class="b primary" data-x>${esc(L("Done", "完成"))}</button>`}</div>`;
@@ -3948,6 +3989,7 @@ function mergeProgress(bg, box, j, p) {
     }
     try {
       if (e.target.closest("[data-mg-cancel]")) { j = await api(`/jobs/${j.id}/cancel`, {}); draw(); watchJob(j, sub); }
+      if (e.target.closest("[data-mg-fresh]")) { bg._close?.(); if (j.params?.mode !== "split") mergeSheet(p, { fresh: true }); return; }
       if (e.target.closest("[data-mg-resume]")) { j = await api(`/jobs/${j.id}/resume`, {}); draw(); watchJob(j, sub); }
       if (e.target.closest("[data-mg-report]")) return openReport(j.target, j.params?.path, j.params?.name);
       if (e.target.closest("[data-mg-rerun]")) { bg._close(); return mergeSheet(p, { redo: true, include: [...inc] }); }
@@ -3991,13 +4033,16 @@ function addProject() {
     if (ni) ni.placeholder = nm || L("Project name", "项目名称");
     const pv = body.querySelector("[data-np-path]");
     if (pv) pv.textContent = p || "";
-    okb.disabled = !p || (mode === "new" && !/^[\w.+@ -]+$/.test(folder.trim()));
+    const why = mode === "new" ? folderWhy(folder) : "";
+    okb.disabled = !p || !!why;
+    const fw = body.querySelector("[data-np-why]");
+    if (fw) fw.textContent = folder.trim() ? why : "";
   };
   const draw = () => {
     bg.querySelectorAll("[data-np-mode]").forEach(b => { b.classList.toggle("on", b.dataset.npMode === mode); b.setAttribute("aria-selected", b.dataset.npMode === mode); });
     body.innerHTML = (mode === "new"
       ? `<label class="np-f"><span>${esc(L("Location", "位置"))}</span><button class="np-loc" data-np-loc>${ic("i-folder")}<span>${esc(parent)}</span>${ic("i-chev", "i np-chev")}</button></label>` +
-        `<label class="np-f"><span>${esc(L("Folder Name", "文件夹名"))}</span><input class="ac-in" data-np-folder value="${esc(folder)}" placeholder="${esc(L("my-project", "my-project"))}" spellcheck="false" autocomplete="off"></label>`
+        `<label class="np-f"><span>${esc(L("Folder Name", "文件夹名"))}</span><input class="ac-in" data-np-folder value="${esc(folder)}" placeholder="${esc(L("my-project", "my-project"))}" spellcheck="false" autocomplete="off"></label><p class="np-why" data-np-why role="status"></p>`
       : `<label class="np-f"><span>${esc(L("Folder", "文件夹"))}</span><button class="np-loc" data-np-pick>${ic("i-folder")}<span>${esc(existing || L("Choose a Folder…", "选择文件夹…"))}</span>${ic("i-chev", "i np-chev")}</button></label>`) +
       `<label class="np-f"><span>${esc(L("Project Name", "项目名称"))}</span><input class="ac-in" data-np-name value="${esc(name)}" spellcheck="false" autocomplete="off"></label>` +
       `<p class="np-hint">${esc(L("Leave the name empty to use the folder name.", "名称留空则使用文件夹名。"))}${mode === "new" ? ` <span class="np-path" data-np-path></span>` : ""}</p>`;
@@ -4027,6 +4072,16 @@ function addProject() {
   draw();
 }
 
+// 新文件夹名的检查（前后端一致：字母 / 数字（含中文）和 . _ + @ - 空格），不合法时返回原因
+function folderWhy(v) {
+  v = v.trim();
+  if (!v) return L("Enter a folder name.", "请输入文件夹名。");
+  if (/^\.+$/.test(v)) return L("“.” and “..” can't be used as a folder name.", "不能用 “.” 或 “..” 作文件夹名。");
+  if (/[\/\\]/.test(v)) return L("A folder name can't contain “/”.", "文件夹名里不能有 “/”。");
+  if (!/^[\p{L}\p{N}\p{M}_.+@ -]+$/u.test(v)) return L("Use letters, numbers, spaces and . _ + @ - only.", "只能用文字、数字、空格和 . _ + @ -。");
+  if (v.length > 120) return L("That name is too long.", "名字太长了。");
+  return "";
+}
 // ---- 归档（主区域）：这台机器上所有助手的归档对话；可恢复、删除所选或全部
 const arcKey = c => c.engine + ":" + (c.account || "") + ":" + c.id;  // 不同账户可能有同 id 的对话
 let ARC = [];
@@ -4370,12 +4425,12 @@ async function loadTrackers() {
 }
 const trkMine = (t, c) => c && (t.sid === c.s.id || (t.chat && t.chat === c.s.native_id));
 function trkBadge() {
-  const c = S.conv[S.cur], n = S.trackers.filter(t => trkMine(t, c) && ["running", "stalled", "designing"].includes(t.state)).length;
+  const c = S.conv[S.cur], n = S.trackers.filter(t => trkMine(t, c) && ["running", "stalled", "waiting", "designing"].includes(t.state)).length;
   const b = $("ptabs")?.querySelector('[data-p="tasks"] span'); if (b) b.textContent = t("tasks") + (n ? ` ${n}` : "");
   $("panel-btn")?.classList.toggle("has-dot", !!n && !$("app").classList.contains("panel-on"));
 }
 function trkStateLabel(s) {
-  return { designing: L("Designing…", "正在设计…"), running: L("Running", "运行中"), stalled: L("No output lately", "最近无输出"), done: L("Finished", "已完成"),
+  return { designing: L("Designing…", "正在设计…"), running: L("Running", "运行中"), stalled: L("No output lately", "最近无输出"), waiting: L("Waiting for Log", "等待日志"), done: L("Finished", "已完成"),
     failed: L("Failed", "失败"), ended: L("Process ended", "进程已结束") }[s] || s;
 }
 const fmtV = v => v == null || isNaN(v) ? "–" : Math.abs(v) >= 1000 ? fmtN(Math.round(v)) : Math.abs(v) >= 10 ? (+v.toFixed(1)).toString() : (+v.toPrecision(3)).toString();
@@ -4433,6 +4488,7 @@ function trkBar(t, b) {
   }
   // alive
   const ago = t.log_mtime ? fmtSpan(Date.now() / 1000 - t.log_mtime) : null;
+  if (t.state === "waiting") return barRow(b.label, L("unknown", "未知"), null, "", "indet");
   return barRow(b.label, live ? (t.alive === false ? L("stopped", "已停止") : L("running", "运行中")) : esc(trkStateLabel(t.state)), live ? null : 100,
     ago ? esc(L(`last output ${ago} ago`, `${ago}前有输出`)) : "", live ? "indet" : "");
 }
@@ -4441,7 +4497,7 @@ function trkCard(t, other) {
   const where = src.log ? base(src.log) : src.tmux ? "tmux " + src.tmux : src.slurm ? "slurm " + src.slurm : src.pid ? "pid " + src.pid : src.match || "";
   const el = t.started ? fmtSpan((t.finished || Date.now() / 1000) - t.started) : "";
   let h = `<div class="trk st-${st}" data-trk="${esc(t.id)}"><div class="trk-h"><div class="trk-t"><b>${esc(t.title)}</b><span>${esc([where, el, other ? tname(t.target) : ""].filter(Boolean).join(" · "))}</span></div>` +
-    `<span class="trk-st">${st === "designing" ? `<span class="spin"></span>` : `<i class="dot ${st === "running" ? "run" : st === "stalled" ? "wait" : st === "failed" ? "bad" : "ok"}"></i>`}${esc(trkStateLabel(st))}</span>` +
+    `<span class="trk-st">${st === "designing" ? `<span class="spin"></span>` : `<i class="dot ${st === "running" ? "run" : st === "stalled" || st === "waiting" ? "wait" : st === "failed" ? "bad" : "ok"}"></i>`}${esc(trkStateLabel(st))}</span>` +
     `<button class="ibtn sm" data-trk-menu="${esc(t.id)}" aria-label="${esc(L("Tracker Actions", "追踪操作"))}">${ic("i-dots")}</button></div>`;
   if (st === "designing") h += `<div class="tb-s">${esc(L(`${ENG[t.engine]} is reading the log and choosing progress bars for this job…`, `${ENG[t.engine]} 正在读日志，为这个任务挑选和设计进度条…`))}</div>`;
   else if (t.error && !t.bars) h += `<div class="err-blk">${esc(t.error)}</div>`;
@@ -4449,13 +4505,15 @@ function trkCard(t, other) {
   if (t.redesigning) h += `<div class="tb-s"><span class="spin" style="display:inline-block;width:10px;height:10px;vertical-align:-1px"></span> ${esc(L("Redesigning; the current bars stay until the new ones are ready…", "正在重新设计，新方案好之前保留现在的进度条…"))}</div>`;
   if (t.redesign_error) h += `<div class="tb-s warn">${esc(L("Redesign failed, kept the current bars: ", "重新设计失败，已保留原来的进度条：") + t.redesign_error)}</div>`;
   if (t.fail_line && st !== "done") h += `<div class="trk-fail mono">${esc(t.fail_line)}</div>`;
-  if (t.missing) h += `<div class="tb-s">${esc(L("The log isn't there yet.", "日志文件还没出现。"))}</div>`;
+  if (t.missing && st !== "waiting") h += `<div class="tb-s">${esc(L("The log isn't there yet.", "日志文件还没出现。"))}</div>`;
+  if (t.scanning) h += `<div class="tb-s">${esc(L("Reading the earlier part of the log…", "正在读取日志前面的部分…"))}</div>`;
+  if (t.runs > 1 && st !== "designing") h += `<div class="tb-s">${esc(L(`The log was rewritten; showing run ${t.runs}.`, `日志被重写过，显示的是第 ${t.runs} 轮。`))}</div>`;
   if (t.poll_error) h += `<div class="tb-s warn">${esc(t.poll_error)}</div>`;
   if (t.lines?.length && st !== "designing") h += `<pre class="trk-log mono">${esc(t.lines.join("\n"))}</pre>`;
   return h + `</div>`;
 }
 function tasksPanel(c) {
-  const mine = S.trackers.filter(t => trkMine(t, c)), others = S.trackers.filter(t => !trkMine(t, c) && ["running", "stalled", "designing"].includes(t.state));
+  const mine = S.trackers.filter(t => trkMine(t, c)), others = S.trackers.filter(t => !trkMine(t, c) && ["running", "stalled", "waiting", "designing"].includes(t.state));
   let h = mine.map(t => trkCard(t)).join("");
   if (!mine.length) h += `<div class="empty-note">${esc(c ? L("No tracked jobs in this chat. When the agent starts a background job, Spark asks whether to track it; or type /track.", "这个对话里还没有追踪的任务。助手启动后台任务时会询问是否追踪；也可以输入 /track。") : L("Open a chat to see its jobs.", "打开一个对话查看它的任务。"))}</div>`;
   if (c && !mine.some(t => ["running", "designing"].includes(t.state))) h += `<button class="b trk-add" data-trk-new>${ic("i-plus")}${esc(L("Track a Job…", "追踪一个任务…"))}</button>`;
@@ -4464,7 +4522,7 @@ function tasksPanel(c) {
 }
 function trkMenu(anchor, t) {
   popMenu(anchor, [{ v: "refresh", label: L("Update Now", "立即更新") }, { v: "redo", label: L("Redesign the Bars…", "重新设计进度条…") }, { sep: 1 },
-    { v: "remove", label: ["running", "stalled"].includes(t.state) ? L("Stop Tracking", "停止追踪") : L("Remove", "移除") }], async v => {
+    { v: "remove", label: ["running", "stalled", "waiting"].includes(t.state) ? L("Stop Tracking", "停止追踪") : L("Remove", "移除") }], async v => {
     try {
       if (v === "refresh") { await api(`/trackers/${t.id}/refresh`, {}); return loadTrackers(); }
       if (v === "remove") { await api(`/trackers/${t.id}/remove`, {}); S.trackers = S.trackers.filter(x => x.id !== t.id); renderPanel(); return trkBadge(); }
@@ -5032,9 +5090,20 @@ function modal(html, cls = "wide", label) {
   document.body.appendChild(bg);
   bg.addEventListener("mousedown", e => { if (e.target === bg) bg._close(); });
   // Esc 关闭最上面的一层
-  const onKey = e => { if (e.key === "Escape" && [...document.querySelectorAll(".modal-bg")].pop() === bg && !document.querySelector(".pop")) { e.preventDefault(); e.stopPropagation(); bg._close(); } };
+  const opener = document.activeElement;  // 关掉后焦点回到打开它的控件
+  const onKey = e => {
+    if ([...document.querySelectorAll(".modal-bg")].pop() !== bg || document.querySelector(".pop")) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); bg._close(); return; }
+    if (e.key === "Tab") {  // Tab 只在弹窗里循环
+      const fs = [...bg.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])')].filter(x => x.offsetParent);
+      if (!fs.length) return;
+      const i = fs.indexOf(document.activeElement);
+      if (e.shiftKey ? i <= 0 : i === fs.length - 1 || i < 0) { e.preventDefault(); fs[e.shiftKey ? fs.length - 1 : 0].focus(); }
+    }
+  };
   document.addEventListener("keydown", onKey, true);
-  bg._close = () => { if (!bg.isConnected) return; bg.remove(); document.removeEventListener("keydown", onKey, true); bg._onclose?.(); };
+  bg._close = () => { if (!bg.isConnected) return; bg.remove(); document.removeEventListener("keydown", onKey, true); bg._onclose?.(); if (opener?.isConnected && !document.querySelector(".modal-bg")) opener.focus?.(); };
+  requestAnimationFrame(() => { if (!bg.contains(document.activeElement)) (bg.querySelector("[autofocus],input,textarea,select,.acts .primary,button") || bg.querySelector(".modal"))?.focus?.(); });
   return bg;
 }
 function confirmDialog(title, text, ok, fn) {

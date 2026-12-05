@@ -16,7 +16,7 @@
   agent_hist.py context-write <项目目录> <名字>   stdin -> <项目>/.spark/context/<名字>.md（拆分合并时给助手的上下文；不覆盖已有文件）
   agent_hist.py track-read                 stdin {"probe": {...}} 或 {"items": [...]}：后台任务追踪读日志 / 进程（见 track_read）
 """
-import glob, json, os, re, shutil, subprocess, sys, time
+import glob, hashlib, json, os, re, shutil, subprocess, sys, time
 
 _set = os.environ.get("SPARK_SET", "")  # 选用的账户（见 agent-launch.sh）
 if _set.startswith(("CLAUDE_CONFIG_DIR=", "CODEX_HOME=")):
@@ -501,6 +501,63 @@ def _bar(b, text, full):
     return out
 
 
+CHUNK = 8 << 20
+
+
+def _scan_log(fp, it, cur):
+    """计数 / 阶段 / 完成失败标志按偏移增量读：每次只读新增的整行，结果累加到 cursor 里。
+    文件换了（inode 变）或变短（被截断重写）就当成新的一轮，从头再数（返回 reset）。"""
+    st = os.stat(fp)
+    ino = f"{st.st_dev}:{st.st_ino}"
+    with open(fp, "rb") as f:
+        head = f.read(256)
+    hk = lambda n: hashlib.sha1(head[:n]).hexdigest()[:16]
+    reset = bool(cur) and (cur.get("ino") != ino or st.st_size < (cur.get("off") or 0)
+                           or (cur.get("hn") and hk(cur["hn"]) != cur.get("head")))   # 开头变了：被重写成更长的新内容
+    if not cur or reset:
+        cur = {"ino": ino, "off": 0, "acc": {}, "term": None}
+    cnt = [b for b in it.get("bars") or [] if b.get("kind") in ("counter", "stages") and b.get("id")]
+    rx = {}
+    for b in cnt:
+        try:
+            rx[b["id"]] = re.compile(b["regex"]) if b["kind"] == "counter" and b.get("regex") else [re.compile(x.get("regex") or "(?!)") for x in b.get("stages") or []] if b["kind"] == "stages" else None
+        except re.error:
+            rx[b["id"]] = None
+    term_rx = [(k, re.compile(it[k])) for k in ("done", "fail") if it.get(k)]
+    off, budget = cur["off"], FULL_MAX
+    with open(fp, "rb") as f:
+        while off < st.st_size and budget > 0:
+            f.seek(off)
+            raw = f.read(min(CHUNK, st.st_size - off))
+            nl = raw.rfind(b"\n")
+            if nl < 0:
+                if len(raw) < CHUNK:
+                    break   # 最后一行还没写完，下次再读
+                nl = len(raw) - 1
+            raw = raw[:nl + 1]
+            off += len(raw)
+            budget -= len(raw)
+            text = _clean(raw.decode("utf-8", "replace"))
+            for b in cnt:
+                r = rx.get(b["id"])
+                if b["kind"] == "counter":
+                    cur["acc"][b["id"]] = (cur["acc"].get(b["id"]) or 0) + (len(r.findall(text)) if r else 0)
+                else:
+                    old = cur["acc"].get(b["id"]) or []
+                    cur["acc"][b["id"]] = [bool(i < len(old) and old[i]) or bool(x.search(text)) for i, x in enumerate(r or [])]
+            last = None   # 这一段里最后出现的完成 / 失败标志（后出现的为准）
+            for k, r in term_rx:
+                for m in r.finditer(text):
+                    if not last or m.start() >= last[1]:
+                        last = (k, m.start(), m.group(0)[:200])
+            if last:
+                cur["term"] = [last[0], last[2]]
+    cur["off"] = off
+    cur["hn"] = min(len(head), off)
+    cur["head"] = hk(cur["hn"])
+    return cur, reset, off < st.st_size
+
+
 def track_read(req):
     if "probe" in req:  # 设计前：看看候选日志和 tmux 里有什么
         pr = req["probe"] or {}
@@ -527,10 +584,12 @@ def track_read(req):
                 if os.path.isfile(fp):
                     text, size = _read_tail(fp)
                     r.update(size=size, mtime=os.path.getmtime(fp))
-                    if any(b.get("kind") in ("counter", "stages") for b in it.get("bars") or []) or it.get("done"):
-                        if size <= FULL_MAX:
-                            with open(fp, "rb") as f:
-                                full = _clean(f.read().decode("utf-8", "replace"))
+                    cur, reset, more = _scan_log(fp, it, it.get("cursor"))
+                    r["cursor"] = cur
+                    if reset:
+                        r["reset"] = True
+                    if more:
+                        r["scanning"] = True
                 else:
                     r["missing"] = True
             elif it.get("tmux"):
@@ -544,12 +603,28 @@ def track_read(req):
             if it.get("slurm"):
                 r["slurm"] = _slurm(it["slurm"])
             r["lines"] = [x.strip() for x in text.splitlines() if x.strip()][-3:]
-            r["bars"] = {b["id"]: _bar(b, text, full) for b in it.get("bars") or [] if b.get("id")}
-            src = full if full is not None else text
-            for key in ("done", "fail"):
-                if it.get(key):
-                    ms = list(re.finditer(it[key], src))
-                    r[key] = ms[-1].group(0)[:200] if ms else None
+            cur = r.get("cursor")
+            r["bars"] = {}
+            for b in it.get("bars") or []:
+                if not b.get("id"):
+                    continue
+                if cur and b.get("kind") == "counter":
+                    r["bars"][b["id"]] = {"count": cur["acc"].get(b["id"]) or 0, "total": b.get("total")}
+                elif cur and b.get("kind") == "stages":
+                    r["bars"][b["id"]] = {"seen": cur["acc"].get(b["id"]) or [False] * len(b.get("stages") or [])}
+                else:
+                    r["bars"][b["id"]] = _bar(b, text, full)
+            if cur:
+                tm = cur.get("term")
+                r["done"], r["fail"] = (tm[1] if tm and tm[0] == k else None for k in ("done", "fail"))
+            else:   # tmux：看得到的文字里，完成 / 失败标志以最后出现的为准
+                last = None
+                for k in ("done", "fail"):
+                    if it.get(k):
+                        for m in re.finditer(it[k], text):
+                            if not last or m.start() >= last[1]:
+                                last = (k, m.start(), m.group(0)[:200])
+                r["done"], r["fail"] = (last[2] if last and last[0] == k else None for k in ("done", "fail"))
         except (OSError, re.error) as e:
             r["error"] = str(e)[:200]
         res[it["id"]] = r

@@ -2694,12 +2694,12 @@ def _sidebar(target, engine, acct, refresh=False):
         for c in shared_rows(target, engine, acct, home, meta, None):
             if (c["engine"], c["id"]) not in seen:
                 seen.add((c["engine"], c["id"]))
-                rows.append(c)
+                rows.append({**c, "_ext": True})   # 其他助手 / 账户的：只在共享项目里出现
     gmap, ginfo = project_groups(target, home, reg, [c["cwd"] for c in rows if c["cwd"] and not c["unfiled"]])
     shared = {r for r, v in ginfo.items() if v["shared"]}
     for c in rows:
         gk = gmap.get(c["cwd"], c["cwd"])
-        if c["archived"] or (c["engine"] != engine and gk not in shared):
+        if c["archived"] or ((c.get("_ext") or c["engine"] != engine) and gk not in shared):
             continue
         (unfiled if c["unfiled"] else groups.setdefault(gk, [])).append(public(c))
     for r, v in ginfo.items():  # 手动添加、还没有对话的项目
@@ -4087,13 +4087,18 @@ def rule_checks(topics, ids, lo, hi, spec, seg_chat=None, split=False):
     """确定性检查：数量、每个段落正好在一个话题里、没有空话题、（拆分时）都来自同一个对话。-> [{label, ok, detail}]。"""
     n = len(topics)
     want = count_label(spec)
+    rlo, rhi = (spec["n"], spec["n"]) if spec["mode"] == "exact" else (spec["min"], spec["max"]) if spec["mode"] == "range" else (1, MAX_TOPICS)
+    short = lo <= n <= hi and not rlo <= n <= rhi   # 段落不够分：能做到的已经做到，但没有满足用户的要求，如实报告
     cnt = [s for t in topics for s in t["segments"]]
     dup = sorted({s for s in cnt if cnt.count(s) > 1})
     miss = [s for s in ids if s not in cnt]
     out = [{"key": "count", "label": f"Number of chats: {n}" + ("" if spec["mode"] == "auto" else f" (asked: {want})"),
             "label_zh": f"对话数：{n}" + ("" if spec["mode"] == "auto" else f"（要求：{want}）"),
-            "ok": lo <= n <= hi, "detail": "" if lo <= n <= hi else f"needs {lo}–{hi}" if lo != hi else f"needs exactly {lo}",
-            "detail_zh": "" if lo <= n <= hi else f"需要 {lo}–{hi} 个" if lo != hi else f"需要正好 {lo} 个"},
+            "ok": lo <= n <= hi and not short,
+            "detail": f"only {len(ids)} separate part(s) to work with, so {n} is the most possible" if short
+            else "" if lo <= n <= hi else f"needs {lo}–{hi}" if lo != hi else f"needs exactly {lo}",
+            "detail_zh": f"只有 {len(ids)} 个可以分开的部分，最多只能做到 {n} 个" if short
+            else "" if lo <= n <= hi else f"需要 {lo}–{hi} 个" if lo != hi else f"需要正好 {lo} 个", **({"short": True} if short else {})},
            {"key": "coverage", "label": "Every kept part is in exactly one chat", "label_zh": "每个保留的部分正好归入一个对话", "ok": not dup and not miss,
             "detail": "; ".join(x for x in (f"missing {', '.join(miss[:5])}" if miss else "", f"repeated {', '.join(dup[:5])}" if dup else "") if x),
             "detail_zh": "；".join(x for x in (f"缺少 {', '.join(miss[:5])}" if miss else "", f"重复 {', '.join(dup[:5])}" if dup else "") if x)},
@@ -4119,7 +4124,7 @@ The plan groups topic segments (parts of the chats) into topics; each topic beco
 {segments}
 </segments>
 
-Check the plan strictly against EVERY requirement (one check per requirement; split compound requirements into separate checks) and against the count rule. Requirements about the writing itself (language, style, sections, tables) cannot be checked on the plan: list them with "ok": true and "note": "applies to the writing".
+Check the plan strictly against EVERY requirement (one check per requirement; split compound requirements into separate checks) and against the count rule. Requirements about the writing itself (language, style, sections, tables, length) cannot be checked on the plan: list them with "ok": true, "writing": true and "note": "checked after writing". They are verified later against the written text.
 If any check fails, repair the plan so that every requirement and the count rule hold, changing as little as possible.
 Answer with STRICT JSON only (no prose, no code fence), exactly this shape:
 {{"checks": [{{"requirement": "short restatement", "ok": true, "note": "why, or what was wrong"}}], "ok": true, "plan": null}}
@@ -4140,10 +4145,40 @@ def check_prompt(plan, items, project, spec, extra, lang="en", split=False, cap=
                                                                          f"{_one_line(s.get('summary'), cap)}" for s in items))
 
 
+WRITE_CHECK_PROMPT = """The user gave these requirements for a written report. Check each one strictly against the text below.
+<requirements>
+{reqs}
+</requirements>
+
+<text>
+{text}
+</text>
+
+For every requirement answer "ok": true only when the text clearly meets it, false when it clearly does not, and null when it cannot be judged from the text.
+Answer with STRICT JSON only (no prose, no code fence): {{"checks": [{{"n": 1, "ok": true, "note": "short reason"}}]}}, one entry per requirement, in order.
+Write the notes in {lang}."""
+
+
+def L_en_zh(en, zh):
+    return en + " / " + zh
+
+
+def validate_write_check(obj, n):
+    xs = obj.get("checks") if isinstance(obj, dict) else None
+    if not isinstance(xs, list) or len(xs) < n:
+        raise ValueError("missing checks")
+    out = []
+    for x in xs[:n]:
+        v = x.get("ok") if isinstance(x, dict) else None
+        out.append({"ok": None if v is None else _bool(v), "note": _one_line((x or {}).get("note"), 300)})
+    return out
+
+
 def validate_check(obj, ids):
     if not isinstance(obj, dict) or not isinstance(obj.get("checks"), list):
         raise ValueError("missing checks")
-    checks = [{"label": _one_line(x.get("requirement"), 200), "ok": _bool(x.get("ok", True)), "detail": _one_line(x.get("note"), 300)}
+    checks = [{"label": _one_line(x.get("requirement"), 200), "ok": _bool(x.get("ok", True)), "detail": _one_line(x.get("note"), 300),
+               **({"pending": True} if _bool(x.get("writing", False)) else {})}
               for x in obj["checks"] if isinstance(x, dict) and x.get("requirement")]
     ok = _bool(obj.get("ok", all(c["ok"] for c in checks))) and all(c["ok"] for c in checks)
     plan = None
@@ -4545,7 +4580,7 @@ def track_design(t, s, out, hint, ctx):
     try:
         spec = trk_spec(t, out, hint, ctx)
         src = spec["source"]
-        dup = next((x for x in list(trackers.values()) if x is not t and x.get("state") in ("running", "stalled", "designing")
+        dup = next((x for x in list(trackers.values()) if x is not t and x.get("state") in ("running", "stalled", "waiting", "designing")
                     and (x.get("chat") == t["chat"] or x.get("sid") == t["sid"]) and x.get("source")
                     and any(src.get(k) and x["source"].get(k) == src[k] for k in ("log", "tmux", "slurm"))), None)
         if dup:  # 同一个对话已经在追踪同一个日志 / tmux / 作业：不重复建
@@ -4570,7 +4605,7 @@ def trk_poll(items):
         by.setdefault(t["target"], []).append(t)
     for target, ts in by.items():
         req = {"items": [{"id": t["id"], "cwd": t["cwd"], **t.get("source", {}), "bars": t.get("bars") or [],
-                          "done": t.get("done"), "fail": t.get("fail")} for t in ts]}
+                          "done": t.get("done"), "fail": t.get("fail"), "cursor": t.get("cursor")} for t in ts]}
         try:
             res = hist_json(target, "track-read", input=json.dumps(req), timeout=60).get("items") or {}
         except Exception as e:
@@ -4585,6 +4620,11 @@ def trk_poll(items):
             t["missing"] = bool(r.get("missing"))
             if r.get("mtime"):
                 t["log_mtime"] = r["mtime"]
+            if "cursor" in r:
+                t["cursor"] = r["cursor"]
+            t["scanning"] = bool(r.get("scanning"))
+            if r.get("reset"):  # 日志被重写 / 换了文件：新的一轮，旧的进度不再算数
+                t["values"], t["runs"] = {}, (t.get("runs") or 1) + 1
             vals = t.setdefault("values", {})
             for b in t.get("bars") or []:
                 v = (r.get("bars") or {}).get(b["id"])
@@ -4602,7 +4642,9 @@ def trk_poll(items):
                 vals[b["id"]] = v
             state = "running"
             sl = (r.get("slurm") or "").upper()
-            if r.get("done"):
+            if t["missing"] and r.get("alive") is not True and not sl:
+                state = "waiting"   # 日志还没出现、也确认不了进程：等待，不说"运行中"
+            elif r.get("done"):
                 state = "done"
             elif sl and sl not in ("RUNNING", "PENDING", "CONFIGURING", "COMPLETING"):
                 state = "done" if sl.startswith("COMPLETED") else "failed"
@@ -4631,7 +4673,7 @@ def trk_poller():
         time.sleep(TRK_POLL)
         try:
             now = time.time()
-            live = [t for t in list(trackers.values()) if t.get("state") in ("running", "stalled") and not t.get("paused")
+            live = [t for t in list(trackers.values()) if t.get("state") in ("running", "stalled", "waiting") and not t.get("paused")
                     and now - t.get("created", now) < 14 * 86400]
             if live:
                 trk_poll(live)
@@ -4774,7 +4816,9 @@ def ephemeral_reaper():
                     _eph_delete(x)
             now = time.time()
             for s in [x for x in list(sessions.values()) if x.ephemeral]:
-                if s.watch <= 0 and now - max(s.seen, s.updated) > EPH_IDLE and s.status not in ("running", "waiting"):
+                # 没人看：空闲 / 等授权 20 分钟后删（等授权没人能批，留着没用）；还在跑的，最后一个人离开 1 小时后中断并删除
+                idle = now - (s.seen if s.status == "running" else max(s.seen, s.updated))
+                if s.watch <= 0 and idle > (3 * EPH_IDLE if s.status == "running" else EPH_IDLE):
                     with slock:
                         sessions.pop(s.id, None)
                     ephemeral_drop(s)
@@ -5014,8 +5058,10 @@ def input_turns(target, c, job):
 
         def load():
             mem, errs = thread_load(target, None, meta, include=[m["key"] for m in c["members"]])
-            if not mem:
-                raise RuntimeError("; ".join(errs.values()) or "could not read the chats")
+            if not mem or errs:  # 有成员读不出来：整个话题这次不整理（原件都不归档），可以稍后继续重试
+                raise RuntimeError("could not read every agent's part of this topic; nothing from it was used or archived. "
+                                   "Continue the job to retry. " + "; ".join(f"{k.split(':', 1)[0]}: {v}" for k, v in errs.items())[:300]
+                                   if mem else "; ".join(errs.values()) or "could not read the chats")
             owns = {m["key"]: m["own"] for m in mem}
             return [{**owns[k][i], "who": k.split(":", 1)[0]} for k, i in thread_order(mem)]
         turns = with_native_access(target, c, job, load)
@@ -5290,7 +5336,8 @@ def run_merge(job):
     for i, t in enumerate(topics, 1):
         t.setdefault("key", f"t{i}")
     nbad = sum(1 for x in d["check"]["items"] if not x["ok"] and not x.get("fixed"))
-    job.step("check", "done" if not nbad else "partial", f"{len(d['check']['items']) - nbad}/{len(d['check']['items'])}")
+    npend = sum(1 for x in d["check"]["items"] if x.get("pending"))
+    job.step("check", "done" if not nbad else "partial", f"{len(d['check']['items']) - nbad - npend}/{len(d['check']['items'])}" + (f" · {npend} after writing" if npend else ""))
 
     # G：每个话题写两份（并行）：给助手的上下文 / 给人看的报告章节（再检查有没有漏出路径、文件名、命令行参数）
     byid = {s["id"]: s for s in rel}
@@ -5355,6 +5402,23 @@ def run_merge(job):
         except ValueError as e:
             job.log(f"report framing: {e}")
             d["synth"] = {"title": "", "abstract": d["plan"].get("overview") or "", "introduction": "", "conclusion": "", "future_work": []}
+        job.save()
+    pend = [x for x in d["check"]["items"] if x.get("pending")]
+    if pend:  # 写作方面的要求：对照写出来的正文逐条验收（不能判断的标"需复核"，不算通过）
+        job.check()
+        body = _clip_text("\n\n".join(t.get("human") or "" for t in topics), 90000)
+        try:
+            r = ask_json(target, worker, path, WRITE_CHECK_PROMPT.format(reqs="\n".join(f"{i + 1}. {x['label']}" for i, x in enumerate(pend)),
+                                                                      lang=lang_name(lang), text=body),
+                         lambda o: validate_write_check(o, len(pend)), job.check, "the writing check")
+            for x, y in zip(pend, r):
+                x.pop("pending", None)
+                x.update(ok=y["ok"] is True, detail=y["note"] or x.get("detail", ""), **({"review": True} if y["ok"] is None else {}))
+        except ValueError as e:
+            job.log(f"writing check: {e}")
+            for x in pend:
+                x.pop("pending", None)
+                x.update(ok=False, review=True, detail=L_en_zh("Couldn't be checked automatically; please review", "无法自动核对，请自己复核"))
         job.save()
     leaks = sum(1 for t in topics if t.get("leaks"))
     d["check"]["items"] = [x for x in d["check"]["items"] if x.get("key") != "leaks"] + [{
@@ -6238,8 +6302,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(thread_view(q))
             elif p == "/agents/api/jobs":
                 t = q.get("target")
-                js = [j.public() for j in Job.jobs.values() if not t or j.data["target"] == t]
-                self._json(sorted(js, key=lambda x: -x["created"])[:30])
+                js = sorted((j for j in list(Job.jobs.values()) if not t or j.data["target"] == t), key=lambda j: -j.data["created"])
+                # 还能继续的（运行中 / 中断 / 出错 / 取消）全部给；已完成的只给最近 30 个
+                keep = [j for j in js if j.data.get("state") != "done"] + [j for j in js if j.data.get("state") == "done"][:30]
+                self._json(sorted((j.public() for j in keep), key=lambda x: -x["created"]))
             elif m := re.fullmatch(r"/agents/api/jobs/(\w+)", p):
                 self._json(job_get(m.group(1)).public())
             elif p == "/agents/api/trackers":
