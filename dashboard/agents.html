@@ -1208,7 +1208,8 @@
   #qa .qa-pill { display: none; }
   #qa.min { width: auto !important; height: auto !important; min-width: 0; min-height: 0; resize: none; border-radius: 999px; animation: none; }
   #qa.min > :not(.qa-pill) { display: none; }
-  #qa.min .qa-pill { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; max-width: 320px; }
+  #qa.min .qa-pill { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; max-width: 320px; touch-action: none; }
+  #qa.min.dragging .qa-pill { cursor: grabbing; }
   #qa.min .qa-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #qa.min .qa-pill .dot:not(.ok):not(.run):not(.wait) { background: var(--faint); }
   .grp-h .qa-b svg { width: 15px; height: 15px; }
@@ -1217,6 +1218,75 @@
     #qa .qa-h { cursor: default; }
   }
   @media (prefers-reduced-motion: reduce) { #qa { animation: none; } }
+  /* 右侧栏「任务」：每个追踪的任务一张卡片，进度条按模板画 */
+  .trk { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 12px 10px; margin: 0 0 12px; }
+  .trk-h { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+  .trk-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .trk-t b { font-size: 13.5px; font-weight: 600; line-height: 1.3; }
+  .trk-t span { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trk-st { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); height: 24px; }
+  .trk-st .spin { width: 11px; height: 11px; }
+  .trk.st-failed .trk-st { color: var(--bad, #e5484d); }
+  .trk.st-done .trk-st { color: var(--ok, #30a46c); }
+  .tb { margin: 10px 0 0; }
+  .tb-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; }
+  .tb-h span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tb-h b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tb-h em { font-style: normal; color: var(--muted); font-weight: 500; margin-left: 4px; }
+  .tb-s { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .tb-s.warn { color: var(--warn); }
+  .tb .bar2 i { transition: width .6s var(--ease); }
+  .trk.st-done .bar2 i { background: var(--ok, #30a46c); }
+  .trk.st-failed .bar2 i { background: var(--bad, #e5484d); }
+  .bar2.indet i { width: 35% !important; animation: indet 1.6s ease-in-out infinite; }
+  @keyframes indet { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+  .segs { display: flex; gap: 3px; margin: 6px 0 2px; } .segs i { flex: 1; height: 6px; border-radius: 3px; background: var(--fill); } .segs i.on { background: var(--accent); }
+  .trk.st-done .segs i.on { background: var(--ok, #30a46c); }
+  .spk { display: block; width: 100%; height: 28px; margin: 4px 0 0; overflow: visible; }
+  .spk polyline { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+  .stg { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .stg li { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  .stg li > i, .stg li > svg { width: 14px; height: 14px; flex: none; }
+  .stg li > i { border-radius: 50%; border: 1.5px solid var(--line-strong); box-sizing: border-box; }
+  .stg li.ok { color: var(--text); } .stg li.ok > svg { color: var(--ok, #30a46c); }
+  .stg li.cur { color: var(--text); font-weight: 600; } .stg li.cur > i { border-color: var(--accent); background: var(--accent-soft); animation: pulse 1.2s ease-in-out infinite; }
+  .trk-log { margin: 10px 0 0; padding: 7px 9px; border-radius: 8px; background: var(--sunken); font-size: 11px; line-height: 1.45; color: var(--muted); white-space: pre-wrap; word-break: break-all; max-height: 70px; overflow: hidden; }
+  .trk-fail { margin-top: 8px; font-size: 11.5px; color: var(--bad, #e5484d); word-break: break-all; }
+  .trk-add { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 16px; }
+  .trk-add svg { width: 14px; height: 14px; }
+  .trk-others { margin-top: 18px; }
+  #panel-btn.has-dot { position: relative; }
+  #panel-btn.has-dot::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+  /* 输入框上方：追踪询问、旁问卡片（不进对话正文） */
+  .above { max-width: 804px; margin: 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: 8px; pointer-events: none; }
+  .above:empty { display: none; }
+  .above > * { pointer-events: auto; }
+  .composer-wrap > .above { margin-bottom: 8px; }
+  .trk-offer { background: var(--card); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow-pop); padding: 10px 10px 10px 14px; animation: popIn .3s var(--ease); }
+  .to-h { display: flex; gap: 10px; align-items: flex-start; }
+  .to-h > svg { width: 18px; height: 18px; color: var(--accent-ink); flex: none; margin-top: 1px; }
+  .to-h > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .to-h b { font-size: 13.5px; font-weight: 600; }
+  .to-h code { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .to-a { display: flex; gap: 8px; align-items: center; margin-top: 9px; }
+  .to-a .to-hint { flex: 1; min-width: 0; height: 30px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--sunken); color: var(--text); padding: 0 10px; font: inherit; font-size: 12.5px; outline: none; }
+  .to-a .to-hint:focus { border-color: var(--accent); }
+  .aside { align-self: flex-end; width: min(520px, 100%); background: var(--card); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow-pop); display: flex; flex-direction: column; max-height: min(46vh, 420px); animation: popIn .3s var(--ease); }
+  .as-h { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 14px; border-bottom: 1px solid var(--line); }
+  .as-h b { font-size: 13px; font-weight: 600; }
+  .as-h span { flex: 1; font-size: 11.5px; color: var(--muted); }
+  .as-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px; }
+  .as-it { padding: 10px 0; font-size: 13.5px; } .as-it + .as-it { border-top: 1px solid var(--line); }
+  .as-q { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+  .as-q .mono { color: var(--accent-ink); font-weight: 600; font-size: 11.5px; }
+  .as-it.err .md { color: var(--bad, #e5484d); }
+  .as-it .working { margin: 2px 0; }
+  .as-in { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
+  .as-in .mono { font-size: 11.5px; color: var(--accent-ink); font-weight: 600; }
+  .as-in input { flex: 1; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 13px; }
+  .aside-chip { align-self: flex-end; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--card); box-shadow: var(--shadow); color: var(--text); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+  .aside-chip .spin { width: 11px; height: 11px; }
+  @media (prefers-reduced-motion: reduce) { .bar2.indet i { animation: none; width: 100% !important; opacity: .35; } .trk-offer, .aside { animation: none; } }
 </style>
 </head>
 <body>
@@ -1302,6 +1372,7 @@
     <div class="ptabs" id="ptabs">
       <button data-p="plan"><svg class="i"><use href="#i-list"/></svg><span data-t="plan"></span></button>
       <button data-p="changes"><svg class="i"><use href="#i-edit"/></svg><span data-t="changes"></span></button>
+      <button data-p="tasks"><svg class="i"><use href="#i-chart"/></svg><span data-t="tasks"></span></button>
       <button data-p="info"><svg class="i"><use href="#i-cpu"/></svg><span data-t="info"></span></button>
       <button class="ibtn panel-x" id="panel-x" aria-controls="panel"><svg class="i"><use href="#i-x"/></svg></button>
     </div>
@@ -1328,7 +1399,7 @@ const I18N = {
   en: {
     newChat: "New chat", search: "Search chats and projects", dashboard: "Back to dashboard",
     today: "Today", yesterday: "Yesterday", week: "Previous 7 days", older: "Older", noHistory: "No conversations yet.", loading: "Loading…",
-    plan: "Plan", changes: "Changes", info: "Session", noPlan: "No plan yet. When the agent breaks work into steps, they show up here.",
+    plan: "Plan", changes: "Changes", tasks: "Jobs", info: "Session", noPlan: "No plan yet. When the agent breaks work into steps, they show up here.",
     noChanges: "No file changes in this session yet.", hello: "What should we work on?", helloSub: "Claude Code, Codex, opencode and Antigravity, on this Spark or your servers.",
     placeholder: "Ask anything, or describe a task…", placeholderRun: "Send a follow-up — it's queued for the agent…",
     enter: "Enter to send · Shift+Enter for a new line", local: "This Spark", machine: "Machine", agent: "Agent", folder: "Folder", mode: "Mode", model: "Model",
@@ -1374,7 +1445,7 @@ const I18N = {
   zh: {
     newChat: "新对话", search: "搜索对话和项目", dashboard: "返回面板",
     today: "今天", yesterday: "昨天", week: "最近 7 天", older: "更早", noHistory: "还没有对话。", loading: "加载中…",
-    plan: "计划", changes: "改动", info: "会话", noPlan: "还没有计划。助手把任务拆成步骤后会显示在这里。",
+    plan: "计划", changes: "改动", tasks: "任务", info: "会话", noPlan: "还没有计划。助手把任务拆成步骤后会显示在这里。",
     noChanges: "本次对话还没有改动文件。", hello: "今天想做点什么？", helloSub: "在这台 Spark 或你的服务器上使用 Claude Code、Codex、opencode 与 Antigravity。",
     placeholder: "问任何问题，或描述一个任务…", placeholderRun: "继续补充——会排队发给助手…",
     enter: "Enter 发送 · Shift+Enter 换行", local: "本机 Spark", machine: "机器", agent: "助手", folder: "目录", mode: "模式", model: "模型",
@@ -1652,6 +1723,7 @@ function unifiedRows(diff) {
 
 // ======================================================================= 状态
 const S = {
+  trackers: [],         // 后台任务追踪（/agents/api/trackers）
   targets: [],          // [{target, online, claude:{...}, codex:{...}, home}]
   target: "local",      // 欢迎页 / 历史列表当前机器
   engine: "claude",     // 历史列表 / 新对话的助手
@@ -2067,9 +2139,11 @@ function onEvent(c, e) {
     return;
   }
   if (e.type === "spark_btw") {
-    const b = c.byKey["btw" + e.id] || addBlock(c, { kind: "btw", key: "btw" + e.id, q: e.q, status: "run" });
+    c.asides = c.asides || [];
+    let b = c.asides.find(a => a.id === e.id);
+    if (!b) { b = { kind: "btw", id: e.id, q: e.q, status: "run" }; asidePush(c, b, !!c.trkLive); }
     if (e.status !== "run") { b.status = e.status; b.text = e.answer || e.error || ""; }
-    touch(b); return;
+    c.asideV = (c.asideV || 0) + 1; return;
   }
   if (e.type === "spark_title") { c.s.title = e.title; const ss = S.sessions.find(x => x.id === c.s.id); if (ss) ss.title = e.title; S.sideDirty = true; return; }
   if (e.type === "spark_model") { c.s.model = e.model; c.model = e.model || c.model; return; }
@@ -2501,7 +2575,7 @@ function renderView() {
     bindComposer();
     const cw = document.querySelector("#view > .composer-wrap");  // 悬浮输入栏的高度 → 对话底部留白
     if (cw) { const ro = new ResizeObserver(() => $("view").style.setProperty("--cmp-h", cw.offsetHeight + "px")); ro.observe(cw); }
-    if (c) renderConv(true); else renderSignNote();
+    if (c) { renderConv(true); renderAbove(); } else renderSignNote();
   } else if (c) renderConv();
   if (want === "archive") return;
   renderComposerBar();
@@ -2580,6 +2654,8 @@ function renderPanel() {
       h = parts.map(p => { const path = (p.match(/^a\/(\S+)/) || [])[1] || "file"; return diffHtml(path, unifiedRows("diff --git " + p)); }).join("");
     } else if (files.length) h = files.map(f => `<details class="fold"><summary>${ic("i-chev", "i chev")}<span class="mono" style="font-size:12.5px">${esc(base(f.path))}</span><span class="plus" style="font-size:11.5px">+${f.add}</span><span class="minus" style="font-size:11.5px">−${f.del}</span></summary>${diffHtml(f.path, f.rows)}</details>`).join("");
     else h = `<div class="empty-note">${t("noChanges")}</div>`;
+  } else if (S.panel === "tasks") {
+    h = tasksPanel(c);
   } else if (c) {
     const s = c.s, kv = [];
     const mo = findModel(S.models[`${s.target}|${s.engine}`] || [], s.model || c.model || "");
@@ -2604,6 +2680,7 @@ function renderPanel() {
   $("pbody").innerHTML = h;
   const cnt = c ? Object.keys(c.files).length : 0;
   $("ptabs").querySelector('[data-p="changes"] span').textContent = t("changes") + (cnt ? ` ${cnt}` : "");
+  trkBadge();
 }
 
 // ======================================================================= 弹出菜单
@@ -2784,7 +2861,7 @@ const L = (en, zh) => lang === "zh" ? zh : en;
 const CODEX_INIT = "Generate a file named AGENTS.md that serves as a contributor guide for this repository. Look at the repository structure, build/test commands, code style and conventions, and write concise, accurate instructions for future agents working here. If AGENTS.md already exists, improve it.";
 function needConv() { const c = S.conv[S.cur]; if (!c) { toast(t("needChat")); return null; } return c; }
 async function ctl(c, body) { return api(`/sessions/${c.s.id}/control`, body); }
-function note(c, head, text) { addBlock(c, { kind: "note", head, text }); schedule(); }
+function note(c, head, text) { asidePush(c, { kind: "note", head, text }); renderAbove(); }
 function pickFrom(list, q, keys) {
   q = q.toLowerCase();
   return list.find(x => keys(x).some(k => (k || "").toLowerCase() === q)) || list.find(x => keys(x).some(k => (k || "").toLowerCase().includes(q)));
@@ -2883,6 +2960,12 @@ const CMDS = [
   ["copy", [], "", "both", ["Copy the last reply", "复制最后一条回复"], () => {
     const c = needConv(); if (!c) return; const r = lastReply(c);
     if (!r) return toast(t("nothingToCopy")); navigator.clipboard?.writeText(cleanCmdTags(r)).then(() => toast(t("copiedLast")), () => toast("clipboard blocked"));
+  }],
+  ["track", ["jobs", "progress"], "[what to watch]", "both", ["Track a background job's progress in the side panel", "在右侧栏追踪后台任务的进度"], a => {
+    const c = needConv(); if (!c) return;
+    if (!a) return trkNew(c);
+    const tl = Object.values(c.tools).reverse().find(x => bgCommand(x));
+    trkStart(c, tl ? { tl, cmd: String(tl.input?.command || "") } : { tl: null, cmd: "" }, a);
   }],
   ["diff", ["changes", "files"], "", "both", ["Show changed files", "查看改动的文件"], () => openPanel("changes")],
   ["todos", ["plan", "tasks"], "", "both", ["Show the plan / to-do list", "查看计划 / 待办"], () => openPanel("plan")],
@@ -3889,8 +3972,8 @@ async function closeSession(id) {
 // ======================================================================= 临时提问：项目上的悬浮小窗
 // 在项目里随手问几句：只读模式，不进对话列表；关掉（或页面关了 20 分钟没人看）后服务器连记录一起删。可以"保留为对话"。
 const QA_MODE = { claude: "plan", codex: "read-only", opencode: "plan", antigravity: "plan" };
-const QA = { p: null, eng: null, c: null, es: null, els: [], vers: [], min: false, pos: null };
-const qaSave = () => { try { localStorage.setItem("spark-agents-qa", JSON.stringify(QA.p ? { p: QA.p, eng: QA.eng, sid: QA.c?.s.id, min: QA.min, pos: QA.pos } : null)); } catch {} };
+const QA = { p: null, eng: null, c: null, es: null, els: [], vers: [], min: false, pos: null, mpos: null };  // pos：窗口位置；mpos：最小化胶囊的位置（没拖过就在右下角）
+const qaSave = () => { try { localStorage.setItem("spark-agents-qa", JSON.stringify(QA.p ? { p: QA.p, eng: QA.eng, sid: QA.c?.s.id, min: QA.min, pos: QA.pos, mpos: QA.mpos } : null)); } catch {} };
 function quickAsk(p, tg = S.target) {
   if (QA.p && QA.p.path === p.path && QA.p.target === tg) { QA.min = false; qaRender(); qaSave(); return $("qa-in")?.focus(); }
   const go = () => {
@@ -3977,7 +4060,10 @@ function qaRender() {
     qaDragBind(w);
   }
   w.classList.toggle("min", QA.min);
-  if (QA.pos && !narrow.matches) { w.style.left = QA.pos.x + "px"; w.style.top = QA.pos.y + "px"; w.style.right = w.style.bottom = "auto"; }
+  const at = QA.min ? QA.mpos : narrow.matches ? null : QA.pos;
+  if (at) { w.style.left = at.x + "px"; w.style.top = at.y + "px"; w.style.right = w.style.bottom = "auto"; }
+  else w.style.left = w.style.top = w.style.right = w.style.bottom = "";
+  if (QA.min) requestAnimationFrame(() => qaClamp(w));
   w.querySelector(".qa-eng").innerHTML = engGlyph(QA.eng);
   w.querySelector(".qa-eng").title = ENG[QA.eng];
   w.querySelector(".qa-tt b").textContent = L("Quick Question", "临时提问");
@@ -4017,24 +4103,40 @@ function qaPaint() {
   } else wk?.remove();
   if (atBottom) sc.scrollTop = sc.scrollHeight;
 }
+function qaClamp(w) {  // 窗口大小变了：胶囊别跑到屏幕外
+  if (!QA.min || !QA.mpos) return;
+  const r = w.getBoundingClientRect(), x = Math.max(8, Math.min(innerWidth - r.width - 8, QA.mpos.x)), y = Math.max(8, Math.min(innerHeight - r.height - 8, QA.mpos.y));
+  if (x !== QA.mpos.x || y !== QA.mpos.y) { QA.mpos = { x, y }; w.style.left = x + "px"; w.style.top = y + "px"; }
+}
+addEventListener("resize", () => { const w = $("qa"); if (w) qaClamp(w); });
 function qaDragBind(w) {
-  w.querySelector("[data-qa-drag]").addEventListener("pointerdown", e => {
-    if (e.target.closest("button") || narrow.matches) return;
-    const r = w.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+  // 窗口拖标题栏；最小化的胶囊整个都能拖（移动超过 4px 才算拖，否则是点击展开）
+  const start = (e, isPill) => {
+    if (e.button !== 0 || (!isPill && (e.target.closest("button") || narrow.matches))) return;
+    const r = w.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, x0 = e.clientX, y0 = e.clientY;
+    let moved = false;
     const mv = ev => {
-      QA.pos = { x: Math.max(8, Math.min(innerWidth - r.width - 8, ev.clientX - dx)), y: Math.max(8, Math.min(innerHeight - 60, ev.clientY - dy)) };
-      w.style.left = QA.pos.x + "px"; w.style.top = QA.pos.y + "px"; w.style.right = w.style.bottom = "auto";
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      if (!moved) { moved = true; w.classList.add("dragging"); }
+      const p = { x: Math.max(8, Math.min(innerWidth - r.width - 8, ev.clientX - dx)), y: Math.max(8, Math.min(innerHeight - (isPill ? r.height : 60) - 8, ev.clientY - dy)) };
+      if (isPill) QA.mpos = p; else QA.pos = p;
+      w.style.left = p.x + "px"; w.style.top = p.y + "px"; w.style.right = w.style.bottom = "auto";
     };
-    const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); w.classList.remove("dragging"); qaSave(); };
-    w.classList.add("dragging"); addEventListener("pointermove", mv); addEventListener("pointerup", up);
-  });
+    const up = () => {
+      removeEventListener("pointermove", mv); removeEventListener("pointerup", up); w.classList.remove("dragging");
+      if (moved) { qaSave(); if (isPill) w._dragged = Date.now(); }
+    };
+    addEventListener("pointermove", mv); addEventListener("pointerup", up);
+  };
+  w.querySelector("[data-qa-drag]").addEventListener("pointerdown", e => start(e, false));
+  w.querySelector(".qa-pill").addEventListener("pointerdown", e => start(e, true));
 }
 document.addEventListener("click", e => {
   const el = e.target, w = el.closest?.("#qa"); if (!w) return;
   let x;
   if ((x = el.closest("[data-qa-x]"))) return qaClose();
-  if ((x = el.closest("[data-qa-min]"))) { QA.min = true; qaRender(); return qaSave(); }
-  if ((x = el.closest("[data-qa-open]"))) { QA.min = false; qaRender(); qaSave(); return $("qa-in")?.focus(); }
+  if ((x = el.closest("[data-qa-min]"))) { QA.min = true; QA.mpos = null; qaRender(); return qaSave(); }
+  if ((x = el.closest("[data-qa-open]"))) { if (Date.now() - (w._dragged || 0) < 300) return; QA.min = false; qaRender(); qaSave(); return $("qa-in")?.focus(); }
   if ((x = el.closest("[data-qa-keep]"))) return qaKeep();
   if ((x = el.closest("#qa-send"))) return qaSend();
   if ((x = el.closest("[data-qa-eng]"))) {
@@ -4046,7 +4148,7 @@ document.addEventListener("click", e => {
 async function qaRestore() {  // 刷新页面后接上之前的临时提问（服务器还留着的话）
   let d; try { d = JSON.parse(localStorage.getItem("spark-agents-qa") || "null"); } catch {}
   if (!d?.p) return;
-  Object.assign(QA, { p: d.p, eng: d.eng || "claude", min: !!d.min, pos: d.pos || null });
+  Object.assign(QA, { p: d.p, eng: d.eng || "claude", min: !!d.min, pos: d.pos || null, mpos: d.mpos || null });
   if (d.sid) {
     try {
       const s = (await api("/sessions?all=1")).find(x => x.id === d.sid && x.ephemeral);
@@ -4055,6 +4157,236 @@ async function qaRestore() {  // 刷新页面后接上之前的临时提问（�
   }
   qaRender();
 }
+
+// ======================================================================= 后台任务追踪（右侧栏「任务」）
+// 对话里启动后台任务（nohup / & / tmux / sbatch / run_in_background …）时，输入框上方问一句要不要追踪；
+// 同意后服务器请这个对话的助手按任务挑模板、设计进度条，每 15 秒读日志更新。
+const BG_RX = /\bnohup\b|\bsetsid\b|[^&>]&\s*(?:disown\b[^\n]*)?(?:;|$)|\btmux\s+new|\bscreen\s+-\w*d|\bsbatch\b|\bdocker\s+(?:run|compose\s+up)\b[^|;\n]*\s-d\b|\bsystemd-run\b/m;
+const TRK_NO_KEY = "spark-agents-trk-no";
+const trkNo = new Set((() => { try { return JSON.parse(localStorage.getItem(TRK_NO_KEY) || "[]"); } catch { return []; } })());
+function bgCommand(tl) {
+  const i = tl.input || {}, cmd = String(i.command || "");
+  if (!["Bash", "cmd"].includes(tl.name) || !cmd || tl.status === "err") return null;
+  if (i.run_in_background) return cmd;
+  return BG_RX.test(cmd) && !/^\s*(?:kill|pkill|ps|tail|cat|ls|echo)\b/.test(cmd) ? cmd : null;
+}
+function trkScan(c) {  // 新完成的工具调用里有后台任务：记下来，输入框上方询问
+  c.trkSeen = c.trkSeen || new Set();
+  for (const tl of Object.values(c.tools)) {
+    if (tl.status === "run" || c.trkSeen.has(tl.id)) continue;
+    c.trkSeen.add(tl.id);
+    if (!c.trkLive) continue;  // 打开对话时重放的历史不问
+    const cmd = bgCommand(tl), key = (c.s.native_id || c.s.id) + ":" + tl.id;
+    if (cmd && !trkNo.has(key) && !S.trackers.some(t => t.tool === tl.id)) { c.trkOffer = { tl, cmd, key }; S.panelDirty = true; }
+  }
+}
+function trkDismiss(c) {
+  if (!c.trkOffer) return;
+  trkNo.add(c.trkOffer.key); try { localStorage.setItem(TRK_NO_KEY, JSON.stringify([...trkNo].slice(-300))); } catch {}
+  c.trkOffer = null; renderAbove();
+}
+async function trkStart(c, offer, hint) {
+  const tl = offer?.tl;
+  try {
+    const t = await api("/trackers", { sid: c.s.id, tool: tl?.id || "", command: offer?.cmd || "", output: String(tl?.output || "").slice(-6000),
+      hint: hint || "", context: lastReply(c).slice(-3000), lang });
+    S.trackers.unshift(t); c.trkOffer = null; renderAbove(); openPanel("tasks");
+  } catch (e) { toast(e.message, 5000); }
+}
+let trkPrev = {};
+async function loadTrackers() {
+  try {
+    const ts = await api("/trackers");
+    ts.forEach(t => {  // 有任务结束：提示一下
+      const p = trkPrev[t.id];
+      if (p && p !== t.state && ["done", "failed", "ended"].includes(t.state)) toast(`${t.title} · ${trkStateLabel(t.state)}`, 6000);
+    });
+    trkPrev = Object.fromEntries(ts.map(t => [t.id, t.state]));
+    const sig = JSON.stringify(ts.map(t => [t.id, t.updated, t.state]));
+    S.trackers = ts;
+    if (sig !== loadTrackers.sig) { loadTrackers.sig = sig; renderPanel(); trkBadge(); }
+  } catch {}
+}
+const trkMine = (t, c) => c && (t.sid === c.s.id || (t.chat && t.chat === c.s.native_id));
+function trkBadge() {
+  const c = S.conv[S.cur], n = S.trackers.filter(t => trkMine(t, c) && ["running", "stalled", "designing"].includes(t.state)).length;
+  const b = $("ptabs")?.querySelector('[data-p="tasks"] span'); if (b) b.textContent = t("tasks") + (n ? ` ${n}` : "");
+  $("panel-btn")?.classList.toggle("has-dot", !!n && !$("app").classList.contains("panel-on"));
+}
+function trkStateLabel(s) {
+  return { designing: L("Designing…", "正在设计…"), running: L("Running", "运行中"), stalled: L("No output lately", "最近无输出"), done: L("Finished", "已完成"),
+    failed: L("Failed", "失败"), ended: L("Process ended", "进程已结束") }[s] || s;
+}
+const fmtV = v => v == null || isNaN(v) ? "–" : Math.abs(v) >= 1000 ? fmtN(Math.round(v)) : Math.abs(v) >= 10 ? (+v.toFixed(1)).toString() : (+v.toPrecision(3)).toString();
+function fmtSpan(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return L(`${sec}s`, `${sec} 秒`);
+  if (sec < 3600) return L(`${Math.round(sec / 60)} min`, `${Math.round(sec / 60)} 分钟`);
+  const h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60);
+  return sec < 86400 ? L(`${h} h ${m} min`, `${h} 小时 ${m} 分`) : L(`${(sec / 86400).toFixed(1)} days`, `${(sec / 86400).toFixed(1)} 天`);
+}
+function spark(series, dir) {
+  const v = (series || []).filter(x => x != null && isFinite(x)); if (v.length < 2) return "";
+  const lo = Math.min(...v), hi = Math.max(...v), W = 100, H = 26, k = hi - lo || 1;
+  const pts = v.map((x, i) => `${(i / (v.length - 1) * W).toFixed(1)},${(H - 2 - (x - lo) / k * (H - 4)).toFixed(1)}`).join(" ");
+  return `<svg class="spk" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function barRow(label, right, pct, sub = "", cls = "") {
+  return `<div class="tb ${cls}"><div class="tb-h"><span>${esc(label)}</span><b>${right}</b></div>` +
+    (pct == null ? "" : `<div class="bar2 ${cls}"><i style="width:${Math.max(0, Math.min(100, pct)).toFixed(1)}%"></i></div>`) + (sub ? `<div class="tb-s">${sub}</div>` : "") + `</div>`;
+}
+function trkBar(t, b) {
+  const v = (t.values || {})[b.id] || {}, live = ["running", "stalled"].includes(t.state);
+  if (b.kind === "fraction") {
+    const tot = v.total ?? b.total, cur = v.cur;
+    if (cur == null) return barRow(b.label, "–", 0, esc(L("Waiting for the first line…", "等待第一行输出…")));
+    const pct = tot ? cur / tot * 100 : null;
+    let sub = "";
+    const h = v.hist || [];
+    if (live && tot && h.length >= 2) {
+      const [t0, c0] = h[0], [t1, c1] = h[h.length - 1], rate = (c1 - c0) / (t1 - t0);
+      if (rate > 0) sub = esc(L(`about ${fmtSpan((tot - cur) / rate)} left`, `预计还要 ${fmtSpan((tot - cur) / rate)}`));
+    }
+    return barRow(b.label, `${fmtV(cur)}${tot ? " / " + fmtV(tot) : ""}${pct != null ? ` <em>${Math.floor(pct)}%</em>` : ""}`, pct ?? 0, sub);
+  }
+  if (b.kind === "percent") return barRow(b.label, v.pct == null ? "–" : `${fmtV(v.pct)}%`, v.pct ?? 0);
+  if (b.kind === "counter") {
+    const tot = v.total ?? b.total, n = v.count ?? 0;
+    if (tot && tot <= 24) return `<div class="tb"><div class="tb-h"><span>${esc(b.label)}</span><b>${n} / ${fmtV(tot)}</b></div><div class="segs">${Array.from({ length: tot }, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</div></div>`;
+    return barRow(b.label, tot ? `${fmtN(n)} / ${fmtV(tot)}` : fmtN(n), tot ? n / tot * 100 : null);
+  }
+  if (b.kind === "metric") {
+    const ser = v.series || [], val = v.value, first = v.first ?? ser[0];
+    const best = ser.length ? (b.direction === "up" ? Math.max(...ser) : b.direction === "down" ? Math.min(...ser) : null) : null;
+    let pct = null;
+    if (b.target != null && first != null && val != null && first !== b.target) pct = (first - val) / (first - b.target) * 100;
+    const arrow = ser.length >= 2 ? (ser[ser.length - 1] > ser[ser.length - 2] ? "↑" : ser[ser.length - 1] < ser[ser.length - 2] ? "↓" : "") : "";
+    const sub = [best != null ? L(`best ${fmtV(best)}`, `最佳 ${fmtV(best)}`) : "", b.target != null ? L(`target ${fmtV(b.target)}`, `目标 ${fmtV(b.target)}`) : ""].filter(Boolean).map(esc).join(" · ");
+    return `<div class="tb metric"><div class="tb-h"><span>${esc(b.label)}</span><b>${fmtV(val)}${arrow ? ` <em>${arrow}</em>` : ""}</b></div>${spark(ser, b.direction)}` +
+      (pct != null ? `<div class="bar2"><i style="width:${Math.max(0, Math.min(100, pct)).toFixed(1)}%"></i></div>` : "") + (sub ? `<div class="tb-s">${sub}</div>` : "") + `</div>`;
+  }
+  if (b.kind === "stages") {
+    const seen = v.seen || [], st = b.stages || [], last = seen.lastIndexOf(true);
+    return `<div class="tb"><div class="tb-h"><span>${esc(b.label)}</span><b>${seen.filter(Boolean).length} / ${st.length}</b></div><ol class="stg">${st.map((x, i) =>
+      `<li class="${seen[i] ? (i === last && live ? "cur" : "ok") : ""}">${seen[i] && !(i === last && live) ? ic("i-check") : "<i></i>"}<span>${esc(x.label)}</span></li>`).join("")}</ol></div>`;
+  }
+  // alive
+  const ago = t.log_mtime ? fmtSpan(Date.now() / 1000 - t.log_mtime) : null;
+  return barRow(b.label, live ? (t.alive === false ? L("stopped", "已停止") : L("running", "运行中")) : esc(trkStateLabel(t.state)), live ? null : 100,
+    ago ? esc(L(`last output ${ago} ago`, `${ago}前有输出`)) : "", live ? "indet" : "");
+}
+function trkCard(t, other) {
+  const st = t.state, src = t.source || {};
+  const where = src.log ? base(src.log) : src.tmux ? "tmux " + src.tmux : src.slurm ? "slurm " + src.slurm : src.pid ? "pid " + src.pid : src.match || "";
+  const el = t.started ? fmtSpan((t.finished || Date.now() / 1000) - t.started) : "";
+  let h = `<div class="trk st-${st}" data-trk="${esc(t.id)}"><div class="trk-h"><div class="trk-t"><b>${esc(t.title)}</b><span>${esc([where, el, other ? tname(t.target) : ""].filter(Boolean).join(" · "))}</span></div>` +
+    `<span class="trk-st">${st === "designing" ? `<span class="spin"></span>` : `<i class="dot ${st === "running" ? "run" : st === "stalled" ? "wait" : st === "failed" ? "bad" : "ok"}"></i>`}${esc(trkStateLabel(st))}</span>` +
+    `<button class="ibtn sm" data-trk-menu="${esc(t.id)}" aria-label="${esc(L("Tracker Actions", "追踪操作"))}">${ic("i-dots")}</button></div>`;
+  if (st === "designing") h += `<div class="tb-s">${esc(L(`${ENG[t.engine]} is reading the log and choosing progress bars for this job…`, `${ENG[t.engine]} 正在读日志，为这个任务挑选和设计进度条…`))}</div>`;
+  else if (t.error && !t.bars) h += `<div class="err-blk">${esc(t.error)}</div>`;
+  else h += (t.bars || []).map(b => trkBar(t, b)).join("");
+  if (t.fail_line && st !== "done") h += `<div class="trk-fail mono">${esc(t.fail_line)}</div>`;
+  if (t.missing) h += `<div class="tb-s">${esc(L("The log isn't there yet.", "日志文件还没出现。"))}</div>`;
+  if (t.poll_error) h += `<div class="tb-s warn">${esc(t.poll_error)}</div>`;
+  if (t.lines?.length && st !== "designing") h += `<pre class="trk-log mono">${esc(t.lines.join("\n"))}</pre>`;
+  return h + `</div>`;
+}
+function tasksPanel(c) {
+  const mine = S.trackers.filter(t => trkMine(t, c)), others = S.trackers.filter(t => !trkMine(t, c) && ["running", "stalled", "designing"].includes(t.state));
+  let h = mine.map(t => trkCard(t)).join("");
+  if (!mine.length) h += `<div class="empty-note">${esc(c ? L("No tracked jobs in this chat. When the agent starts a background job, Spark asks whether to track it; or type /track.", "这个对话里还没有追踪的任务。助手启动后台任务时会询问是否追踪；也可以输入 /track。") : L("Open a chat to see its jobs.", "打开一个对话查看它的任务。"))}</div>`;
+  if (c && !mine.some(t => ["running", "designing"].includes(t.state))) h += `<button class="b trk-add" data-trk-new>${ic("i-plus")}${esc(L("Track a Job…", "追踪一个任务…"))}</button>`;
+  if (others.length) h += `<div class="psec trk-others"><h6>${esc(L("Other chats", "其他对话"))}</h6>${others.map(t => trkCard(t, true)).join("")}</div>`;
+  return h;
+}
+function trkMenu(anchor, t) {
+  popMenu(anchor, [{ v: "refresh", label: L("Update Now", "立即更新") }, { v: "redo", label: L("Redesign the Bars…", "重新设计进度条…") }, { sep: 1 },
+    { v: "remove", label: ["running", "stalled"].includes(t.state) ? L("Stop Tracking", "停止追踪") : L("Remove", "移除") }], async v => {
+    try {
+      if (v === "refresh") { await api(`/trackers/${t.id}/refresh`, {}); return loadTrackers(); }
+      if (v === "remove") { await api(`/trackers/${t.id}/remove`, {}); S.trackers = S.trackers.filter(x => x.id !== t.id); renderPanel(); return trkBadge(); }
+      if (v === "redo") {
+        const c = Object.values(S.conv).find(x => trkMine(t, x)); if (!c) return toast(L("Open that chat first", "先打开那个对话"));
+        return formDialog(L("Redesign Progress Bars", "重新设计进度条"), t.title, [{ value: "", ph: L("What do you want to see? e.g. per-dataset progress, val accuracy", "想看什么？例如每个数据集的进度、验证集准确率") }], L("Redesign", "重新设计"), async ([hint]) => {
+          await api(`/trackers/${t.id}/remove`, {}); S.trackers = S.trackers.filter(x => x.id !== t.id);
+          trkStart(c, { tl: { id: t.tool, output: "" }, cmd: t.command }, hint);
+        });
+      }
+    } catch (e) { toast(e.message, 5000); }
+  });
+}
+function trkNew(c) {  // 手动追踪：默认最近一个后台命令，也可以只写说明
+  const tl = Object.values(c.tools).reverse().find(x => bgCommand(x)) || Object.values(c.tools).reverse().find(x => ["Bash", "cmd"].includes(x.name));
+  formDialog(L("Track a Job", "追踪一个任务"), tl ? L("Spark will track the job started by: ", "将追踪这条命令启动的任务：") + String(tl.input?.command || "").slice(0, 160) : L("Describe the job (where it logs, what it runs).", "描述一下这个任务（日志在哪、在跑什么）。"),
+    [{ value: "", ph: L("What to watch (optional): log path, epochs, metrics…", "想看什么（可选）：日志路径、epoch、指标…") }], L("Track", "追踪"), ([hint]) => {
+      if (!tl && !hint) return toast(L("Describe the job first", "请先描述任务"));
+      trkStart(c, tl ? { tl, cmd: String(tl.input?.command || "") } : { tl: null, cmd: "" }, hint);
+    });
+}
+
+// ======================================================================= 输入框上方：追踪询问 + 旁问卡片（/btw 和本地命令的结果不进对话正文）
+function asidePush(c, item, open = true) { c.asides = c.asides || []; c.asides.push(item); c.asideV = (c.asideV || 0) + 1; if (open) c.asideOpen = true; }
+function renderAbove() {
+  const c = S.conv[S.cur], wrap = document.querySelector("#view > .composer-wrap");
+  if (!wrap || !c) return;
+  let ab = $("above");
+  if (!ab) { ab = document.createElement("div"); ab.id = "above"; ab.className = "above"; wrap.prepend(ab); }
+  // 追踪询问
+  const of = c.trkOffer, ok = of ? of.key : "";
+  let ob = $("trk-offer");
+  if (ok && (!ob || ob.dataset.k !== ok)) {
+    ob?.remove(); ob = document.createElement("div"); ob.id = "trk-offer"; ob.className = "trk-offer"; ob.dataset.k = ok;
+    ob.innerHTML = `<div class="to-h">${ic("i-chart")}<div><b>${esc(L("Track this background job?", "要追踪这个后台任务吗？"))}</b><code class="mono">${esc(of.cmd.replace(/\s+/g, " ").slice(0, 140))}</code></div></div>` +
+      `<div class="to-a"><input class="to-hint" placeholder="${esc(L("What to watch (optional)", "想看什么（可选）"))}"><button class="b" data-trk-no>${esc(L("Not Now", "不用"))}</button><button class="b primary" data-trk-yes>${esc(L("Track Progress", "追踪进度"))}</button></div>`;
+    ob.querySelector(".to-hint").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); ob.querySelector("[data-trk-yes]").click(); } });
+    ab.prepend(ob);
+  } else if (!ok && ob) ob.remove();
+  // 旁问卡片
+  const items = c.asides || [];
+  let card = $("aside"), chip = $("aside-chip");
+  if (items.length && c.asideOpen) {
+    chip?.remove();
+    if (!card || card.dataset.c !== c.s.id) {
+      card?.remove(); card = document.createElement("div"); card.id = "aside"; card.className = "aside"; card.dataset.c = c.s.id;
+      card.innerHTML = `<div class="as-h"><b>${esc(L("Side notes", "旁问"))}</b><span>${esc(L("Not part of the conversation", "不写进对话"))}</span>` +
+        `<button class="ibtn sm" data-aside-clear title="${esc(L("Clear", "清空"))}" aria-label="${esc(L("Clear", "清空"))}">${ic("i-archive")}</button>` +
+        `<button class="ibtn sm" data-aside-x title="${esc(L("Hide", "收起"))}" aria-label="${esc(L("Hide", "收起"))}">${ic("i-down")}</button></div>` +
+        `<div class="as-list"></div><div class="as-in"><span class="mono">/btw</span><input placeholder="${esc(L("Ask another side question…", "再问一个旁支问题…"))}"></div>`;
+      const inp = card.querySelector(".as-in input");
+      inp.addEventListener("keydown", async e => {
+        if (e.key !== "Enter" || e.isComposing || !inp.value.trim()) return;
+        e.preventDefault(); const q = inp.value.trim(); inp.value = "";
+        try { await ctl(c, { action: "btw", q }); } catch (err) { toast(err.message, 5000); inp.value = q; }
+      });
+      ab.appendChild(card); card.dataset.v = "";
+    }
+    if (card.dataset.v !== String(c.asideV)) {
+      card.dataset.v = String(c.asideV);
+      const list = card.querySelector(".as-list");
+      list.innerHTML = items.map(a => a.kind === "btw"
+        ? `<div class="as-it ${a.status === "error" ? "err" : ""}"><div class="as-q"><span class="mono">/btw</span>${esc(a.q)}</div>${a.status === "run" ? `<div class="working"><span class="spin"></span><span class="shimmer">${t("thinking")}…</span></div>` : `<div class="md">${md(a.text || "")}</div>`}</div>`
+        : `<div class="as-it"><div class="as-q"><span class="mono">${esc(a.head || "")}</span></div><div class="md">${md(a.text || "")}</div></div>`).join("");
+      list.scrollTop = list.scrollHeight;
+    }
+  } else {
+    card?.remove();
+    if (items.length) {
+      if (!chip) { chip = document.createElement("button"); chip.id = "aside-chip"; chip.className = "aside-chip"; ab.appendChild(chip); }
+      const run = items.some(a => a.status === "run");
+      chip.innerHTML = `${run ? `<span class="spin"></span>` : ""}<span>${esc(L(`Side notes · ${items.length}`, `旁问 · ${items.length}`))}</span>`;
+    } else chip?.remove();
+  }
+}
+document.addEventListener("click", e => {
+  const el = e.target, c = S.conv[S.cur]; let x;
+  if ((x = el.closest("[data-trk-yes]")) && c) return trkStart(c, c.trkOffer, x.closest(".trk-offer").querySelector(".to-hint").value.trim());
+  if ((x = el.closest("[data-trk-no]")) && c) return trkDismiss(c);
+  if ((x = el.closest("[data-trk-menu]"))) { e.stopImmediatePropagation(); const t = S.trackers.find(y => y.id === x.dataset.trkMenu); return t && trkMenu(x, t); }
+  if ((x = el.closest("[data-trk-new]")) && c) return trkNew(c);
+  if ((x = el.closest("[data-aside-x]")) && c) { c.asideOpen = false; return renderAbove(); }
+  if ((x = el.closest("[data-aside-clear]")) && c) { c.asides = []; c.asideOpen = false; c.asideV++; return renderAbove(); }
+  if ((x = el.closest("#aside-chip")) && c) { c.asideOpen = true; renderAbove(); return setTimeout(() => document.querySelector("#aside .as-in input")?.focus(), 30); }
+});
 
 // ======================================================================= SSE
 const streams = {};
@@ -4075,7 +4407,7 @@ function openSession(s) {
 }
 setInterval(() => document.querySelectorAll(".el[data-t0]").forEach(el => { el.textContent = fmtDur(Date.now() - Number(el.dataset.t0)); }), 1000);
 let raf = 0;
-function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderTop(); renderView(); if (S.panelDirty) { S.panelDirty = false; renderPanel(); } }); }
+function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderTop(); renderView(); renderAbove(); if (S.panelDirty) { S.panelDirty = false; renderPanel(); } }); }
 function drop(id) { if (streams[id]) { streams[id].close(); delete streams[id]; } }
 function connect(id) {
   if (streams[id]) return;
@@ -4086,6 +4418,7 @@ function connect(id) {
     es.seen = Date.now();
     const d = JSON.parse(ev.data), n = d.n; delete d.n; delete d.since;
     Object.assign(c.s, d);
+    c.liveFrom = Math.max(c.liveFrom || 0, n);
     if (n > c.events + 200) c.catchTo = n;  // 历史较多：传完再画
     c.waitStart = d.status === "starting" && !!d.native_id && !c.blocks.length;  // 会话还在后台启动（读历史）：好了再画
     if (!c.thr && thrMode(c)) loadThread(c);
@@ -4108,7 +4441,9 @@ function connect(id) {
     if (n && n <= c.events) return;
     c.events = n || c.events + 1;
     try {
-      const x = JSON.parse(ev.data); onEvent(c, x);
+      const x = JSON.parse(ev.data);
+      c.trkLive = !x.spark_history && c.events > (c.liveFrom || 0);
+      onEvent(c, x); trkScan(c);
       // 共享项目：一轮结束后重新取一次整段对话（新成员刚加入时，它自己的记录可能还没写好）
       if (x.type === "spark_status" && x.status === "idle" && c.thr && c.thrTail) { clearTimeout(c.thrT); c.thrT = setTimeout(() => loadThread(c), 800); }
     } catch (err) { console.error(err); }
@@ -4324,6 +4659,7 @@ function togglePanel(force) {
   const app = $("app"), on = force ?? !app.classList.contains("panel-on");
   app.classList.toggle("panel-on", on); $("panel-btn").classList.toggle("on", on);
   $("panel-btn").setAttribute("aria-expanded", String(on));
+  trkBadge();
   if (!panelOverlay.matches) try { localStorage.setItem("spark-agents-panel", on ? "1" : ""); } catch {}
 }
 $("panel-btn").onclick = () => togglePanel();
@@ -4836,6 +5172,7 @@ function openById(eng, id) {
   setInterval(() => { loadSessions(); if (!document.hidden) loadSidebar(); }, 5000);
   setInterval(loadTargets, 30000);
   qaRestore();
+  loadTrackers(); setInterval(() => { if (!document.hidden) loadTrackers(); }, 8000);
 })();
 </script>
 <script>

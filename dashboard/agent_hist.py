@@ -14,6 +14,7 @@
   agent_hist.py report-where <项目目录>    报告会写到哪个文件：{"path"}
   agent_hist.py report-read <项目目录>     读 Spark 生成的报告：{"path", "text", "mtime"}，没有时 path 为 null
   agent_hist.py context-write <项目目录> <名字>   stdin -> <项目>/.spark/context/<名字>.md（拆分合并时给助手的上下文；不覆盖已有文件）
+  agent_hist.py track-read                 stdin {"probe": {...}} 或 {"items": [...]}：后台任务追踪读日志 / 进程（见 track_read）
 """
 import glob, json, os, re, shutil, subprocess, sys, time
 
@@ -385,6 +386,176 @@ def report_read(d):
     return {"path": None}
 
 
+# ---- 后台任务追踪：只读。日志尾部 + 进程是否还在 + 按进度条规则取数（规则由 Spark 按任务设计，见 agents_server.track_design）
+ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()][0-9A-B]")
+TAIL = 256 << 10
+FULL_MAX = 64 << 20
+
+
+def _clean(t):
+    return ANSI.sub("", t).replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _expand(p, cwd):
+    p = os.path.expanduser(p or "")
+    return p if os.path.isabs(p) else os.path.join(os.path.expanduser(cwd or "~"), p)
+
+
+def _read_tail(path, n=TAIL):
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(0, size - n))
+        return _clean(f.read().decode("utf-8", "replace")), size
+
+
+def _tmux(name, lines=3000):
+    try:
+        r = subprocess.run(["tmux", "capture-pane", "-p", "-J", "-S", f"-{lines}", "-t", name], capture_output=True, text=True, errors="replace", timeout=10)
+        return _clean(r.stdout) if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _alive(pid=None, match=None):
+    if pid:
+        try:
+            os.kill(int(pid), 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except (PermissionError, ValueError):
+            return True
+    if match:
+        me = os.getpid()
+        if os.path.isdir("/proc"):
+            for d in os.listdir("/proc"):
+                if d.isdigit() and int(d) != me:
+                    try:
+                        with open(f"/proc/{d}/cmdline", "rb") as f:
+                            cl = f.read().replace(b"\0", b" ").decode("utf-8", "replace")
+                    except OSError:
+                        continue
+                    if match in cl and "agent_hist.py" not in cl:
+                        return True
+            return False
+        try:
+            return subprocess.run(["pgrep", "-f", match], capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return None
+
+
+def _slurm(job):
+    try:
+        r = subprocess.run(["squeue", "-h", "-j", str(job), "-o", "%T"], capture_output=True, text=True, timeout=15)
+        st = r.stdout.strip()
+        if st:
+            return st
+        r = subprocess.run(["sacct", "-n", "-X", "-j", str(job), "-o", "State"], capture_output=True, text=True, timeout=15)
+        return (r.stdout.split() or [None])[0]
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _num(x):
+    try:
+        return float(x.replace(",", ""))
+    except (AttributeError, ValueError):
+        return None
+
+
+def _bar(b, text, full):
+    k, out = b.get("kind"), {}
+    try:
+        rx = re.compile(b["regex"]) if b.get("regex") else None
+    except re.error as e:
+        return {"error": str(e)}
+    if k in ("fraction", "percent", "metric"):
+        ms = list(rx.finditer(text)) if rx else []
+        if not ms:
+            return {}
+        m = ms[-1]
+        g = [x for x in m.groups() if x is not None] if m.groups() else []
+        if k == "fraction":
+            cur = _num(g[0]) if g else None
+            tot = _num(g[1]) if len(g) > 1 else _num(str(b.get("total"))) if b.get("total") else None
+            out = {"cur": cur, "total": tot}
+        elif k == "percent":
+            out = {"pct": _num(g[0]) if g else None}
+        else:
+            vals = [v for v in (_num(x.group(1)) if x.groups() else None for x in ms[-200:]) if v is not None]
+            out = {"value": vals[-1] if vals else None, "series": vals[-60:]}
+    elif k == "counter":
+        src = full if full is not None else text
+        out = {"count": len(rx.findall(src)) if rx else 0, "total": b.get("total")}
+    elif k == "stages":
+        src = full if full is not None else text
+        seen = []
+        for st in b.get("stages") or []:
+            try:
+                seen.append(bool(re.search(st.get("regex") or "(?!)", src)))
+            except re.error:
+                seen.append(False)
+        out = {"seen": seen}
+    return out
+
+
+def track_read(req):
+    if "probe" in req:  # 设计前：看看候选日志和 tmux 里有什么
+        pr = req["probe"] or {}
+        out = {"files": {}, "tmux": {}}
+        for p in (pr.get("paths") or [])[:8]:
+            fp = _expand(p, pr.get("cwd"))
+            if os.path.isfile(fp):
+                t, size = _read_tail(fp, 8 << 10)
+                out["files"][fp] = {"size": size, "mtime": os.path.getmtime(fp), "tail": t[-6000:]}
+            else:
+                out["files"][fp] = None
+        for name in (pr.get("tmux") or [])[:4]:
+            t = _tmux(name, 400)
+            out["tmux"][name] = t[-6000:] if t is not None else None
+        if pr.get("match"):
+            out["alive"] = _alive(match=pr["match"])
+        return out
+    res = {}
+    for it in req.get("items") or []:
+        r, text, full = {}, None, None
+        try:
+            if it.get("log"):
+                fp = _expand(it["log"], it.get("cwd"))
+                if os.path.isfile(fp):
+                    text, size = _read_tail(fp)
+                    r.update(size=size, mtime=os.path.getmtime(fp))
+                    if any(b.get("kind") in ("counter", "stages") for b in it.get("bars") or []) or it.get("done"):
+                        if size <= FULL_MAX:
+                            with open(fp, "rb") as f:
+                                full = _clean(f.read().decode("utf-8", "replace"))
+                else:
+                    r["missing"] = True
+            elif it.get("tmux"):
+                text = _tmux(it["tmux"])
+                if text is None:
+                    r["missing"] = True
+            text = text or ""
+            r["alive"] = _alive(it.get("pid"), it.get("match"))
+            if it.get("tmux") and r["alive"] is None:
+                r["alive"] = not r.get("missing")
+            if it.get("slurm"):
+                r["slurm"] = _slurm(it["slurm"])
+            r["lines"] = [x.strip() for x in text.splitlines() if x.strip()][-3:]
+            r["bars"] = {b["id"]: _bar(b, text, full) for b in it.get("bars") or [] if b.get("id")}
+            src = full if full is not None else text
+            for key in ("done", "fail"):
+                if it.get(key):
+                    ms = list(re.finditer(it[key], src))
+                    r[key] = ms[-1].group(0)[:200] if ms else None
+        except (OSError, re.error) as e:
+            r["error"] = str(e)[:200]
+        res[it["id"]] = r
+    return {"items": res}
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
     files = glob.glob(os.path.join(ROOT, "*", "*.jsonl"))
@@ -457,6 +628,11 @@ def main():
             print(json.dumps({"path": path}))
         except (OSError, ValueError) as e:
             print(json.dumps({"error": str(e)}))
+    elif cmd == "track-read":
+        try:
+            print(json.dumps(track_read(json.loads(sys.stdin.read() or "{}"))))
+        except (ValueError, KeyError) as e:
+            print(json.dumps({"error": str(e)[:300]}))
     elif cmd == "report-where":
         print(json.dumps({"path": report_path(os.path.expanduser(sys.argv[2]))}))
     elif cmd == "report-read":

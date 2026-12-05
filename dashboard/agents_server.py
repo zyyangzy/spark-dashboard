@@ -4313,6 +4313,306 @@ def seed_text(topic, human, agent, ctx_path, sources, mode="merge", source_title
             "Do not run any tools.")
 
 
+# ---------------------------------------------------------------- 后台任务追踪
+#
+# 对话里起了训练 / 后台任务时，页面问要不要追踪；同意后请这个对话的助手按任务设计进度条（从几种模板里挑），
+# 服务器每 15 秒读一次日志 / 进程（agent_hist.py track-read，远程经 ssh），页面右侧栏显示。
+# 模板：fraction（a/b，如 epoch、step）、percent、counter（某行出现的次数 / 预计总数）、metric（loss 等数值的走势，
+#       可给目标值）、stages（几个阶段依次出现）、alive（只看是否还在跑、最后一行输出）。
+TRK_FILE = os.path.join(STATE, "trackers.json")
+TRK_POLL = 15
+TRK_KINDS = ("fraction", "percent", "counter", "metric", "stages", "alive")
+trk_lock = threading.Lock()
+trackers = {}
+
+
+def trk_save():
+    with trk_lock:
+        data = list(trackers.values())
+    write_json(TRK_FILE, data)
+
+
+def trk_restore():
+    for t in read_json(TRK_FILE, []):
+        if t.get("id"):
+            if t.get("state") == "designing":
+                t["state"], t["error"] = "failed", "Spark restarted while designing the tracker"
+            trackers[t["id"]] = t
+    threading.Thread(target=trk_poller, daemon=True).start()
+
+
+def trk_public(t):
+    return {k: v for k, v in t.items() if not k.startswith("_")}
+
+
+TRK_PATH_RX = [re.compile(r"Output is being written to:?\s*(\S+)"),
+               re.compile(r"(?:\d?>>?|\btee(?:\s+-a)?)\s*([~\w./+@-]+)"),
+               re.compile(r"((?:~|/)[\w./+@-]+\.(?:log|out|txt|output|err))\b"),
+               re.compile(r"(?<![\w/])([\w.+@-]+(?:/[\w.+@-]+)*\.(?:log|out|output))\b")]
+
+
+def trk_candidates(cmd, out):
+    paths = []
+    for rx in TRK_PATH_RX:
+        for m in rx.finditer(f"{cmd}\n{out}"):
+            p = m.group(1).rstrip(".,;:)'\"")
+            if p and p not in paths and p not in ("/dev/null", "&1", "&2") and not p.startswith("&"):
+                paths.append(p)
+    if re.search(r"\bnohup\b", cmd) and not re.search(r">", cmd):
+        paths.append("nohup.out")
+    tmux = re.findall(r"tmux\s+new(?:-session)?\b[^|;&]*?-s\s*['\"]?([\w.-]+)", cmd)
+    return paths[:8], tmux[:4]
+
+
+TRK_PROMPT = """You design a live progress tracker for a background job that a coding agent just started. Spark will poll it every 15 s
+(read-only: it tails a log file or a tmux pane, checks whether a process is alive, and applies your regular expressions).
+
+Choose what to watch and design 1-6 progress bars that fit THIS job, picking for each bar one template:
+- "fraction": current/total, e.g. epochs "Epoch 3/10", steps "12000/50000", tqdm "45/1000". "regex" has 2 groups (current, total),
+  or 1 group plus a fixed "total".
+- "percent": "regex" with 1 group = a percentage 0-100 (e.g. tqdm " 45%|").
+- "counter": counts how many times "regex" matches in the whole log toward a known "total" (e.g. files processed, checkpoints saved).
+- "metric": a number to watch (loss, accuracy, reward, throughput); "regex" with 1 group; optional "direction" ("down"|"up") and
+  "target" (the value that would mean done), shown as a sparkline.
+- "stages": ordered phases; "stages": [{{"label": "...", "regex": "..."}}] where a phase counts as reached once its regex appears in the log.
+- "alive": no numbers available; just show that it is running and the last output line.
+Prefer what a human would want to glance at: overall progress first (e.g. epochs), then the inner loop (steps), then 1-2 key metrics.
+If the job runs several targets (several models / datasets / seeds / files), give each its own bar.
+Regexes are Python `re` syntax, applied to the log with ANSI codes removed and carriage returns turned into newlines; the LAST match
+wins. Make them robust to the log lines you see below; do not invent formats that cannot appear.
+
+Answer with ONE JSON object only:
+{{"title": "short name of the job (in {lang})",
+  "source": {{"log": "absolute path of the log file, or null", "tmux": "tmux session name, or null", "pid": process id or null,
+             "match": "a distinctive substring of the job's command line to find its process, or null", "slurm": "job id or null"}},
+  "bars": [{{"kind": "...", "label": "short label (in {lang})", "regex": "...", "total": null, "direction": null, "target": null, "stages": null}}],
+  "done": "regex of a line that means the job finished successfully (look for an end marker the script prints), or null",
+  "fail": "regex of a line that means the job failed (e.g. Traceback|CUDA out of memory), or null"}}
+
+Working directory: {cwd}
+Command the agent ran:
+```
+{cmd}
+```
+Tool output:
+```
+{out}
+```
+{hint}{ctx}Files and tmux panes Spark could read now (tails):
+{probe}
+"""
+
+
+def trk_validate(d, probe):
+    if not isinstance(d, dict):
+        raise ValueError("not an object")
+    src = d.get("source") or {}
+    if not isinstance(src, dict):
+        raise ValueError("source must be an object")
+    s = {}
+    for k in ("log", "tmux", "match", "slurm"):
+        v = src.get(k)
+        if v not in (None, "", "null"):
+            s[k] = str(v)[:300]
+    if src.get("pid") not in (None, "", "null"):
+        try:
+            s["pid"] = int(src["pid"])
+        except (TypeError, ValueError):
+            pass
+    if not (s.get("log") or s.get("tmux") or s.get("pid") or s.get("match") or s.get("slurm")):
+        raise ValueError("source needs a log, tmux session, pid, process match or slurm job")
+    bars = []
+    for i, b in enumerate((d.get("bars") or [])[:6]):
+        k = b.get("kind")
+        if k not in TRK_KINDS:
+            raise ValueError(f"unknown bar kind {k}")
+        x = {"id": f"b{i}", "kind": k, "label": str(b.get("label") or k)[:40]}
+        if k in ("fraction", "percent", "counter", "metric"):
+            try:
+                rx = re.compile(b.get("regex") or "")
+            except re.error as e:
+                raise ValueError(f"bad regex for {x['label']}: {e}")
+            if not b.get("regex"):
+                raise ValueError(f"bar {x['label']} needs a regex")
+            need = 2 if k == "fraction" and not b.get("total") else 1 if k != "counter" else 0
+            if rx.groups < need:
+                raise ValueError(f"regex for {x['label']} needs {need} group(s)")
+            x["regex"] = b["regex"]
+        for f in ("total", "target"):
+            if b.get(f) not in (None, "", "null"):
+                try:
+                    x[f] = float(b[f])
+                except (TypeError, ValueError):
+                    pass
+        if b.get("direction") in ("up", "down"):
+            x["direction"] = b["direction"]
+        if k == "stages":
+            st = [{"label": str(y.get("label") or "")[:40], "regex": str(y.get("regex") or "")} for y in (b.get("stages") or [])[:12] if isinstance(y, dict)]
+            for y in st:
+                re.compile(y["regex"])
+            if not st:
+                raise ValueError("stages bar needs stages")
+            x["stages"] = st
+        bars.append(x)
+    if not bars:
+        bars = [{"id": "b0", "kind": "alive", "label": "Running"}]
+    out = {"title": str(d.get("title") or "")[:80], "source": s, "bars": bars}
+    for k in ("done", "fail"):
+        if d.get(k) not in (None, "", "null"):
+            re.compile(d[k])
+            out[k] = d[k]
+    return out
+
+
+def track_start(body):
+    s = sessions.get(body.get("sid") or "")
+    if not s:
+        raise ValueError("open this chat first")
+    cmd = str(body.get("command") or "")[:4000]
+    if not cmd.strip() and not str(body.get("hint") or "").strip():
+        raise ValueError("nothing to track")
+    tid = uuid.uuid4().hex[:10]
+    t = {"id": tid, "target": s.target, "engine": s.engine, "acct": s.acct, "chat": s.native_id, "sid": s.id, "cwd": s.cwd,
+         "tool": str(body.get("tool") or "")[:80], "command": cmd, "title": " ".join(cmd.split())[:60] or "Background job",
+         "state": "designing", "created": time.time(), "updated": time.time(), "lang": "zh" if body.get("lang") == "zh" else "en"}
+    with trk_lock:
+        trackers[tid] = t
+    trk_save()
+    threading.Thread(target=track_design, args=(t, s, str(body.get("output") or "")[-6000:], str(body.get("hint") or "")[:1000],
+                                                str(body.get("context") or "")[-3000:]), daemon=True).start()
+    return trk_public(t)
+
+
+def track_design(t, s, out, hint, ctx):
+    try:
+        paths, tmux = trk_candidates(t["command"], out)
+        probe = {}
+        try:
+            probe = hist_json(t["target"], "track-read", input=json.dumps({"probe": {"paths": paths, "tmux": tmux, "cwd": t["cwd"]}}), timeout=60)
+        except Exception as e:
+            probe = {"error": str(e)[:200]}
+        pv = []
+        for p, v in (probe.get("files") or {}).items():
+            pv.append(f"--- file {p}: " + ("(does not exist yet)" if v is None else f"{v['size']} bytes, modified {int(time.time() - v['mtime'])} s ago\n{v['tail']}"))
+        for n, v in (probe.get("tmux") or {}).items():
+            pv.append(f"--- tmux session {n}: " + ("(not found)" if v is None else "\n" + v))
+        prompt = TRK_PROMPT.format(lang="Simplified Chinese" if t["lang"] == "zh" else "English", cwd=t["cwd"], cmd=t["command"],
+                                   out=out or "(none)", hint=f"What the user wants to track: {hint}\n" if hint else "",
+                                   ctx=f"What the agent said about it:\n{ctx}\n" if ctx else "",
+                                   probe="\n".join(pv) or "(no log file found yet; the job may write elsewhere, use your best judgement)")
+        err, spec = None, None
+        for _ in range(2):
+            reply = llm_once(t["target"], s.engine, s.acct, s.cwd, s.model,
+                             prompt if not err else prompt + f"\n\nYour previous answer was invalid ({err}). Answer with the JSON object only.", timeout=300)
+            try:
+                spec = trk_validate(parse_json_reply(reply), probe)
+                break
+            except (ValueError, TypeError, re.error) as e:
+                err = str(e)[:200]
+        if not spec:
+            raise ValueError(f"the agent could not design a tracker ({err})")
+        t.update(spec)
+        t["title"] = spec["title"] or t["title"]
+        t["state"], t["started"] = "running", time.time()
+        trk_save()
+        trk_poll([t])
+    except Exception as e:
+        t["state"], t["error"] = "failed", str(e)[:300]
+        t["updated"] = time.time()
+        trk_save()
+
+
+def trk_poll(items):
+    by = {}
+    for t in items:
+        by.setdefault(t["target"], []).append(t)
+    for target, ts in by.items():
+        req = {"items": [{"id": t["id"], "cwd": t["cwd"], **t.get("source", {}), "bars": t.get("bars") or [],
+                          "done": t.get("done"), "fail": t.get("fail")} for t in ts]}
+        try:
+            res = hist_json(target, "track-read", input=json.dumps(req), timeout=60).get("items") or {}
+        except Exception as e:
+            for t in ts:
+                t["poll_error"] = str(e)[:200]
+            continue
+        now = time.time()
+        for t in ts:
+            r = res.get(t["id"]) or {}
+            t.pop("poll_error", None)
+            t["polled"], t["lines"], t["alive"] = now, r.get("lines") or t.get("lines") or [], r.get("alive")
+            t["missing"] = bool(r.get("missing"))
+            if r.get("mtime"):
+                t["log_mtime"] = r["mtime"]
+            vals = t.setdefault("values", {})
+            for b in t.get("bars") or []:
+                v = (r.get("bars") or {}).get(b["id"])
+                if not v:
+                    continue
+                old = vals.get(b["id"]) or {}
+                if b["kind"] == "metric":
+                    ser = (old.get("series") or [])
+                    if v.get("series"):
+                        ser = v["series"] if len(v["series"]) >= len(ser) or not ser else ser + v["series"][-1:]
+                    v = {"value": v.get("value"), "series": ser[-60:], "first": old.get("first", (v.get("series") or [v.get("value")])[0])}
+                elif b["kind"] == "fraction" and v.get("cur") is not None:
+                    hist = (old.get("hist") or []) + [[now, v["cur"]]]
+                    v["hist"] = [h for h in hist if now - h[0] < 1800][-40:]
+                vals[b["id"]] = v
+            state = "running"
+            sl = (r.get("slurm") or "").upper()
+            if r.get("done"):
+                state = "done"
+            elif sl and sl not in ("RUNNING", "PENDING", "CONFIGURING", "COMPLETING"):
+                state = "done" if sl.startswith("COMPLETED") else "failed"
+            elif r.get("alive") is False:  # 进程退出：报错了算失败；所有 a/b 进度条都走满算完成；否则只说"已结束"
+                fr = [vals.get(b["id"]) or {} for b in t.get("bars") or [] if b["kind"] == "fraction"]
+                full = fr and all(v.get("cur") is not None and (v.get("total") or b_tot) and v["cur"] >= (v.get("total") or b_tot)
+                                  for v, b_tot in zip(fr, [b.get("total") for b in t.get("bars") or [] if b["kind"] == "fraction"]))
+                state = "failed" if r.get("fail") else "done" if full else "ended"
+            elif r.get("fail") and r.get("alive") is None:
+                state = "failed"
+            elif r.get("alive") is None and t.get("log_mtime") and now - t["log_mtime"] > 900:
+                state = "stalled"
+            t["fail_line"] = r.get("fail")
+            if sl:
+                t["slurm_state"] = sl
+            if state != t.get("state"):
+                t["state"] = state
+                if state in ("done", "failed", "ended"):
+                    t["finished"] = now
+            t["updated"] = now
+    trk_save()
+
+
+def trk_poller():
+    while True:
+        time.sleep(TRK_POLL)
+        try:
+            now = time.time()
+            live = [t for t in list(trackers.values()) if t.get("state") in ("running", "stalled") and not t.get("paused")
+                    and now - t.get("created", now) < 14 * 86400]
+            if live:
+                trk_poll(live)
+        except Exception:
+            pass
+
+
+def track_edit(tid, action):
+    t = trackers.get(tid)
+    if not t:
+        raise ValueError("no such tracker")
+    if action == "remove":
+        with trk_lock:
+            trackers.pop(tid, None)
+        trk_save()
+        return {"ok": True}
+    if action == "refresh" and t.get("bars"):
+        if t["state"] in ("done", "failed", "ended"):
+            t["state"] = "running"
+        trk_poll([t])
+    return trk_public(t)
+
+
 def ctx_slug(title, i):
     """文件名：保留字母数字与中日韩文字（去掉冒号后的副标题），带序号防重名。"""
     t = re.split(r"[:：]", title or "", maxsplit=1)[0]
@@ -5866,6 +6166,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(sorted(js, key=lambda x: -x["created"])[:30])
             elif m := re.fullmatch(r"/agents/api/jobs/(\w+)", p):
                 self._json(job_get(m.group(1)).public())
+            elif p == "/agents/api/trackers":
+                ts = [trk_public(t) for t in list(trackers.values()) if (not q.get("target") or t["target"] == q["target"])]
+                self._json(sorted(ts, key=lambda x: -x["created"]))
             elif p == "/agents/api/models":
                 t, e = q.get("target", "local"), q.get("engine", "claude")
                 self._json(models(t, e, self._acct(q, e, t)))
@@ -5967,6 +6270,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(chat_move(body))
             if p == "/agents/api/chats/handoff":
                 return self._json(handoff_start(body))
+            if p == "/agents/api/trackers":
+                return self._json(track_start(body))
+            if m := re.fullmatch(r"/agents/api/trackers/(\w+)/(remove|refresh)", p):
+                return self._json(track_edit(m.group(1), m.group(2)))
             if p == "/agents/api/merge":
                 return self._json(merge_start(body))
             if p == "/agents/api/threads/send":
@@ -6056,5 +6363,6 @@ if __name__ == "__main__":
     restore_index()
     jobs_restore()
     threading.Thread(target=ephemeral_reaper, daemon=True).start()
+    trk_restore()
     ThreadingHTTPServer.daemon_threads = True
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
