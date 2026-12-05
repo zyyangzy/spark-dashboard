@@ -167,11 +167,10 @@ extension Agents {
         let perform: (String) async -> Void
     }
 
-    /// 归档里待确认的删除（all = 全部删除）
+    /// 归档里待确认的删除：确认框打开时冻结的列表，只删这些（服务器按助手 + 账户 + id 精确匹配，不接受"全部"）
     struct ArchiveDeletion: Identifiable {
         let id = UUID()
         let items: [Chat]
-        let all: Bool
     }
 
     /// 页面上的弹出表单
@@ -215,6 +214,8 @@ extension Agents {
         var path: String?
         var err: String?
         var thumb: NSImage?
+        /// 本机上的源文件（上传失败时"重试"用）
+        var source: URL?
     }
 
     struct LockPrompt: Identifiable {
@@ -309,7 +310,8 @@ final class AgentsStore {
     var draft: Agents.Draft { didSet { saveDraft() } }
     var search = ""
     var inputs: [String: String] = [:]
-    var attachments: [Agents.Attachment] = []
+    /// 每个对话（和"新对话"页 "new"）各自的附件；`attachments` 是当前那个（见 AgentsChatSafety.swift）
+    var attachmentsByKey: [String: [Agents.Attachment]] = [:]
     var claudeCmds: [String: [Agents.SlashCommand]] = [:]
     var lockPrompt: Agents.LockPrompt?
     var focusToken = 0
@@ -448,6 +450,7 @@ final class AgentsStore {
             }
             Task { await loadModels(target, engine) }
             Task { await poll() }
+            if let k = UserDefaults.standard.string(forKey: "agentsSafetyDemo") { safetyDemo(k) }  // 调试（截图用），见 AgentsChatSafety.swift
             // 调试（截图用）：-agentsSheet usage|accounts|login 启动时打开表单
             if let sh = UserDefaults.standard.string(forKey: "agentsSheet") {
                 Task {
@@ -463,8 +466,8 @@ final class AgentsStore {
                         guard sh != "archive" else { break }
                         try? await Task.sleep(for: .seconds(1.5))
                         let items = archive[target]?.items ?? []
-                        archiveSelection = Set(items.prefix(2).map(\.id))
-                        if sh == "archive-confirm" { archiveDeleting = Agents.ArchiveDeletion(items: Array(items.prefix(2)), all: false) }
+                        archiveSelection = Set(items.prefix(2).map(\.archiveKey))
+                        if sh == "archive-confirm" { archiveDeleting = Agents.ArchiveDeletion(items: Array(items.prefix(2))) }
                     default: break
                     }
                 }
@@ -733,16 +736,19 @@ final class AgentsStore {
             case .passthrough: break
             }
         }
-        let atts = attachments.filter { $0.err == nil }
+        // 有附件上传失败：不发（不会悄悄丢掉附件），点"重试"或移除后再发
+        if attachments.contains(where: { $0.err != nil }) {
+            Toasts.shared.show(String(localized: "An attachment failed to upload. Retry it or remove it, then send."), error: true, seconds: 5)
+            return
+        }
+        let atts = attachments
         if atts.contains(where: { $0.path == nil }) { Toasts.shared.show(String(localized: "Wait for uploads to finish")); return }
         if let wrong = atts.first(where: { $0.target != curTarget }) {
             Toasts.shared.show("\(wrong.name) was uploaded to another machine; remove it and upload again", error: true, seconds: 5)
             return
         }
-        if typed.isEmpty && atts.isEmpty {
-            if isRunning { await interrupt() }
-            return
-        }
+        // 空输入回车什么都不做：停止用停止键、Esc 或 Chat › Stop（发送和停止各做各的，不会互相顶替）
+        if typed.isEmpty && atts.isEmpty { return }
         let text = atts.isEmpty ? typed
             : "\(typed.isEmpty ? "Please look at the attached files." : typed)\n\nAttached files (temporary uploads, deleted after 24 h):\n" + atts.compactMap { $0.path.map { "- " + $0 } }.joined(separator: "\n")
         let keptAtts = attachments, keptKey = inputKey
@@ -765,9 +771,9 @@ final class AgentsStore {
                 if convs[s.id]?.s.title.isEmpty == true { convs[s.id]?.s.title = String(text.prefix(120)) }
             }
         } catch {
+            // 发送失败：文字和附件放回原来那个对话的草稿（和那里新输入的内容合在一起，不覆盖）
             Toasts.shared.error(error)
-            inputs[keptKey] = typed
-            attachments = keptAtts
+            restoreDraft(keptKey, text: typed, attachments: keptAtts)
         }
     }
 
@@ -925,7 +931,7 @@ final class AgentsStore {
             try await AgentsAPI.post("/agents/api/archive/set", c.ref(target).merging(["archived": on]) { $1 })
             Toasts.shared.show(String(localized: on ? "Moved to the archive" : "Restored"))
         } catch { Toasts.shared.error(error); return }
-        if !on, var a = archive[target] { a.items.removeAll { $0.id == c.id }; archive[target] = a; archiveSelection.remove(c.id) }
+        if !on, var a = archive[target] { a.items.removeAll { $0.archiveKey == c.archiveKey }; archive[target] = a; archiveSelection.remove(c.archiveKey) }
         await loadSidebar()
     }
 
@@ -979,19 +985,17 @@ final class AgentsStore {
         let t = target
         do { archive[t] = Agents.Archive(try await AgentsAPI.get("/agents/api/archive?target=\(AgentsAPI.q(t))")) }
         catch { archive[t] = Agents.Archive(error: error.localizedDescription) }
-        if let a = archive[t] { archiveSelection.formIntersection(a.items.map(\.id)) }
+        if let a = archive[t] { archiveSelection.formIntersection(a.items.map(\.archiveKey)) }
     }
 
     func deleteArchived(_ d: Agents.ArchiveDeletion) async {
         let t = target
-        var body: [String: Any] = ["target": t]
-        if d.all { body["all"] = true } else {
-            body["items"] = d.items.map { c -> [String: Any] in
-                var x: [String: Any] = ["engine": c.engine.rawValue, "id": c.hid ?? ""]
-                if let a = c.account { x["account"] = a }
-                return x
-            }
-        }
+        // 只发确认时列出的那些：助手 + 账户 + id（不同账户可能有同 id 的对话）
+        let body: [String: Any] = ["target": t, "items": d.items.map { c -> [String: Any] in
+            var x: [String: Any] = ["engine": c.engine.rawValue, "id": c.hid ?? ""]
+            if let a = c.account { x["account"] = a }
+            return x
+        }]
         do {
             let r = try await AgentsAPI.post("/agents/api/archive/delete", body)
             let skipped = r["skipped"].array
@@ -1191,79 +1195,16 @@ final class AgentsStore {
         else { Toasts.shared.show("Use the menus below the message box") }
     }
 
-    func exportMarkdown(_ c: Agents.Conversation) {
-        var lines = ["# \(c.s.title.isEmpty ? "Spark Agents chat" : c.s.title)", "",
-                     "- \(c.s.engine.title) · \(Agents.targetName(c.s.target)) · \(c.info.cwd ?? c.s.cwd)",
-                     "- \(Date().formatted(date: .abbreviated, time: .shortened))", ""]
-        for b in c.blocks {
-            switch b.kind {
-            case .user: lines += ["## User", "", Agents.cleanCmdTags(b.text), ""]
-            case .text: lines += ["## Assistant", "", Agents.cleanCmdTags(b.text), ""]
-            case .btw: lines += ["> **/btw** \(b.question)", ">"] + b.text.components(separatedBy: "\n").map { "> " + $0 } + [""]
-            case .tools:
-                for x in b.items { lines += ["```", "[\(x.name)] \(String(x.input.serialized().prefix(400)))", "```", ""] }
-            default: break
-            }
-        }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
-        let base = (c.s.title.isEmpty ? "chat" : c.s.title).replacingOccurrences(of: #"[\\/:*?"<>|\s]+"#, with: "_", options: .regularExpression)
-        panel.nameFieldStringValue = String(base.prefix(60)) + ".md"
-        if panel.runModal() == .OK, let url = panel.url {
-            do { try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8); Toasts.shared.show("Saved \(url.lastPathComponent)") }
-            catch { Toasts.shared.error(error) }
-        }
-    }
-
-    // MARK: 附件：上传到会话所在机器的临时目录（24 小时后删除），发送时把路径附在消息后
-
-    func addFiles(_ urls: [URL]) {
-        let t = curTarget
-        for url in urls {
-            let scoped = url.startAccessingSecurityScopedResource()
-            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
-            var a = Agents.Attachment(name: url.lastPathComponent, size: size, target: t)
-            if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image), size < 20_000_000 {
-                a.thumb = NSImage(contentsOf: url)
-            }
-            attachments.append(a)
-            let id = a.id
-            Task {
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                var req = URLRequest(url: SparkAPI.url("/api/agents/upload?target=\(AgentsAPI.q(t))&name=\(AgentsAPI.q(a.name))"))
-                req.httpMethod = "POST"
-                req.setValue("1", forHTTPHeaderField: "X-Spark")
-                req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-                req.timeoutInterval = 600
-                do {
-                    let (data, resp) = try await AgentsAPI.session.upload(for: req, fromFile: url)
-                    let j = AgentsJSON.parse(data) ?? .null
-                    guard (resp as? HTTPURLResponse)?.statusCode == 200, let p = j["path"].str else {
-                        throw SparkError.http((resp as? HTTPURLResponse)?.statusCode ?? 0, j["error"].str ?? "")
-                    }
-                    if let i = attachments.firstIndex(where: { $0.id == id }) {
-                        attachments[i].path = p
-                        attachments[i].name = j["name"].str ?? attachments[i].name
-                    }
-                } catch {
-                    if let i = attachments.firstIndex(where: { $0.id == id }) { attachments[i].err = error.localizedDescription }
-                    Toasts.shared.show("Upload failed: \(error.localizedDescription)", error: true, seconds: 5)
-                }
-            }
-        }
-        focusToken += 1
-    }
+    // exportMarkdown(_:)、附件（addFiles / retryUpload / unattach，每个对话各自一份）：见 AgentsChatSafety.swift
 
     /// 粘贴的图片：先写到临时文件再上传
     func addImageData(_ data: Data, ext: String) {
         let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false)).replacingOccurrences(of: ":", with: "-")
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("spark-agents-paste", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("pasted-\(stamp).\(ext)")
+        let url = dir.appendingPathComponent("pasted-\(stamp)-\(UUID().uuidString.prefix(4)).\(ext)")  // 同一秒里的几张不会互相覆盖
         do { try data.write(to: url); addFiles([url]) } catch { Toasts.shared.error(error) }
     }
-
-    func unattach(_ id: UUID) { attachments.removeAll { $0.id == id } }
 
     // MARK: 文件链接：经 /api/agents/file 下载会话所在机器上的文件
 

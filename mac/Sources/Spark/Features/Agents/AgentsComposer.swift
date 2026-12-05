@@ -38,6 +38,34 @@ final class AgentsNSTextView: NSTextView {
         }
         pasteAsPlainText(sender)
     }
+
+    // 拖进来的文件 / 图片交给 AgentsDrop（和整个窗口的拖放同一套处理和遮罩），文字照常插入
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        AgentsDrop.carriesFiles(sender.draggingPasteboard) ? AgentsDrop.enter() : super.draggingEntered(sender)
+    }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        AgentsDrop.carriesFiles(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
+    }
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        AgentsDrop.exit()
+        super.draggingExited(sender)
+    }
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        AgentsDrop.exit()
+        super.draggingEnded(sender)
+    }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        AgentsDrop.carriesFiles(sender.draggingPasteboard) ? true : super.prepareForDragOperation(sender)
+    }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard AgentsDrop.carriesFiles(sender.draggingPasteboard) else { return super.performDragOperation(sender) }
+        AgentsDrop.exit()
+        return AgentsDrop.accept(sender.draggingPasteboard)
+    }
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) {
+        if let sender, AgentsDrop.carriesFiles(sender.draggingPasteboard) { return }
+        super.concludeDragOperation(sender)
+    }
 }
 
 struct AgentsTextView: NSViewRepresentable {
@@ -336,6 +364,12 @@ struct AgentsComposer: View {
                         Text(a.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 160)
                         if a.err != nil {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).help(a.err ?? "")
+                            if a.source != nil {
+                                Button("Retry") { store.retryUpload(a.id) }
+                                    .buttonStyle(.borderless)
+                                    .font(.caption.weight(.semibold))
+                                    .help("Upload \(a.name) again")
+                            }
                         } else if a.path == nil {
                             ProgressView().controlSize(.mini)
                         } else {
@@ -348,8 +382,8 @@ struct AgentsComposer: View {
                     .font(.caption)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
-                    .background(.fill.tertiary, in: .capsule)
-                    .help(a.path ?? a.name)
+                    .background(a.err != nil ? AnyShapeStyle(Color.red.opacity(0.12)) : AnyShapeStyle(.fill.tertiary), in: .capsule)
+                    .help(a.err.map { String(localized: "Upload failed: \($0)") } ?? a.path ?? a.name)
                 }
             }
         }
@@ -387,8 +421,7 @@ struct AgentsComposer: View {
             Task { await store.send() }
             return true
         case .escape:
-            if store.conv?.s.status == "running" { Task { await store.interrupt() }; return true }
-            return false
+            return store.escapeInComposer()
         default:
             return false
         }

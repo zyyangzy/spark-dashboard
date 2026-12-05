@@ -477,6 +477,9 @@ extension Agents {
         var perm: Perm?
         var resolved: String?
         var sel: [String: String] = [:]
+        /// 问答卡片：每题选中的选项（单选最多一个）和自己填的答案（存在块上，重画、滚出视图都不会丢）
+        var picks: [String: [String]] = [:]
+        var other: [String: String] = [:]
         var dur: Double?
         var cost: Double?
         var question = ""

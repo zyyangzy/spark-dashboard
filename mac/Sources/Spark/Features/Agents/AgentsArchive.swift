@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 归档（右边）：这台机器上所有助手和账户的归档对话，按时间分组（和网页一样）。可恢复、删除所选或全部（先确认）。
+/// 归档（右边）：这台机器上所有助手和账户的归档对话，按时间分组（和网页一样）。可恢复、删除所选（先确认；
+/// 只删确认时列出的那些，按助手 + 账户 + id，没有"全部删除"——列表可能在确认之后变了）。
 /// 哪些对话在归档里由服务器决定，这里只显示。
 struct AgentsArchiveView: View {
     @State private var store = AgentsStore.shared
@@ -34,7 +35,7 @@ struct AgentsArchiveView: View {
                                 .foregroundStyle(.secondary)
                                 .padding(.leading, 4)
                             VStack(spacing: 0) {
-                                ForEach(Array(b.items.enumerated()), id: \.element.id) { i, c in
+                                ForEach(Array(b.items.enumerated()), id: \.element.archiveKey) { i, c in
                                     if i > 0 { Divider().padding(.leading, 70) }
                                     row(c)
                                 }
@@ -69,31 +70,26 @@ struct AgentsArchiveView: View {
     private var deleteTitle: String {
         guard let d = store.archiveDeleting else { return "" }
         let n = d.items.count
-        if d.all { return String(localized: "Delete all \(n) archived chats?") }
         return n == 1 ? String(localized: "Delete 1 chat?") : String(localized: "Delete \(n) chats?")
     }
 
-    // MARK: 全选 / 删除所选 / 全部删除
+    // MARK: 全选 / 删除所选
 
     private func actionBar(_ items: [Agents.Chat]) -> some View {
-        let sel = store.archiveSelection.intersection(items.map(\.id)).count
+        let sel = store.archiveSelection.intersection(items.map(\.archiveKey)).count
         let boxes = items.map { c in
-            Binding(get: { store.archiveSelection.contains(c.id) },
-                    set: { on in if on { store.archiveSelection.insert(c.id) } else { store.archiveSelection.remove(c.id) } })
+            Binding(get: { store.archiveSelection.contains(c.archiveKey) },
+                    set: { on in if on { store.archiveSelection.insert(c.archiveKey) } else { store.archiveSelection.remove(c.archiveKey) } })
         }
         return HStack(spacing: 8) {
             Toggle(sources: boxes, isOn: \.self) { Text("Select All") }
                 .toggleStyle(.checkbox)
             Spacer()
             Button(sel > 0 ? "Delete \(sel)" : "Delete Selected", role: .destructive) {
-                store.archiveDeleting = Agents.ArchiveDeletion(items: items.filter { store.archiveSelection.contains($0.id) }, all: false)
+                store.archiveDeleting = Agents.ArchiveDeletion(items: items.filter { store.archiveSelection.contains($0.archiveKey) })
             }
             .foregroundStyle(sel == 0 ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.red))
             .disabled(sel == 0)
-            Button("Delete All", role: .destructive) {
-                store.archiveDeleting = Agents.ArchiveDeletion(items: items, all: true)
-            }
-            .foregroundStyle(.red)
         }
         .buttonStyle(.bordered)
         .controlSize(.regular)
@@ -103,9 +99,10 @@ struct AgentsArchiveView: View {
     }
 
     private func row(_ c: Agents.Chat) -> some View {
-        let on = store.archiveSelection.contains(c.id)
+        let k = c.archiveKey
+        let on = store.archiveSelection.contains(k)
         return HStack(spacing: 10) {
-            Toggle("", isOn: Binding(get: { on }, set: { v in if v { store.archiveSelection.insert(c.id) } else { store.archiveSelection.remove(c.id) } }))
+            Toggle("", isOn: Binding(get: { on }, set: { v in if v { store.archiveSelection.insert(k) } else { store.archiveSelection.remove(k) } }))
                 .toggleStyle(.checkbox)
                 .labelsHidden()
                 .accessibilityLabel(c.displayTitle)
@@ -131,7 +128,7 @@ struct AgentsArchiveView: View {
         .padding(.vertical, 8)
         .background(on ? AnyShapeStyle(Color.accentColor.opacity(0.12)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Radius.inner))
         .contentShape(.rect)
-        .onTapGesture { if on { store.archiveSelection.remove(c.id) } else { store.archiveSelection.insert(c.id) } }
+        .onTapGesture { if on { store.archiveSelection.remove(k) } else { store.archiveSelection.insert(k) } }
         .help([c.displayTitle, [c.engine.title, AgentsFmt.tilde(c.cwd, home: store.home), AgentsFmt.ago(c.mtime)].filter { !$0.isEmpty }.joined(separator: " · ")].joined(separator: "\n"))
     }
 
