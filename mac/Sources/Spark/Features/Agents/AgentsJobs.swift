@@ -442,6 +442,8 @@ struct AgentsJobsToolbarButton: View {
 }
 
 struct AgentsJobsPopover: View {
+    /// 放在右侧面板里（不是弹出框）：不固定宽高、不再显示"Jobs"标题
+    var embedded = false
     @State private var jobs = AgentsJobs.shared
     @State private var store = AgentsStore.shared
 
@@ -451,7 +453,7 @@ struct AgentsJobsPopover: View {
         let others = jobs.others(c)
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Jobs").font(.headline)
+                if !embedded { Text("Jobs").font(.headline) }
                 Spacer()
                 if let c, !mine.contains(where: { ["running", "designing"].contains($0.state) }) {
                     Button { jobs.askTrack(c) } label: { Label("Track a Job…", systemImage: "plus") }
@@ -480,10 +482,11 @@ struct AgentsJobsPopover: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
             }
-            .frame(maxHeight: 560)
+            .frame(maxHeight: embedded ? nil : 560)
             .fixedSize(horizontal: false, vertical: true)
+            .scrollDisabled(embedded)
         }
-        .frame(width: 400)
+        .frame(width: embedded ? nil : 400)
         .task { await jobs.load() }
     }
 }

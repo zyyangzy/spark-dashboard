@@ -105,12 +105,19 @@ struct ContentView: View {
         NavigationStack {
             detail
                 .toolbar {
+                    // Agents 页的导航按钮在它自己的顶栏里（和网页一样），窗口工具栏留空
+                    if app.page == .agents {
+                        // 占位：让窗口保留 52pt 高的标题栏，红绿灯垂直居中、落进侧栏玻璃的左上角
+                        ToolbarItem(placement: .navigation) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                            .sharedBackgroundVisibility(.hidden)
+                    } else {
                     ToolbarItem(placement: .navigation) {
                         Button { app.setDrawer(!app.drawer) } label: {
                             Label { Text("Navigation") } icon: { NavGlyph() }
                         }
                         .help("Show Navigation (⌃⌘S)")
                         .accessibilityLabel(Text(app.drawer ? "Hide Navigation" : "Show Navigation"))
+                    }
                     }
                 }
         }

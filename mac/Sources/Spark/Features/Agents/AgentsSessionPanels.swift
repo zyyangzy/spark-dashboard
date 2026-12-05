@@ -151,6 +151,7 @@ struct AgentsReviewSheet: View {
 
 struct AgentsInfoPopover: View {
     let conv: Agents.Conversation
+    var embedded = false
     @State private var store = AgentsStore.shared
 
     var body: some View {
@@ -199,7 +200,7 @@ struct AgentsInfoPopover: View {
             }
         }
         .padding(16)
-        .frame(width: 360)
+        .frame(width: embedded ? nil : 360)
     }
 
     private var account: Agents.Account? {

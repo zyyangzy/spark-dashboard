@@ -499,7 +499,7 @@ struct AgentsQuickQuestionView: View {
     private var composer: some View {
         let busy = qq.isBusy && qq.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(alignment: .bottom, spacing: 6) {
-            AgentsTextView(text: $qq.input, height: $height, focusToken: qq.focusToken, onKey: { k in
+            AgentsTextView(text: $qq.input, height: $height, composing: .constant(false), focusToken: qq.focusToken, onKey: { k in
                 switch k {
                 case .send: Task { await qq.send() }; return true
                 case .escape:

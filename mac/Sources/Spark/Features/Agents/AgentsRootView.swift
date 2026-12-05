@@ -8,33 +8,46 @@ struct AgentsRootView: View {
     @State private var store = AgentsStore.shared
     @State private var renameText = ""
     @AppStorage("agents.listWidth") private var listWidth: Double = 290
+    @AppStorage("agents.panelOpen") private var panelOpen = false
+    @AppStorage("agents.panelTab") private var panelTab: AgentsPanelTab = .plan
+    @State private var jobs = AgentsJobs.shared
 
     var body: some View {
         @Bindable var store = store
-        HStack(spacing: 0) {
+        // 和网页 1:1：三块浮着的玻璃（侧栏 / 对话 / 面板），彼此和窗口边缘都留 10pt；顶栏在对话玻璃里面
+        HStack(spacing: 10) {
             if store.showList {
                 AgentsListColumn()
                     .frame(width: listWidth)
-                    .padding([.leading, .bottom], 10)
-                    .padding(.top, 6)
-                    .overlay(alignment: .trailing) { AgentsColumnDivider(width: $listWidth).offset(x: 4) }
+                    .overlay(alignment: .trailing) { AgentsColumnDivider(width: $listWidth).offset(x: 9) }
                     .transition(.move(edge: .leading).combined(with: .opacity))
                     .zIndex(1)
             }
-            // 对话区：和网页一样是一块浮着的平面玻璃，和侧栏之间留 10pt 的缝
-            detail
-                .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(.rect(cornerRadius: Radius.outer, style: .continuous))
-                .glassPane(tint: 0.44)
-                .padding(.leading, store.showList ? 10 : 10)
-                .padding([.trailing, .bottom], 10)
-                .padding(.top, 6)
+            VStack(spacing: 0) {
+                AgentsHeader(panelOpen: $panelOpen, leadingInset: store.showList ? 0 : 64, title: title)
+                detail
+            }
+            .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
+            .clipShape(.rect(cornerRadius: Radius.outer, style: .continuous))
+            .glassPane(tint: 0.44)
+            if panelOpen {
+                AgentsSidePanel(tab: $panelTab) { withAnimation(.smooth(duration: 0.25)) { panelOpen = false } }
+                    .frame(width: 340)
+                    .frame(maxHeight: .infinity)
+                    .clipShape(.rect(cornerRadius: Radius.outer, style: .continuous))
+                    .glassPane(tint: 0.44)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
+        .padding(10)
+        .ignoresSafeArea(.container, edges: .top)
+        .background { AgentsWindowChrome() }
+        // 以前打开 Jobs / ⓘ 弹出框的地方（菜单、快捷键、任务条、斜杠命令）现在都打开右侧面板对应的标签
+        .onChange(of: jobs.showPopover) { if jobs.showPopover { openPanel(.jobs); jobs.showPopover = false } }
+        .onChange(of: store.showInfo) { if store.showInfo { openPanel(.info); store.showInfo = false } }
         .modifier(AgentsDropTarget())   // 整个区域（侧栏 + 对话）都能放文件 / 图片，见 AgentsDrop.swift
         .background { AgentsAmbientBackground() }
         .navigationTitle(title)
-        .navigationSubtitle(subtitle)
-        .toolbar { toolbar }
         .focusedSceneValue(\.pageCommands, commands)
         .task { await store.start() }
         .onChange(of: app.newChatRequest) { store.newChat() }
@@ -115,30 +128,9 @@ struct AgentsRootView: View {
         return Agents.targetName(store.target)
     }
 
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            AgentsEngineSwitcher(current: store.conv?.s.engine ?? store.engine, target: store.conv?.s.target ?? store.target) { store.setEngine($0) }
-        }
-        // 和网页一样：每个按钮是一颗独立的圆形玻璃按钮（不挤在一个胶囊里），细线图标、次要颜色
-        ToolbarItem(placement: .primaryAction) {
-            AgentsJobsToolbarButton()
-        }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
-        ToolbarItem(placement: .primaryAction) {
-            Button { store.showInfo.toggle() } label: { Label("Session Info", systemImage: "info.circle") }
-                .modifier(AgentsTopIcon())
-                .help("Session Info")
-                .disabled(store.conv == nil)
-                .popover(isPresented: Binding(get: { store.showInfo && store.conv != nil }, set: { store.showInfo = $0 }), arrowEdge: .bottom) {
-                    if let c = store.conv { AgentsInfoPopover(conv: c) }
-                }
-        }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
-        ToolbarItem(placement: .primaryAction) {
-            Button { store.newChat() } label: { Label("New Chat", systemImage: "square.and.pencil") }
-                .modifier(AgentsTopIcon())
-                .help("New Chat (⌘N)")
-        }
+    private func openPanel(_ t: AgentsPanelTab) {
+        panelTab = t
+        if !panelOpen { withAnimation(.smooth(duration: 0.25)) { panelOpen = true } }
     }
 
     private var commands: PageCommands {
@@ -173,6 +165,7 @@ struct AgentsRootView: View {
             .init(store.planOpen ? "Collapse Plan" : "Expand Plan", disabled: c.flatMap(Agents.planSteps) == nil) { store.planOpen.toggle() },
             .init("Review Changes…", key: "d", modifiers: [.command, .shift], disabled: c.map { Agents.changedFiles($0).isEmpty } ?? true) { store.sheet = .review },
             .init(store.showList ? "Hide Conversation List" : "Show Conversation List", key: "l", modifiers: [.command, .control]) { withAnimation { store.showList.toggle() } },
+            .init(panelOpen ? "Hide Panel" : "Show Panel", key: "p", modifiers: [.command, .control]) { withAnimation(.smooth(duration: 0.25)) { panelOpen.toggle() } },
             .divider,
         ]
         for (i, x) in Agents.Engine.allCases.enumerated() {
@@ -275,14 +268,12 @@ struct AgentsListColumn: View {
             .buttonStyle(AgentsCardButtonStyle())
             .help("New Chat (⌘N)")
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(store.targets) { t in machineChip(t) }
-                }
-                .padding(.horizontal, 1)
-                .padding(.vertical, 2)
+            // 机器标签放不下就换行（和网页一样），不横向滚动、不截断
+            ModelsFlow(spacing: 6) {
+                ForEach(store.targets) { t in machineChip(t) }
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 1)
 
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -301,7 +292,7 @@ struct AgentsListColumn: View {
             .background(.fill.tertiary, in: .rect(cornerRadius: Radius.inner))
         }
         .padding(.horizontal, 12)
-        .padding(.top, 12)
+        .padding(.top, 40)      // 红绿灯落在侧栏玻璃的左上角，新对话按钮在它下面
         .padding(.bottom, 4)
     }
 
@@ -680,15 +671,16 @@ struct AgentsNewChatView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 40)
             VStack(spacing: 22) {
-                VStack(spacing: 10) {
-                    Image(systemName: e.symbol)
-                        .font(.system(size: 26, weight: .medium))
-                        .foregroundStyle(.tint)
-                        .accessibilityHidden(true)
-                    Text(e.emptyTitle)
-                        .font(titleFont(e))
-                        .multilineTextAlignment(.center)
+                // 和网页同一句标题（不随引擎变字体），下面一行副标题
+                VStack(spacing: 12) {
+                    Text("What should we work on?")
+                        .font(.system(size: 34, weight: .bold))
+                        .tracking(-0.6)
+                    Text("Claude Code, Codex, opencode and Antigravity, on this Spark or your servers.")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
                 }
+                .multilineTextAlignment(.center)
                 VStack(spacing: 12) {
                     contextRow
                     signInNotice

@@ -71,6 +71,7 @@ final class AgentsNSTextView: NSTextView {
 struct AgentsTextView: NSViewRepresentable {
     @Binding var text: String
     @Binding var height: CGFloat
+    @Binding var composing: Bool
     var focusToken: Int
     var onKey: (AgentsKey) -> Bool
     var onFiles: ([URL]) -> Void
@@ -83,7 +84,7 @@ struct AgentsTextView: NSViewRepresentable {
         tv.isRichText = false
         tv.importsGraphics = false
         tv.allowsUndo = true
-        tv.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
+        tv.font = .systemFont(ofSize: NSFont.systemFontSize + 2)
         tv.textColor = .labelColor
         tv.drawsBackground = false
         tv.textContainerInset = .zero
@@ -113,7 +114,8 @@ struct AgentsTextView: NSViewRepresentable {
         c.parent = self
         c.bind()
         guard let tv = c.tv else { return }
-        if tv.string != text {
+        // 输入法正在组字（拼音还没上屏）时不能整体覆盖文本，否则组字内容会被冲掉 —— 中文"丢字"就是这么来的
+        if tv.string != text && !tv.hasMarkedText() {
             tv.string = text
             c.measure()
         }
@@ -138,6 +140,10 @@ struct AgentsTextView: NSViewRepresentable {
 
         func textDidChange(_ n: Notification) {
             guard let tv else { return }
+            // 组字中的拼音不写回 store（它不是正文）；上屏时会再触发一次 textDidChange
+            let marked = tv.hasMarkedText()
+            if parent.composing != marked { parent.composing = marked }
+            if marked { measure(); return }
             if parent.text != tv.string { parent.text = tv.string }
             measure()
         }
@@ -158,6 +164,7 @@ struct AgentsTextView: NSViewRepresentable {
 struct AgentsComposer: View {
     @State private var store = AgentsStore.shared
     @State private var height: CGFloat = 18
+    @State private var composing = false
     @State private var cmdSel = 0
     @State private var cmdDismissed: String?
     @State private var confirmMode: Agents.Mode?
@@ -187,34 +194,36 @@ struct AgentsComposer: View {
         VStack(alignment: .leading, spacing: 10) {
             if !store.attachments.isEmpty { attachmentsRow }
             ZStack(alignment: .topLeading) {
-                if store.input.isEmpty {
+                if store.input.isEmpty && !composing {
                     Text(placeholder)
-                        .font(.system(size: NSFont.systemFontSize + 1))
+                        .font(.system(size: NSFont.systemFontSize + 2))
                         .foregroundStyle(.tertiary)
                         .allowsHitTesting(false)
                 }
                 AgentsTextView(text: Binding(get: { store.input }, set: { store.input = $0 }),
                                height: $height,
+                               composing: $composing,
                                focusToken: store.focusToken,
                                onKey: key,
                                onFiles: { store.addFiles($0) },
                                onImage: { store.addImageData($0, ext: $1) })
-                    .frame(height: min(max(height, 18), 220))
+                    .frame(height: min(max(height, 40), 240))
             }
-            .padding(.horizontal, 4)
-            HStack(spacing: 2) {
-                plusMenu
+            .padding(.horizontal, 6)
+            // 和网页同一排：权限模式、模型（含推理强度） …… 附件、上下文、发送
+            HStack(spacing: 6) {
+                modeMenu
                 modelMenu
                 Spacer(minLength: 8)
-                modeMenu
                 contextRing
+                plusMenu
                 sendButton
-                    .padding(.leading, 4)
+                    .padding(.leading, 2)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 13)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 14)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
         .glassEffect(.regular, in: .rect(cornerRadius: Radius.outer))
     }
 
@@ -230,13 +239,15 @@ struct AgentsComposer: View {
         return Button {
             if stop { Task { await store.interrupt() } } else { Task { await store.send() } }
         } label: {
+            // 34pt 实心圆（网页 .send）
             Image(systemName: stop ? "stop.fill" : "arrow.up")
-                .font(.system(size: stop ? 11 : 13, weight: .bold))
-                .frame(width: 16, height: 16)
+                .font(.system(size: stop ? 12 : 16, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(stop ? Color.primary : Color.accentColor).opacity(empty && !stop ? 0.45 : 1))
+                .contentShape(.circle)
         }
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.circle)
-        .tint(stop ? Color.primary : Color.accentColor)
+        .buttonStyle(.plain)
         .disabled(empty && !stop)
         .help(stop ? "Stop (Esc)" : "Send (Return) · Shift-Return for a new line")
         .accessibilityLabel(stop ? "Stop" : "Send")
@@ -252,9 +263,10 @@ struct AgentsComposer: View {
             Button("Choose Folder…") { store.pickingFolder = true }
                 .disabled(store.conv != nil)
         } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 14, weight: .medium))
-                .frame(width: 22, height: 22)
+            Image(systemName: "paperclip")
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(.secondary)
+                .frame(width: 26, height: 26)
                 .contentShape(.rect)
         }
         .menuStyle(.button)
@@ -326,7 +338,8 @@ struct AgentsComposer: View {
             Divider()
             Button("Refresh Models") { Task { await store.loadModels(store.curTarget, store.curEngine, force: true) } }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: "cpu").foregroundStyle(.secondary)
                 Text(name).foregroundStyle(.primary.opacity(0.85))
                 if !effort.isEmpty && !name.localizedCaseInsensitiveContains(store.effortTitle(effort)) {
                     Text(store.effortTitle(effort)).foregroundStyle(.secondary)
@@ -435,7 +448,7 @@ extension View {
             .menuStyle(.button)
             .buttonStyle(.accessoryBar)
             .menuIndicator(.visible)
-            .controlSize(.small)
+            .controlSize(.regular)
             .fixedSize()
     }
 }

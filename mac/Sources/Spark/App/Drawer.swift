@@ -168,17 +168,20 @@ final class DrawerSwipe {
     }
 }
 
-/// 导航按钮的图标：两道横线（上长下短），和网页版一样
+/// 导航按钮的图标：两道横线（上长下短），和网页版一样（Shape 描边，跟随 foregroundStyle）
 struct NavGlyph: View {
-    var body: some View {
-        Canvas { ctx, size in
+    private struct Lines: Shape {
+        func path(in r: CGRect) -> Path {
             var p = Path()
-            let w = size.width, y1 = size.height * 0.36, y2 = size.height * 0.64
+            let w = r.width, y1 = r.height * 0.36, y2 = r.height * 0.64
             p.move(to: CGPoint(x: w * 0.16, y: y1)); p.addLine(to: CGPoint(x: w * 0.84, y: y1))
             p.move(to: CGPoint(x: w * 0.16, y: y2)); p.addLine(to: CGPoint(x: w * 0.56, y: y2))
-            ctx.stroke(p, with: .foreground, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            return p
         }
-        .frame(width: 18, height: 18)
-        .accessibilityHidden(true)
+    }
+    var body: some View {
+        Lines().stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            .frame(width: 18, height: 18)
+            .accessibilityHidden(true)
     }
 }
