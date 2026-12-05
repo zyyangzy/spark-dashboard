@@ -248,6 +248,13 @@ extension Agents {
         var status: String?
         var unfiled: Bool
         var archived: Bool
+        // 项目 / 拆分合并（AgentsProjects.swift）：可移动、共享话题的成员（不同助手接力）、合并结果
+        var movable: Bool
+        var engines: [Engine]
+        var members: [Chat]
+        var mergedFrom: Bool
+        var thread: String?
+        var joined: Double?
         init(_ j: AgentsJSON) {
             hid = j["id"].str
             sid = j["sid"].str
@@ -260,6 +267,12 @@ extension Agents {
             status = j["status"].str
             unfiled = j["unfiled"].bool ?? false
             archived = j["archived"].bool ?? false
+            movable = j["movable"].bool ?? (j["engine"].str != "antigravity" && hid != nil)
+            engines = j["engines"].array.compactMap { Engine(rawValue: $0.str ?? "") }
+            members = j["members"].array.map(Chat.init)
+            mergedFrom = j["merged_from"].truthy
+            thread = j["thread"].str
+            joined = j["joined"].double
         }
         /// 列表里的稳定标识：引擎 + 原生 id（还没有原生 id 的用 Spark 会话 id）
         var id: String { hid.map { engine.rawValue + ":" + $0 } ?? "sid:" + (sid ?? "") }
@@ -280,6 +293,10 @@ extension Agents {
         var named: Bool
         var added: Bool
         var chats: [Chat]
+        /// 所有助手共享；有 Spark 写的项目报告；同一个项目的其他写法（软链接 / 共享的同名项目）
+        var shared: Bool
+        var report: Bool
+        var aliases: [String]
         var id: String { path }
         init(_ j: AgentsJSON) {
             path = j["path"].str ?? ""
@@ -287,6 +304,9 @@ extension Agents {
             named = j["named"].bool ?? false
             added = j["added"].bool ?? false
             chats = j["chats"].array.map(Chat.init)
+            shared = j["shared"].bool ?? false
+            report = j["report"].bool ?? false
+            aliases = j["aliases"].array.compactMap(\.str)
         }
     }
 
