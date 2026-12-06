@@ -684,6 +684,42 @@
     .item.ch.on .more, .grp-h .more { opacity: 1; pointer-events: auto; }
     .item.ch.on { padding-right: 30px; } .grp-h.has-m .n { display: none; }
   }
+  .modal.zoom { width: auto; max-width: 94vw; padding: 0; background: none !important; box-shadow: none; }
+  .zoom-img { display: block; max-width: 94vw; max-height: 90vh; border-radius: 10px; cursor: zoom-out; }
+  .tool-imgs { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 8px 22px; }
+  .tool-imgs img, .md img.md-img { max-width: min(100%, 420px); max-height: 320px; border-radius: 10px; box-shadow: 0 0 0 .5px var(--line); cursor: zoom-in; background: var(--fill-2); }
+  .md img.md-img { display: block; margin: 6px 0; }
+  .sub-steps { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 8px; padding-left: 8px; border-left: 2px solid var(--line); }
+  .sub-step { display: flex; align-items: center; gap: 6px; font-size: 12.5px; min-width: 0; }
+  .sub-step .i { width: 13px; height: 13px; flex: none; color: var(--muted); }
+  .sub-step .verb { flex: none; font-weight: 500; }
+  .sub-step .arg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
+  .sub-said { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+  .sc-sub { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  .sc-row { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-top: .5px solid var(--line); }
+  .sc-row:first-child { border-top: 0; }
+  .sc-row.off .sc-main { opacity: .55; }
+  .sc-main { flex: 1; min-width: 0; }
+  .sc-t { font-weight: 500; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sc-m { color: var(--muted); font-size: 12px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sc-m.bad { color: var(--bad, #d70015); white-space: normal; }
+  .sc-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  .sc-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+  .sc-form .wide { grid-column: 1 / -1; }
+  .sc-form [hidden] { display: none !important; }
+  .sc-form textarea.ac-in { height: auto; padding: 8px 10px; resize: vertical; font: inherit; font-size: 13px; }
+  .sf-row { display: flex; gap: 8px; } .sf-row .ac-in { flex: 1; min-width: 0; }
+  .sf-days { display: flex; gap: 6px; flex-wrap: wrap; }
+  .sf-day { flex-direction: row !important; align-items: center; gap: 4px !important; color: var(--text) !important; font-size: 12.5px !important; }
+  .modal.small.sc-modal { width: min(520px, 100%); }
+  .msearch-b { display: flex; align-items: center; gap: 6px; padding-left: 10px; margin-top: 6px; }
+  .msearch-b .i { width: 13px; height: 13px; flex: none; }
+  .msr { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); font: inherit; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+  .msr:hover, .msr:focus-visible { background: var(--hover); }
+  .msr-t { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  .msr-t .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msr-t .when { color: var(--faint); font-size: 11.5px; flex: none; }
+  .msr-s { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); font-size: 12px; margin-top: 2px; }
   .show-more { display: block; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: 12.5px; padding: 4px 10px 4px 26px; cursor: pointer; }
   .show-more:hover { background: var(--hover); }
   .empty-note.sub { padding-left: 26px; }
@@ -1020,6 +1056,35 @@
   .thr-tools { margin: 0 0 14px; }
   .thr-tools pre { margin: 6px 0 0 10px; font-size: 12px; white-space: pre-wrap; word-break: break-word; color: var(--muted); }
   .u.pending .bubble { opacity: .55; }
+  .gitsec { border: .5px solid var(--line); border-radius: 12px; padding: 10px; margin-bottom: 14px; background: var(--card); }
+  .gitsec .g-h { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  .gitsec .g-h .i { width: 14px; height: 14px; color: var(--muted); flex: none; }
+  .gitsec .g-ab { font-size: 11.5px; color: var(--muted); }
+  .gitsec .g-last { flex: 1; min-width: 0; font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gitsec .g-wt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 8px; padding: 6px 8px; background: var(--sunken); border-radius: 8px; }
+  .gitsec .g-wt .i { width: 13px; height: 13px; }
+  .gitsec .g-wt span { flex: 1; min-width: 140px; }
+  .gitsec .g-list { margin-top: 8px; max-height: 46vh; overflow-y: auto; }
+  .g-f { border-radius: 8px; }
+  .g-f > .g-p { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--text); cursor: pointer; padding: 4px 4px; font-size: 12.5px; max-width: calc(100% - 64px); text-align: left; }
+  .g-f:hover { background: var(--hover); }
+  .g-f .g-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+  .g-f .g-acts { float: right; display: inline-flex; gap: 2px; padding-top: 2px; opacity: .55; }
+  .g-f:hover .g-acts { opacity: 1; }
+  .g-f .g-acts button { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 3px; border-radius: 6px; display: flex; }
+  .g-f .g-acts button:hover { background: var(--sunken); color: var(--text); }
+  .g-f .g-acts .i { width: 13px; height: 13px; }
+  .g-f .g-diff { clear: both; padding: 4px 0 8px; }
+  .g-st { font: 600 10.5px ui-monospace, monospace; width: 15px; height: 15px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--sunken); color: var(--muted); }
+  .g-st.g-M { color: var(--warn); } .g-st.g-A, .g-st.g-U { color: var(--ok); } .g-st.g-D { color: var(--bad); }
+  .g-commit textarea { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg, transparent); color: var(--text); font: inherit; font-size: 12.5px; resize: vertical; }
+  .g-btns { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+  .b.sm { font-size: 12px; padding: 4px 10px; }
+  h6.g-sub { font-size: 11.5px; color: var(--muted); font-weight: 600; margin: 4px 0 8px; text-transform: none; }
+  .pill.on { background: var(--accent-soft, rgba(10,132,255,.12)); color: var(--accent-ink); }
+  .perm-note { width: 100%; box-sizing: border-box; margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font: inherit; font-size: 13px; resize: vertical; }
+  .perm-why { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; margin-top: 6px; }
+  .b.ghost { background: none; border-color: transparent; color: var(--muted); }
   .u { flex-wrap: wrap; position: relative; }
   .u .u-imgs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; width: 100%; margin-bottom: 6px; }
   .u .u-imgs img { max-width: 180px; max-height: 140px; border-radius: 12px; border: .5px solid var(--line); cursor: zoom-in; object-fit: cover; background: var(--sunken); }
@@ -1417,6 +1482,11 @@
 <body>
 <svg width="0" height="0" style="position:absolute">
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M9.5 4.5v15M5.6 8.2h1.6M5.6 11.2h1.6"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></symbol>
   <symbol id="i-updown" viewBox="0 0 24 24"><path d="m8 9 4-4 4 4M8 15l4 4 4-4"/></symbol>
@@ -1478,6 +1548,7 @@
     <div class="machines" id="machines"></div>
     <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="q" data-tp="search" autocomplete="off"></div>
     <div class="list" id="list"></div>
+    <button class="arc-btn" id="sched-btn" data-sched></button>
     <button class="arc-btn" id="arc-btn" data-archive></button>
     <div class="side-acct" id="side-acct"></div>
     <div class="side-foot"><a class="to-dash" href="/#agents"><svg class="i"><use href="#i-back"/></svg><span data-t="dashboard"></span></a></div>
@@ -1540,6 +1611,8 @@ const I18N = {
     mAccept: "Auto-Accept Edits", mAcceptD: "Edits files without asking; still asks before other commands.",
     mPlan: "Plan Mode", mPlanD: "Researches and proposes a plan. Doesn't change anything.",
     mBypass: "Bypass Permissions", mBypassD: "Runs everything without asking. Use only in a sandbox.",
+    mClaudeAuto: "Auto Mode", mClaudeAutoD: "A safety classifier approves routine actions and blocks risky ones; asks only when unsure.",
+    mCodexReview: "Agent (Auto-Review)", mCodexReviewD: "Like Agent, but Codex's reviewer approves or denies requests for more access instead of asking you.",
     mRead: "Chat (Read-Only)", mReadD: "Reads files and answers. Can't change anything.",
     mAgAuto: "Auto", mAgAutoD: "Approves edits and safe commands; asks before anything irreversible.",
     mAgAccept: "Accept Edits", mAgAcceptD: "Approves file edits in the folder without asking; asks before commands.",
@@ -1586,6 +1659,8 @@ const I18N = {
     mAccept: "自动接受修改", mAcceptD: "直接修改文件；运行其他命令前仍会询问。",
     mPlan: "规划模式", mPlanD: "只调研并给出方案，不做任何修改。",
     mBypass: "跳过所有确认", mBypassD: "不询问直接执行任何操作，仅在沙盒环境使用。",
+    mClaudeAuto: "自动模式", mClaudeAutoD: "由安全分类器批准常规操作、拦下有风险的操作；拿不准时才问你。",
+    mCodexReview: "代理（自动审批）", mCodexReviewD: "和「代理」一样，但需要更多权限时由 Codex 的审查代理替你批准或拒绝，不来问你。",
     mRead: "聊天（只读）", mReadD: "只读取文件并回答，不做修改。",
     mAgAuto: "自动", mAgAutoD: "自动批准修改和安全的命令；不可逆的操作先询问。",
     mAgAccept: "接受修改", mAgAcceptD: "目录内的文件修改直接执行；运行命令前询问。",
@@ -1726,6 +1801,11 @@ const fileLink = (path, label) => `<a class="flink" href="#" data-file="${esc(cl
 // ======================================================================= Markdown（够用的小实现）
 function inlineMd(s) {
   const codes = [], links = [];
+  // ![说明](网址或文件路径)：图片直接显示（文件经 /api/agents/file 读出来）
+  s = s.replace(/!\[([^\]]*)\]\(<?([^)\s>]+)>?\)/g, (all, alt, href) => {
+    const src = /^https?:\/\//i.test(href) ? href : /^data:image\//.test(href) ? href : IMG_RE.test(href.replace(/^file:\/\//, "")) ? fileUrl(href.replace(/^file:\/\//, ""), true) : null;
+    return src ? `\u0003${links.push(`<img class="md-img" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" data-zoom>`) - 1}\u0003` : all;
+  });
   // [文字](本机/远程路径)：Codex 常用 [app.py](/abs/path/app.py:12)
   s = s.replace(/\[((?:[^\[\]]|\[[^\]]*\])+)\]\(<?([^)\s>]+(?: [^)\s>]+)*)>?\)/g, (all, text, href) => {
     if (/^https?:\/\//i.test(href)) return all;
@@ -1882,8 +1962,8 @@ const saveDraft = () => { try { localStorage.setItem("spark-agents-draft", JSON.
 const tname = tg => tg === "local" ? t("local") : tg;
 
 const MODES = {
-  claude: [["default", "mClaudeDefault", "i-shield"], ["acceptEdits", "mAccept", "i-edit"], ["plan", "mPlan", "i-list"], ["bypassPermissions", "mBypass", "i-x", true]],
-  codex: [["read-only", "mRead", "i-eye"], ["auto", "mAuto", "i-edit"], ["full-access", "mFull", "i-x", true]],
+  claude: [["default", "mClaudeDefault", "i-shield"], ["acceptEdits", "mAccept", "i-edit"], ["plan", "mPlan", "i-list"], ["auto", "mClaudeAuto", "i-bot"], ["bypassPermissions", "mBypass", "i-x", true]],
+  codex: [["read-only", "mRead", "i-eye"], ["auto", "mAuto", "i-edit"], ["auto-review", "mCodexReview", "i-bot"], ["full-access", "mFull", "i-x", true]],
   opencode: [["default", "mClaudeDefault", "i-shield"], ["auto", "mOcAuto", "i-edit"], ["plan", "mPlan", "i-list"], ["full-access", "mOcFull", "i-x", true]],
   antigravity: [["default", "mClaudeDefault", "i-shield"], ["accept-edits", "mAgAccept", "i-edit"], ["auto", "mAgAuto", "i-edit"], ["plan", "mPlan", "i-list"]],
 };
@@ -1913,9 +1993,28 @@ function textOf(content) {
   return "";
 }
 
+// 子代理（Task / Agent 工具）里的消息：不铺在主对话里，收进那一行工具里，展开能看到它一步步做了什么
+function claudeSub(c, e) {
+  if (e.type === "stream_event") return;
+  const p = c.tools[e.parent_tool_use_id]; if (!p) return;
+  const sub = p.sub || (p.sub = []);
+  if (e.type === "assistant") (e.message?.content || []).forEach(cb => {
+    if (cb.type === "tool_use" || cb.type === "server_tool_use") {
+      const x = sub.find(y => y.id === cb.id);
+      if (x) x.input = cb.input || {}; else sub.push({ id: cb.id, name: cb.name, input: cb.input || {}, status: e.spark_history ? "done" : "run" });
+    } else if (cb.type === "text" && cb.text?.trim()) p.subText = cb.text;
+  });
+  else if (e.type === "user" && Array.isArray(e.message?.content)) e.message.content.forEach(x => {
+    if (x.type !== "tool_result") return;
+    const st = sub.find(y => y.id === x.tool_use_id);
+    if (st) { st.status = x.is_error ? "err" : "done"; st.output = textOf(x.content); }
+  });
+  updTool(c, p);
+}
 function claudeEvent(c, e) {
   const ty = e.type;
   if (ty === "spark_user") { addBlock(c, { kind: "user", text: e.text, images: e.images }); return; }
+  if (e.parent_tool_use_id && (ty === "assistant" || ty === "user" || ty === "stream_event")) { claudeSub(c, e); return; }
   if (ty === "system" && e.subtype === "init") { c.model = e.model; c.info = { ...c.info, session: e.session_id, cwd: e.cwd, mode: e.permissionMode, version: e.claude_code_version }; return; }
   if (ty === "control_response" && e.response?.response?.commands) { c.cmds = e.response.response.commands; (S.claudeCmds ||= {})[c.s.target] = c.cmds; return; }
   if (ty === "rate_limit_event") { c.rate = e.rate_limit_info; return; }
@@ -1977,6 +2076,7 @@ function claudeEvent(c, e) {
         const tl = c.tools[x.tool_use_id];
         if (tl) {
           tl.status = x.is_error ? "err" : "done"; tl.output = textOf(x.content);
+          if (Array.isArray(x.content)) { const im = x.content.filter(y => y.type === "image" && y.source?.data).map(y => ({ src: `data:${y.source.media_type || "image/png"};base64,${y.source.data}` })); if (im.length) tl.images = im; }
           if (e.tool_use_result && typeof e.tool_use_result === "object") tl.result = e.tool_use_result;
           if (e.toolUseResult && typeof e.toolUseResult === "object") tl.result = e.toolUseResult;
           updTool(c, tl);
@@ -2054,6 +2154,11 @@ function codexItem(c, it, done) {
     tl.name = "mcp"; tl.input = { server: it.server, tool: it.tool, arguments: it.arguments };
     tl.output = it.error ? (it.error.message || JSON.stringify(it.error)) : it.result ? textOf(it.result.content) || JSON.stringify(it.result) : "";
     tl.status = it.status === "inProgress" ? "run" : it.error ? "err" : "done";
+  } else if (it.type === "imageView") {
+    tl.name = "imageView"; tl.input = { path: it.path }; tl.images = it.path ? [{ path: it.path }] : []; tl.status = done ? "done" : "run";
+  } else if (it.type === "imageGeneration") {
+    tl.name = "imageGen"; tl.input = { prompt: it.revisedPrompt || "" }; tl.images = it.savedPath ? [{ path: it.savedPath }] : [];
+    tl.status = it.failure ? "err" : it.status === "completed" || done ? "done" : "run"; if (it.failure) tl.output = typeof it.failure === "string" ? it.failure : JSON.stringify(it.failure);
   } else if (it.type === "webSearch") {
     tl.name = "web"; tl.input = { query: it.query || it.action?.query }; tl.status = done ? "done" : "run";
   } else {
@@ -2242,6 +2347,7 @@ function acpEvent(c, e) {
   if (ty !== "acp") return;
   const u = e.update || {}, k = u.sessionUpdate;
   const chunk = (kind) => {  // 连续的增量拼成一个块
+    if (u.content?.type === "image" && u.content.data && kind !== "user") { c.acpLast = null; addBlock(c, { kind: "imgs", images: [`data:${u.content.mimeType || "image/png"};base64,${u.content.data}`] }); return; }
     const txt = u.content?.type === "text" ? u.content.text : u.content?.type === "image" ? "[image]" : "";
     let b = c.acpLast && c.acpLast.kind === kind ? c.acpLast : null;
     if (!b) { b = kind === "user" ? addBlock(c, { kind: "user", text: "" }) : addBlock(c, { kind, text: "", live: !e.spark_history, t0: Date.now() }); c.acpLast = b; }
@@ -2266,7 +2372,7 @@ function onEvent(c, e) {
     if (S.cur === s.id) rendered.id = null;
     return;
   }
-  if (e.type === "spark_status") { const prev = c.s.status; c.s.status = e.status; if (e.error) c.s.error = e.error; if (e.status === "error" && e.error) addBlock(c, { kind: "err", text: e.error }); if (c.trkLive) notifyStatus(c.s, prev, e.status); return; }
+  if (e.type === "spark_status") { const prev = c.s.status; c.s.status = e.status; if (e.error) c.s.error = e.error; if (e.status === "error" && e.error) addBlock(c, { kind: "err", text: e.error }); if (c.trkLive) { notifyStatus(c.s, prev, e.status); if (e.status === "idle" && c.git) { clearTimeout(c.gitT); c.gitT = setTimeout(() => loadGit(c), 700); } } return; }
   if (e.type === "spark_queue") { c.queue = e.items || []; c.queueV = (c.queueV || 0) + 1; return; }
   if (e.type === "spark_fast") { c.s.fast = !!e.on; return; }
   if (e.type === "spark_goal") { c.goal = e.objective; return; }
@@ -2304,11 +2410,12 @@ const TOOLMETA = {
   AskUserQuestion: ["i-bot", "tAsk", i => i.questions?.[0]?.question],
   cmd: ["i-term", "tCmd", i => i.command], patch: ["i-edit", "tPatch", i => (i.changes || []).map(x => base(x.path)).join(", ")],
   mcp: ["i-tool", "tMcp", i => `${i.server}.${i.tool}`], web: ["i-web", "tWebSearch", i => i.query],
+  imageView: ["i-eye", ["View Image", "查看图片"], i => i.path], imageGen: ["i-file", ["Generate Image", "生成图片"], i => i.prompt],
 };
 function toolSummary(tl) {
   const m = TOOLMETA[tl.name];
   const inp = tl.input || {};
-  if (m) return [m[0], t(m[1]), (() => { try { return m[2](inp) || ""; } catch { return ""; } })()];
+  if (m) return [m[0], Array.isArray(m[1]) ? L(...m[1]) : t(m[1]), (() => { try { return m[2](inp) || ""; } catch { return ""; } })()];
   const nm = (tl.name || "tool").replace(/^mcp__/, "").replace(/__/g, ".");
   return ["i-tool", nm, Object.values(inp).find(v => typeof v === "string") || ""];
 }
@@ -2326,6 +2433,14 @@ function toolBody(tl) {
   else if (tl.name === "patch") (i.changes || []).forEach(ch => h += diffHtml(ch.path, unifiedRows(ch.diff)));
   else if (tl.name === "Bash" || tl.name === "cmd") h += `<pre class="out mono" style="margin-bottom:6px">$ ${esc(i.command)}</pre>`;
   else if (tl.name === "TodoWrite") h += (i.todos || []).map(x => `<div class="todo ${x.status === "completed" ? "done" : x.status === "in_progress" ? "doing" : ""}"><span class="box">${x.status === "completed" ? ic("i-check") : ""}</span><span>${esc(x.content)}</span></div>`).join("");
+  else if ((tl.name === "Task" || tl.name === "Agent") && (tl.sub?.length || tl.subText)) {
+    if (i.prompt) h += `<div class="lbl">${t("input")}</div><pre class="out mono">${trimOut(i.prompt, 1500)}</pre>`;
+    h += `<div class="lbl">${esc(L("Subagent Steps", "子代理步骤"))}</div><div class="sub-steps">` + (tl.sub || []).map(x => {
+      const [icon, verb, arg] = toolSummary(x), done = x.status !== "run" || tl.status !== "run";
+      return `<div class="sub-step">${ic(icon)}<span class="verb">${esc(verb)}</span><span class="arg mono">${esc(tilde(String(arg).split("\n")[0].slice(0, 160)))}</span>` +
+        `${!done ? `<span class="spin"></span>` : x.status === "err" ? ic("i-x", "i bad-ic") : ic("i-check", "i ok-ic")}</div>`;
+    }).join("") + `</div>` + (tl.status === "run" && tl.subText ? `<div class="sub-said md">${md(tl.subText.slice(-1200))}</div>` : "");
+  }
   else if (tl.name !== "Read") h += `<div class="lbl">${t("input")}</div><pre class="out mono">${trimOut(JSON.stringify(i, null, 2), 3000)}</pre>`;
   if (tl.output && tl.name !== "TodoWrite" && !(tl.status === "done" && /^(Edit|Write|MultiEdit)$/.test(tl.name)))
     h += `<pre class="out mono ${tl.status === "err" ? "err" : ""}">${trimOut(tl.output)}</pre>`;
@@ -2336,10 +2451,17 @@ function toolHtml(tl, open) {
   const [icon, verb, arg] = toolSummary(tl);
   const st = tl.status === "run" ? `<span class="spin"></span>` : tl.status === "err" ? ic("i-x", "i bad-ic") : ic("i-check", "i ok-ic");
   const extra = (tl.bg && tl.status === "run" ? `<span class="bgtag">${t("background")}</span>` : "") +
+    (tl.sub?.length ? `<span class="bgtag">${esc(L(`${tl.sub.length} steps`, `${tl.sub.length} 步`))}</span>` : "") +
     (tl.status === "run" && tl.t0 ? `<span class="el" data-t0="${tl.t0}">${fmtDur(Date.now() - tl.t0)}</span>` : tl.ms ? fmtDur(tl.ms) : "");
-  return `<details class="fold tool" data-tool="${esc(tl.id)}" ${open ? "open" : ""}><summary>${ic("i-chev", "i chev")}${ic(icon)}<span class="verb">${esc(verb)}</span>` +
+  const imgs = toolImgs(tl);
+  return (imgs ? `<div class="tool-wrap">` : "") + `<details class="fold tool" data-tool="${esc(tl.id)}" ${open ? "open" : ""}><summary>${ic("i-chev", "i chev")}${ic(icon)}<span class="verb">${esc(verb)}</span>` +
     `<span class="arg mono" title="${esc(String(arg).split("\n")[0].slice(0, 400))}">${esc(tilde(String(arg).split("\n")[0].slice(0, 220)))}</span><span class="st">${extra}${st}</span></summary>` +
-    (open ? `<div class="tool-body">${toolBody(tl)}</div>` : "") + `</details>`;
+    (open ? `<div class="tool-body">${toolBody(tl)}</div>` : "") + `</details>` + (imgs ? imgs + `</div>` : "");
+}
+// 工具产出的图片（截图、Read 一张图、Codex 生成 / 查看的图）：不用展开也显示
+function toolImgs(tl) {
+  if (!tl.images?.length) return "";
+  return `<div class="tool-imgs">${tl.images.slice(0, 6).map(x => `<img src="${esc(x.src || fileUrl(x.path, true))}" alt="" loading="lazy" data-zoom>`).join("")}</div>`;
 }
 const openTools = new Set();
 function permHtml(c, b) {
@@ -2351,6 +2473,7 @@ function permHtml(c, b) {
   if (b.engine === "codex" && b.method === "item/tool/requestUserInput" && !b.resolved) return askHtml(b, (b.params || {}).questions || [], "codex");
   if (b.engine === "claude" && b.tool === "ExitPlanMode" && !b.resolved)
     return `<div class="perm"><h5>${ic("i-list")}${t("planReady")}</h5><div class="plan-md md">${md((b.input || {}).plan || "")}</div>` +
+      `<textarea class="perm-note" data-pnote="${esc(b.rid)}" rows="2" placeholder="${esc(L("What should change in the plan? (optional — sent with Keep Planning)", "计划里要改什么？（可选，随「继续规划」一起发出）"))}"></textarea>` +
       `<div class="acts"><button class="b primary" data-perm="${esc(b.rid)}" data-d="allow">${t("approvePlan")}</button>` +
       `<button class="b" data-perm="${esc(b.rid)}" data-d="deny">${t("keepPlanning")}</button></div></div>`;
   if (b.engine === "claude") {
@@ -2372,7 +2495,9 @@ function permHtml(c, b) {
     if (!b.resolved && b.options.length) {
       const kindCls = k => /^allow_once/.test(k) ? "primary" : /^reject/.test(k) ? "danger" : "";
       return `<div class="perm"><h5>${ic("i-shield")}${esc(t("permTitle", who, what))}</h5>${why ? `<div class="why">${esc(why)}</div>` : ""}${body}` +
-        `<div class="acts">${b.options.map(o => `<button class="b ${kindCls(o.kind || "")}" data-perm="${esc(b.rid)}" data-opt="${esc(o.optionId)}">${esc(o.name || o.optionId)}</button>`).join("")}</div></div>`;
+        `<div class="acts">${b.options.map(o => `<button class="b ${kindCls(o.kind || "")}" data-perm="${esc(b.rid)}" data-opt="${esc(o.optionId)}" ${/^reject/.test(o.kind || "") ? 'data-d="deny"' : ""}>${esc(o.name || o.optionId)}</button>`).join("")}` +
+        `<button class="b ghost" data-pnote-open="${esc(b.rid)}">${esc(L("Add a Note…", "附上说明…"))}</button></div>` +
+        `<div class="perm-why" data-pwhy="${esc(b.rid)}" hidden><textarea class="perm-note" data-pnote="${esc(b.rid)}" rows="2" placeholder="${esc(L("Sent to the agent if you reject", "拒绝时发给助手"))}"></textarea></div></div>`;
     }
   } else if (b.engine === "opencode") {
     const tl = c.tools[b.toolId], i = tl?.input || {}, act = b.action;
@@ -2398,7 +2523,10 @@ function permHtml(c, b) {
   return `<div class="perm">${`<h5>${ic("i-shield")}${esc(t("permTitle", who, what))}</h5>`}${why ? `<div class="why">${esc(why)}</div>` : ""}${body}` +
     `<div class="acts"><button class="b primary" data-perm="${esc(b.rid)}" data-d="allow">${t("allow")}</button>` +
     (canSession ? `<button class="b" data-perm="${esc(b.rid)}" data-d="allow_session">${t("allowSession")}</button>` : "") +
-    `<button class="b danger" data-perm="${esc(b.rid)}" data-d="deny">${t("deny")} <kbd>Esc</kbd></button></div></div>`;
+    `<button class="b danger" data-perm="${esc(b.rid)}" data-d="deny">${t("deny")} <kbd>Esc</kbd></button>` +
+    `<button class="b ghost" data-pnote-open="${esc(b.rid)}">${esc(L("Deny with a Note…", "拒绝并说明…"))}</button></div>` +
+    `<div class="perm-why" data-pwhy="${esc(b.rid)}" hidden><textarea class="perm-note" data-pnote="${esc(b.rid)}" rows="2" placeholder="${esc(L("Tell the agent what to do instead", "告诉助手应该怎么做"))}"></textarea>` +
+    `<button class="b danger" data-perm="${esc(b.rid)}" data-d="deny">${esc(L("Deny and Send Note", "拒绝并发送说明"))}</button></div></div>`;
 }
 // 问答卡片：b.sel[题] = 单选的选项 / 多选的选项数组；b.other[题] = 自己填的答案（输入时就存下，重画不会丢）
 function askHtml(b, qs, engine) {
@@ -2569,6 +2697,7 @@ function blockHtml(c, b) {
     case "perm": return permHtml(c, b);
     case "err": return `<div class="err-blk">${esc(b.text)}</div>`;
     case "sys": return `<div class="sys">${esc(b.text)}</div>`;
+    case "imgs": return `<div class="tool-imgs">${b.images.map(x => `<img src="${esc(x)}" alt="" loading="lazy" data-zoom>`).join("")}</div>`;
     case "end": {
       const bits = [b.dur && fmtDur(b.dur), b.cost && "$" + b.cost.toFixed(3)].filter(Boolean);
       return bits.length ? `<div class="turn-end">${bits.map(esc).join(" · ")}</div>` : "";
@@ -2591,7 +2720,7 @@ function paintBlock(c, i, el) {
 }
 // 工具调用组：只重画有变化的那一行；很长的组先显示最近 TOOLS_WIN 条，前面的点了再展开
 const TOOLS_WIN = 60;
-const toolSig = tl => `${tl.status}|${(tl.output || "").length}|${(tl.raw || "").length}|${JSON.stringify(tl.input || {}).length}|${tl.name}|${tl.ms || ""}|${tl.bg ? 1 : 0}|${openTools.has(tl.id) ? 1 : 0}`;
+const toolSig = tl => `${tl.status}|${(tl.output || "").length}|${(tl.raw || "").length}|${JSON.stringify(tl.input || {}).length}|${tl.name}|${tl.ms || ""}|${tl.bg ? 1 : 0}|${openTools.has(tl.id) ? 1 : 0}|${(tl.sub || []).map(x => x.status[0] + JSON.stringify(x.input || {}).length).join("")}|${(tl.subText || "").length}|${(tl.images || []).length}`;
 function paintTools(el, b) {
   let box = el.firstElementChild;
   if (!box || !box._tools || box._of !== b) { el.innerHTML = `<div class="tools"></div>`; box = el.firstElementChild; box._tools = new Map(); box._of = b; }
@@ -2768,11 +2897,14 @@ function renderSide() {
       if (g.p && !g.chats.length) h += `<div class="empty-note sub">${esc(L("No chats here yet", "还没有对话"))}</div>`;
     });
     if (!shown) h += `<div class="empty-note">${esc(q ? t("noMatch", $("q").value.trim()) : t("noHistory"))}</div>`;
+    if (q.length >= 2) h += msearchHtml($("q").value.trim());
   }
   if (renderSide.last !== h) { $("list").innerHTML = h; renderSide.last = h; }  // 没变就不重画（轮询每 5 秒一次，避免闪烁和悬停状态丢失）
   const n = d?.archived || 0, ah = `${ic("i-archive")}<span>${esc(L("Archive", "归档"))}</span>${n ? `<span class="n">${n}</span>` : ""}`;
   if ($("arc-btn").innerHTML !== ah) $("arc-btn").innerHTML = ah;
   $("arc-btn").classList.toggle("on", S.view === "archive");
+  const sn = (S.sched || []).filter(x => x.enabled !== false).length, sh = `${ic("i-clock")}<span>${esc(L("Scheduled", "定时任务"))}</span>${sn ? `<span class="n">${sn}</span>` : ""}`;
+  if ($("sched-btn").innerHTML !== sh) $("sched-btn").innerHTML = sh;
   renderAcct();
 }
 // 一行一个对话：标题 · 时间（在 Spark 里活着时加绿点）；悬停时时间换成 ⋯ 菜单
@@ -2903,14 +3035,16 @@ function renderComposerBar() {
   const effort = c ? (c.s.effort || "") : (S.draft.effort[eng] || "");
   // 欢迎页：机器 / 助手 / 目录放在输入框上方（"在哪、用谁"）；输入框底部一行：模式 · 模型 · 推理 … 附件 · 发送
   const ctx = cv ? "" : pill("machine", ic(S.target === "local" ? "i-laptop" : "i-server") + `<span>${esc(tname(S.target))}</span>`) +
-    `<button class="pill" data-pill="folder" title="${esc(S.draft.cwd ? tilde(S.draft.cwd) : NO_PROJ_D())}">${ic(S.draft.cwd ? "i-folder" : "i-tray")}<span>${esc(folderName(S.draft.cwd))}</span>${ic("i-down", "i chev")}</button>`;
+    `<button class="pill" data-pill="folder" title="${esc(S.draft.cwd ? tilde(S.draft.cwd) : NO_PROJ_D())}">${ic(S.draft.cwd ? "i-folder" : "i-tray")}<span>${esc(folderName(S.draft.cwd))}</span>${ic("i-down", "i chev")}</button>` +
+    (S.draft.cwd ? `<button class="pill ${S.draft.worktree ? "on" : ""}" data-worktree aria-pressed="${!!S.draft.worktree}" title="${esc(L("Work in a separate git worktree (its own folder and branch spark/…), so parallel chats don't touch each other's files", "在独立的 git worktree 里做（单独的目录和 spark/… 分支），多个对话并行时互不影响"))}">${ic("i-branch")}<span>${esc(L("Worktree", "Worktree"))}</span></button>` : "");
   const running = cv && (cv.s.status === "running" || cv.s.status === "waiting");
   // 药丸上只放短名（去掉括号里的补充说明）；完整名称在悬停提示里。窄屏时模型 / 推理只留图标（见 CSS 容器查询）
   const mShort = mName.replace(/\s*[(（][^)）]*[)）]\s*$/, "") || mName;
   const effLb = effort ? t("eff_" + effort) : t("effort");
   const h = `<div class="cbar-l">` + pill("mode", ic(md_[2]) + `<span>${t(md_[1])}</span>`, md_[3] ? "warn" : "", `${t("mode")}: ${t(md_[1])}`) +
     pill("model", ic("i-cpu") + `<span>${esc(mShort)}</span>`, "opt-lb", `${t("model")}: ${mName}`) +
-    (efforts.length ? pill("effort", ic("i-bot") + `<span>${effLb}</span>`, "opt-lb", `${t("effort")}: ${effort ? effLb : t("effDefault")}`) : "") + `</div>` +
+    (efforts.length ? pill("effort", ic("i-bot") + `<span>${effLb}</span>`, "opt-lb", `${t("effort")}: ${effort ? effLb : t("effDefault")}`) : "") +
+    (c && c.s.fast ? `<button class="pill on" data-fast-off title="${esc(L("Fast mode is on — click to turn off", "快速模式已开启——点击关闭"))}">${ic("i-bolt")}<span>${esc(L("Fast", "快速"))}</span></button>` : "") + `</div>` +
     `<div class="cbar-r"><button class="pill icon" data-attach title="${esc(t("attach"))}" aria-label="${esc(t("attach"))}">${ic("i-clip")}</button>` +
     `<button class="send" id="send-btn"></button></div>`;
   const keepFocus = el => {
@@ -2952,12 +3086,14 @@ function renderPanel() {
       plan.steps.map(x => `<div class="todo ${x.status === "completed" ? "done" : x.status === "inProgress" ? "doing" : ""}"><span class="box">${x.status === "completed" ? ic("i-check") : ""}</span><span>${esc(x.step)}</span></div>`).join("");
     else h = `<div class="empty-note">${t("noPlan")}</div>`;
   } else if (S.panel === "changes") {
+    if (c) { h += `<div id="pgit"></div>`; if (!c.git && !c.gitLoading) loadGit(c); }
     const files = Object.values(c?.files || {});
+    if (c && (files.length || c.turnDiff)) h += `<h6 class="g-sub">${esc(L("Edits in This Chat", "这个对话里的修改"))}</h6>`;
     if (c?.turnDiff && c.s.engine === "codex") {
       const parts = c.turnDiff.split(/^diff --git /m).filter(Boolean);
-      h = parts.map(p => { const path = (p.match(/^a\/(\S+)/) || [])[1] || "file"; return diffHtml(path, unifiedRows("diff --git " + p)); }).join("");
-    } else if (files.length) h = files.map(f => `<details class="fold"><summary>${ic("i-chev", "i chev")}<span class="mono" style="font-size:12.5px">${esc(base(f.path))}</span><span class="plus" style="font-size:11.5px">+${f.add}</span><span class="minus" style="font-size:11.5px">−${f.del}</span></summary>${diffHtml(f.path, f.rows)}</details>`).join("");
-    else h = `<div class="empty-note">${t("noChanges")}</div>`;
+      h += parts.map(p => { const path = (p.match(/^a\/(\S+)/) || [])[1] || "file"; return diffHtml(path, unifiedRows("diff --git " + p)); }).join("");
+    } else if (files.length) h += files.map(f => `<details class="fold"><summary>${ic("i-chev", "i chev")}<span class="mono" style="font-size:12.5px">${esc(base(f.path))}</span><span class="plus" style="font-size:11.5px">+${f.add}</span><span class="minus" style="font-size:11.5px">−${f.del}</span></summary>${diffHtml(f.path, f.rows)}</details>`).join("");
+    else if (!c?.git?.repo) h += `<div class="empty-note">${t("noChanges")}</div>`;
   } else if (S.panel === "tasks") {
     h = tasksPanel(c);
   } else if (c) {
@@ -2981,16 +3117,103 @@ function renderPanel() {
       if (rows.length) h += `<div class="psec"><h6>${t("usage")}</h6>${rows.map(([n, p, at]) => `<div style="font-size:12.5px;display:flex;justify-content:space-between"><span>${esc(n)}</span><span>${Math.round(p)}%</span></div><div class="bar2"><i style="width:${p}%;${p > 80 ? "background:var(--warn)" : ""}"></i></div><div style="font-size:11.5px;color:var(--faint);margin-bottom:8px">${at ? esc(resetText({ resetsAt: at })) : ""}</div>`).join("")}</div>`;
     }
   }
+  const pgOld = $("pgit");
+  if (pgOld && S.panel === "changes") pgOld.remove();  // 保留 git 区（里面有输入框）：换掉其余部分后再放回去
   $("pbody").innerHTML = h;
+  if (S.panel === "changes" && c) { const slot = $("pgit"); if (pgOld && slot) slot.replaceWith(pgOld); renderGit(c); }
   if (renderPanel.tab !== S.panel) {  // 换标签：内容淡入（同一标签的刷新不动）
     if (renderPanel.tab) { const pb = $("pbody"); pb.classList.remove("pfade"); void pb.offsetWidth; pb.classList.add("pfade"); }
     renderPanel.tab = S.panel;
   }
-  const cnt = c ? Object.keys(c.files).length : 0;
+  const cnt = c ? (c.git?.repo ? c.git.files.length : Object.keys(c.files).length) : 0;
   ptabCount("changes", cnt);
   trkBadge();
 }
 
+
+// ======================================================================= 改动面板：工作区的 git 状态（暂存 / 丢弃 / 提交 / 推送；worktree 合并回去）
+function gitCwd(c) { return c.info?.cwd || c.s.cwd || "~"; }
+async function loadGit(c, quiet) {
+  c.gitLoading = true;
+  try { c.git = await (await fetch(`/agents/api/git?${new URLSearchParams({ target: c.s.target, cwd: gitCwd(c) })}`)).json(); }
+  catch (e) { c.git = { repo: false, error: e.message }; }
+  c.gitLoading = false; c.gitV = (c.gitV || 0) + 1;
+  if (S.cur === c.s.id) { renderGit(c); ptabCount("changes", c.git?.repo ? c.git.files.length : Object.keys(c.files).length); }
+}
+async function gitOp(c, op, extra = {}) {
+  try {
+    const r = await api("/git", { target: c.s.target, cwd: gitCwd(c), op, ...extra });
+    if (r.repo) c.git = r; else await loadGit(c, true);
+    c.gitV++; renderGit(c); return r;
+  } catch (e) { toast(e.message, 7000); throw e; }
+}
+const GST = { M: ["M", "Modified", "已修改"], A: ["A", "Added", "新增"], D: ["D", "Deleted", "已删除"], R: ["R", "Renamed", "重命名"], C: ["C", "Copied", "复制"], "?": ["U", "Untracked", "未跟踪"], U: ["!", "Conflict", "冲突"] };
+function gitStat(f) { const k = f.untracked ? "?" : f.conflict ? "U" : f.x !== "." ? f.x : f.y; return GST[k] || [k, k, k]; }
+function renderGit(c) {
+  const box = $("pgit"); if (!box || !c) return;
+  const g = c.git, sig = c.s.id + ":" + (c.gitV || 0) + ":" + (c.gitOpen || "") + ":" + lang;
+  if (box.dataset.sig === sig) return; box.dataset.sig = sig;
+  if (!g) { box.innerHTML = `<div class="gitsec"><div class="working" style="margin:0"><span class="spin"></span><span>${esc(L("Reading git status…", "正在读取 git 状态…"))}</span></div></div>`; return; }
+  if (!g.repo) { box.innerHTML = ""; return; }
+  const staged = g.files.filter(f => f.staged).length;
+  const rows = g.files.map(f => {
+    const [k, en, zh] = gitStat(f), open = c.gitOpen === f.path;
+    return `<div class="g-f ${open ? "open" : ""}"><button class="g-p" data-gdiff="${esc(f.path)}" title="${esc(f.path)}"><span class="g-st g-${esc(k)}" title="${esc(L(en, zh))}">${esc(k)}</span><span class="mono g-name">${esc(f.path)}</span>` +
+      `${f.add ? `<span class="plus">+${f.add}</span>` : ""}${f.del ? `<span class="minus">−${f.del}</span>` : ""}</button>` +
+      `<span class="g-acts">${f.staged && !f.unstaged ? `<button data-gop="unstage" data-gf="${esc(f.path)}" title="${esc(L("Unstage", "取消暂存"))}">${ic("i-minus")}</button>` : `<button data-gop="stage" data-gf="${esc(f.path)}" title="${esc(L("Stage", "暂存"))}">${ic("i-plus")}</button>`}` +
+      `<button data-gop="revert" data-gf="${esc(f.path)}" title="${esc(f.untracked ? L("Delete this new file", "删除这个新文件") : L("Discard changes", "丢弃改动"))}">${ic("i-undo")}</button></span>` +
+      (open ? `<div class="g-diff">${c.gitDiff?.path === f.path ? (c.gitDiff.diff ? diffHtml(f.path, unifiedRows(c.gitDiff.diff)) : `<div class="empty-note">${esc(L("No text changes", "没有文本改动"))}</div>`) : `<div class="working"><span class="spin"></span></div>`}</div>` : "") + `</div>`;
+  }).join("");
+  const wt = g.worktree ? `<div class="g-wt">${ic("i-branch")}<span>${esc(L(`Worktree on ${g.branch} · from ${tilde(g.main)}`, `worktree · 分支 ${g.branch} · 来自 ${tilde(g.main)}`))}</span>` +
+    `<button class="b sm" data-gop="merge">${esc(L(`Merge into ${g.main_branch || "main"}`, `合并到 ${g.main_branch || "主分支"}`))}</button><button class="b sm ghost" data-gop="worktree_remove">${esc(L("Remove…", "删除…"))}</button></div>` : "";
+  box.innerHTML = `<div class="gitsec"><div class="g-h">${ic("i-branch")}<b class="mono">${esc(g.branch || "HEAD")}</b>` +
+    `${g.ahead ? `<span class="g-ab">↑${g.ahead}</span>` : ""}${g.behind ? `<span class="g-ab">↓${g.behind}</span>` : ""}<span class="g-last" title="${esc(g.last || "")}">${esc(g.last || "")}</span>` +
+    `<button class="ibtn sm" data-gop="refresh" title="${esc(L("Refresh", "刷新"))}" aria-label="${esc(L("Refresh", "刷新"))}">${ic("i-refresh")}</button></div>${wt}` +
+    (g.files.length ? `<div class="g-list">${rows}</div>` +
+      `<div class="g-commit"><textarea id="g-msg" rows="2" placeholder="${esc(L("Commit message", "提交说明"))}">${esc(c.gitMsg || "")}</textarea>` +
+      `<div class="g-btns"><button class="b sm ghost" data-gop="stage">${esc(L("Stage All", "全部暂存"))}</button><span style="flex:1"></span>` +
+      `<button class="b sm primary" data-gop="commit">${esc(staged ? L(`Commit ${staged}`, `提交 ${staged} 个`) : L("Commit All", "全部提交"))}</button>` +
+      (g.remotes?.length ? `<button class="b sm" data-gop="push">${esc(L("Push", "推送"))}</button>` : "") + `</div></div>`
+      : `<div class="empty-note" style="padding:8px 0">${esc(L("Working tree clean", "工作区没有改动"))}</div>` +
+      (g.remotes?.length && g.ahead ? `<div class="g-btns"><span style="flex:1"></span><button class="b sm" data-gop="push">${esc(L(`Push ${g.ahead} Commit${g.ahead > 1 ? "s" : ""}`, `推送 ${g.ahead} 个提交`))}</button></div>` : "")) + `</div>`;
+}
+document.addEventListener("click", async e => {
+  let x;
+  if ((x = e.target.closest("[data-worktree]"))) { S.draft.worktree = !S.draft.worktree; saveDraft(); renderComposerBar(); return toast(S.draft.worktree ? L("The new chat gets its own worktree and branch", "新对话会有自己的 worktree 和分支") : L("Worktree off", "不使用 worktree")); }
+  if ((x = e.target.closest("[data-fast-off]"))) { const c = S.conv[S.cur]; if (c) { try { await ctl(c, { action: "fast", on: false }); c.s.fast = false; renderComposerBar(); } catch (err) { toast(err.message); } } }
+});
+document.addEventListener("input", e => { if (e.target.id === "g-msg") { const c = S.conv[S.cur]; if (c) c.gitMsg = e.target.value; } });
+document.addEventListener("click", async e => {
+  const c = S.conv[S.cur]; if (!c) return; let x;
+  if ((x = e.target.closest("[data-gdiff]"))) {
+    const f = x.dataset.gdiff;
+    if (c.gitOpen === f) { c.gitOpen = null; c.gitV++; return renderGit(c); }
+    c.gitOpen = f; c.gitDiff = null; c.gitV++; renderGit(c);
+    try { c.gitDiff = await (await fetch(`/agents/api/git/diff?${new URLSearchParams({ target: c.s.target, cwd: gitCwd(c), file: f })}`)).json(); } catch (err) { c.gitDiff = { path: f, diff: "" }; }
+    c.gitV++; return renderGit(c);
+  }
+  if (!(x = e.target.closest("[data-gop]"))) return;
+  const op = x.dataset.gop, f = x.dataset.gf, files = f ? [f] : [];
+  if (op === "refresh") { c.git = null; renderGit(c); return loadGit(c); }
+  if (op === "stage" || op === "unstage") return gitOp(c, op, { files });
+  if (op === "revert") {
+    const fl = c.git.files.find(y => y.path === f);
+    return confirmDialog(fl?.untracked ? L("Delete New File?", "删除新文件？") : L("Discard Changes?", "丢弃改动？"),
+      fl?.untracked ? L(`“${f}” isn't tracked by git; it will be deleted.`, `「${f}」没有被 git 跟踪，会被删除。`) : L(`“${f}” goes back to the last commit. This can't be undone.`, `「${f}」会恢复到上次提交的样子，无法撤销。`),
+      fl?.untracked ? t("delete") : L("Discard", "丢弃"), () => gitOp(c, "revert", { files }));
+  }
+  if (op === "commit") {
+    const msg = ($("g-msg")?.value || "").trim();
+    if (!msg) { $("g-msg")?.focus(); return toast(L("Write a commit message first", "先写提交说明")); }
+    const staged = c.git.files.some(y => y.staged);
+    await gitOp(c, "commit", { message: msg, all: !staged }); c.gitMsg = ""; c.gitV++; renderGit(c); return toast(L("Committed", "已提交"));
+  }
+  if (op === "push") { toast(L("Pushing…", "正在推送…"), 60000, null, true); await gitOp(c, "push"); return toast(L("Pushed", "已推送")); }
+  if (op === "merge") return confirmDialog(L("Merge Worktree?", "合并 worktree？"), L(`Merges ${c.git.branch} into ${c.git.main_branch || "the main branch"} in ${tilde(c.git.main)}. Commit the work here first.`, `把 ${c.git.branch} 合并到 ${tilde(c.git.main)} 当前的 ${c.git.main_branch || "分支"}。请先提交这里的改动。`),
+    L("Merge", "合并"), async () => { const r = await gitOp(c, "merge"); toast(L(`Merged into ${r.into || "main"}`, `已合并到 ${r.into || "主分支"}`), 5000); });
+  if (op === "worktree_remove") return confirmDialog(L("Remove Worktree?", "删除 worktree？"), L(`Deletes the folder ${tilde(c.git.root)} and its branch ${c.git.branch}. Uncommitted work there is lost. Merge first if you want to keep it.`, `会删除目录 ${tilde(c.git.root)} 和分支 ${c.git.branch}，里面没提交的改动会丢失。想保留请先合并。`),
+    L("Remove", "删除"), async () => { try { await api("/git", { target: c.s.target, cwd: gitCwd(c), op: "worktree_remove", force: true, delete_branch: true }); toast(L("Worktree removed", "已删除 worktree")); c.git = { repo: false }; renderGit(c); } catch (err) { toast(err.message, 7000); } });
+});
 // ======================================================================= 弹出菜单
 function closePops() { document.querySelectorAll(".pop").forEach(p => p.remove()); document.querySelectorAll('.more[aria-expanded="true"]').forEach(b => b.removeAttribute("aria-expanded")); }
 function popMenu(anchor, items, onPick) {
@@ -3192,7 +3415,7 @@ async function exportMd(c0) {  // 用服务器上的完整事件重建一遍再�
   a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/markdown" }));
   a.download = (c.s.title || "chat").replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 60) + ".md"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-function openPanel(p) { $("app").classList.add("panel-on"); $("panel-btn")?.classList.add("on"); S.panel = p; renderPanel(); }
+function openPanel(p) { $("app").classList.add("panel-on"); $("panel-btn")?.classList.add("on"); S.panel = p; renderPanel(); const c = S.conv[S.cur]; if (p === "changes" && c?.git) loadGit(c); }
 async function setOpt(kind, arg) {
   const c = ownConv(), eng = curEngine(), tg = curTarget();
   if (!arg) { document.querySelector(`[data-pill="${kind}"]`)?.click(); return; }
@@ -3270,6 +3493,18 @@ const CMDS = [
     await ctl(c, { action: "rename", title: a }); c.s.title = a; toast(t("renamed")); render();
   }],
   ["export", ["save"], "", "both", ["Download this chat as Markdown", "把对话下载为 Markdown"], () => { const c = needConv(); if (c) exportMd(c); }],
+  ["fast", [], "[on|off]", "claude,codex", ["Toggle fast mode (faster output, uses more of your limits)", "切换快速模式（输出更快，消耗更多额度）"], async a => {
+    const c = needConv(); if (!c) return;
+    const on = a ? /^(on|1|yes|开)$/i.test(a) : !c.s.fast;
+    await ctl(c, { action: "fast", on }); c.s.fast = on; toast(on ? L("Fast mode on", "已开启快速模式") : L("Fast mode off", "已关闭快速模式")); renderComposerBar();
+  }],
+  ["goal", [], "<objective|clear>", "claude,codex,antigravity", ["Keep working until an objective is met (the agent checks it each turn)", "设定目标：助手会一直做到目标达成（每轮自己检查）"], async (a, raw) => {
+    const eng = curEngine();
+    if (eng !== "codex") return raw;  // Claude Code / Antigravity 自带 /goal：原样交给它
+    const c = needConv(); if (!c) return; if (!a) return toast(L("Usage: /goal <objective> — or /goal clear", "用法：/goal <目标>，或 /goal clear 清除"));
+    const clear = /^(clear|off|stop|清除)$/i.test(a);
+    await ctl(c, { action: "goal", objective: clear ? "" : a }); toast(clear ? L("Goal cleared", "已清除目标") : L("Goal set — Codex keeps going until it's done", "已设定目标——Codex 会一直做到完成"));
+  }],
   ["fork", ["branch", "duplicate"], "", "both", ["Copy this chat into a new one and continue there (this one stays as it is)", "把对话复制成一个新对话，在新对话里继续（原对话不变）"], () => { const c = needConv(); if (c) forkChat(c); }],
   ["copy", [], "", "both", ["Copy the last reply", "复制最后一条回复"], () => {
     const c = needConv(); if (!c) return; const r = lastReply(c);
@@ -3483,7 +3718,10 @@ async function sendMsg(opts = {}) {
     if (!c) {
       saveDraft();
       const eng = S.engine;
-      const s = await api("/sessions", { engine: eng, target: S.target, cwd: S.draft.cwd, mode: S.draft.mode[eng], model: S.draft.model[eng], effort: S.draft.effort[eng] });
+      const wt = !!(S.draft.worktree && S.draft.cwd);
+      if (wt) toast(L("Creating the worktree…", "正在创建 worktree…"), 30000, null, true);
+      const s = await api("/sessions", { engine: eng, target: S.target, cwd: S.draft.cwd, mode: S.draft.mode[eng], model: S.draft.model[eng], effort: S.draft.effort[eng], ...(wt ? { worktree: true, worktree_name: typed.split(/\s+/).slice(0, 4).join("-").toLowerCase().replace(/[^\w-]+/g, "").slice(0, 40) } : {}) });
+      if (wt) { S.draft.worktree = false; saveDraft(); toast(L(`Working in ${tilde(s.cwd)}`, `在 ${tilde(s.cwd)} 里工作`), 5000); }
       openSession(s);
       await waitReady(s.id);
       await api(`/sessions/${s.id}/send`, body);
@@ -4958,7 +5196,10 @@ document.addEventListener("click", async e => {
     const text = ta?.value.trim(); if (!b || !text) return;
     return branchFrom(c, b, text, document.querySelector(`[data-urestore="${k}"]`)?.checked);
   }
-  if ((x = el.closest("[data-zoom]"))) { window.open(fileUrl(x.dataset.zoom, true), "_blank", "noopener"); return; }
+  if ((x = el.closest("[data-zoom]"))) {
+    if (x.dataset.zoom) { window.open(fileUrl(x.dataset.zoom, true), "_blank", "noopener"); return; }
+    const bg = modal(`<img class="zoom-img" src="${esc(x.src)}" alt="">`, "zoom", L("Image", "图片")); bg.onclick = () => bg._close(); return;
+  }
 });
 document.addEventListener("input", e => { const x = e.target; if (x.dataset?.uta != null) { const b = S.conv[S.cur]?.blocks[+x.dataset.uta]; if (b) b.draft = x.value; } });
 document.addEventListener("keydown", e => {
@@ -5230,9 +5471,17 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-gmore]"))) { S.sideMore.add(x.dataset.gmore); return renderSide(); }
   if ((x = el.closest("[data-gt]"))) return toggleGroup(x.dataset.gt);
   if ((x = el.closest("[data-archive]"))) return openArchive();
+  if (el.closest("[data-sched]")) return openSched();
+  if (el.closest("[data-msearch]")) return msearch();
+  if ((x = el.closest("[data-msr]"))) return openFound(S.msearch.items[+x.dataset.msr]);
   if ((x = el.closest("[data-arc-restore]"))) { e.preventDefault(); return arcRestore(ARC[+x.dataset.arcRestore]); }
   if ((x = el.closest("[data-arc-del]"))) return arcDelete();
-  if ((x = el.closest("[data-perm]"))) return x.dataset.opt ? resolvePerm(x.dataset.perm, null, { option: x.dataset.opt }, convAt(x)) : resolvePerm(x.dataset.perm, x.dataset.d, {}, convAt(x));
+  if ((x = el.closest("[data-pnote-open]"))) { const w = x.closest(".perm")?.querySelector("[data-pwhy]"); if (w) { w.hidden = false; w.querySelector("textarea").focus(); } return; }
+  if ((x = el.closest("[data-perm]"))) {
+    const note = x.dataset.d === "deny" ? x.closest(".perm")?.querySelector("[data-pnote]")?.value.trim() : "";
+    return x.dataset.opt ? resolvePerm(x.dataset.perm, null, { option: x.dataset.opt, ...(note ? { message: note } : {}) }, convAt(x))
+      : resolvePerm(x.dataset.perm, x.dataset.d, note ? { message: note } : {}, convAt(x));
+  }
   if ((x = el.closest("[data-ask]"))) {
     const c = convAt(x), b = c?.byKey["p" + x.dataset.ask]; if (!b) return;
     b.sel = b.sel || {};
@@ -5837,6 +6086,140 @@ function loginDialog(eng, tg, acct) {
   if (!S.accounts[st.tg]) loadAccounts(st.tg);
 }
 
+// ======================================================================= 定时任务
+// 服务器按时间新开一个对话（或接着上次那个）发出提示；无人值守，所以默认用不需要审批的模式
+const SCHED_DAYS = () => lang === "zh" ? ["一", "二", "三", "四", "五", "六", "日"] : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+async function loadSched() {
+  try { S.sched = await api(`/schedules?target=${encodeURIComponent(S.target)}`); } catch { S.sched = S.sched || []; }
+  renderSide();
+  return S.sched;
+}
+function schedWhen(t) {
+  const ev = t.every || {};
+  if (ev.kind === "interval") { const m = ev.minutes || 60; return m % 60 ? L(`Every ${m} min`, `每 ${m} 分钟`) : L(`Every ${m / 60} h`, `每 ${m / 60} 小时`); }
+  if (ev.kind === "daily") {
+    const ds = ev.days && ev.days.length < 7 ? " · " + ev.days.map(d => SCHED_DAYS()[d]).join(lang === "zh" ? "、" : ", ") : "";
+    return L(`Daily at ${ev.time}`, `每天 ${ev.time}`) + ds;
+  }
+  if (ev.kind === "once") return L("Once, ", "一次，") + new Date(ev.at * 1000).toLocaleString(lang === "zh" ? "zh-CN" : undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return "";
+}
+const fmtWhen = s => s ? new Date(s * 1000).toLocaleString(lang === "zh" ? "zh-CN" : undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+async function openSched() {
+  const bg = modal(`<h3 class="plain">${esc(L("Scheduled Tasks", "定时任务"))}</h3><p class="sc-sub">${esc(L(`Runs a prompt on ${tname(S.target)} on a schedule, even when this page is closed.`, `按时间在 ${tname(S.target)} 上运行一段提示，关掉网页也会照常运行。`))}</p>
+    <div id="sc-body"><div class="empty-note">${esc(t("loading"))}</div></div>
+    <div class="acts"><button class="b" data-x>${esc(L("Done", "完成"))}</button><button class="b primary" data-scnew>${ic("i-plus")}${esc(L("New Task", "新建任务"))}</button></div>`, "wide", L("Scheduled Tasks", "定时任务"));
+  const draw = () => {
+    const items = S.sched || [];
+    bg.querySelector("#sc-body").innerHTML = items.length ? items.map(x => {
+      const last = (x.runs || []).slice(-1)[0];
+      const st = last ? (last.ok ? L(`Last run ${fmtWhen(last.time)}`, `上次 ${fmtWhen(last.time)}`) : L(`Failed ${fmtWhen(last.time)}: `, `${fmtWhen(last.time)} 失败：`) + (last.error || "")) : L("Not run yet", "还没运行过");
+      return `<div class="sc-row ${x.enabled === false ? "off" : ""}">${engIc(x.engine)}<div class="sc-main"><div class="sc-t">${esc(x.title)}</div>` +
+        `<div class="sc-m">${esc(schedWhen(x))} · ${esc(x.cwd ? tilde(x.cwd) : L("No folder", "无文件夹"))}${x.next_run ? " · " + esc(L("Next ", "下次 ") + fmtWhen(x.next_run)) : ""}</div>` +
+        `<div class="sc-m ${last && !last.ok ? "bad" : ""}">${esc(st)}${x.native_id ? ` · <a href="#" data-scopen="${esc(x.id)}">${esc(L("Open Chat", "打开对话"))}</a>` : ""}</div></div>` +
+        `<input type="checkbox" class="sw" role="switch" data-scen="${esc(x.id)}" title="${esc(L("Enabled", "启用"))}" aria-label="${esc(L("Enabled", "启用"))}" ${x.enabled === false ? "" : "checked"}>` +
+        `<button class="ibtn sm" data-scrun="${esc(x.id)}" title="${esc(L("Run Now", "立即运行"))}" aria-label="${esc(L("Run Now", "立即运行"))}">${ic("i-send")}</button>` +
+        `<button class="ibtn sm" data-scedit="${esc(x.id)}" title="${esc(L("Edit…", "编辑…"))}" aria-label="${esc(L("Edit…", "编辑…"))}">${ic("i-edit")}</button>` +
+        `<button class="ibtn sm" data-scdel="${esc(x.id)}" title="${esc(L("Delete", "删除"))}" aria-label="${esc(L("Delete", "删除"))}">${ic("i-x")}</button></div>`;
+    }).join("") : `<div class="empty-note">${esc(L("No scheduled tasks. A task can, for example, summarize new commits every morning or check a build every hour.", "还没有定时任务。比如：每天早上总结新提交，或每小时检查一次构建。"))}</div>`;
+  };
+  await loadSched(); draw();
+  const poll = setInterval(async () => { if (!bg.isConnected) return clearInterval(poll); await loadSched(); draw(); }, 5000);
+  bg.onclick = async e => {
+    const el = e.target; let x;
+    if (el.closest("[data-x]")) return bg._close();
+    if (el.closest("[data-scnew]")) return schedForm(null, () => loadSched().then(draw));
+    if ((x = el.closest("[data-scedit]"))) return schedForm(S.sched.find(y => y.id === x.dataset.scedit), () => loadSched().then(draw));
+    if ((x = el.closest("[data-scopen]"))) { e.preventDefault(); const t0 = S.sched.find(y => y.id === x.dataset.scopen); bg._close(); return openChatRef(t0.engine, t0.native_id); }
+    if ((x = el.closest("[data-scrun]"))) { await api(`/schedules/${x.dataset.scrun}/run`, {}).catch(er => toast(er.message)); toast(L("Started — the chat appears in the sidebar in a moment", "已开始运行，对话稍后出现在侧栏")); setTimeout(() => { loadSidebar(true); loadSessions(); }, 4000); return; }
+    if ((x = el.closest("[data-scdel]"))) {
+      const t0 = S.sched.find(y => y.id === x.dataset.scdel);
+      if (!confirm(L(`Delete “${t0.title}”? Chats it already made stay.`, `删除“${t0.title}”？它已经创建的对话会保留。`))) return;
+      await api(`/schedules/${t0.id}/delete`, {}).catch(er => toast(er.message)); await loadSched(); return draw();
+    }
+  };
+  bg.onchange = async e => {
+    const x = e.target.closest("[data-scen]"); if (!x) return;
+    await api("/schedules", { id: x.dataset.scen, enabled: x.checked }).catch(er => toast(er.message)); await loadSched(); draw();
+  };
+}
+function schedForm(tk, done) {
+  const eng = tk?.engine || S.engine, ev = tk?.every || { kind: "daily", time: "09:00", days: [0, 1, 2, 3, 4, 5, 6] };
+  const pad = n => String(n).padStart(2, "0"), dl = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const safe = { claude: "acceptEdits", codex: "auto", opencode: "auto", antigravity: "accept-edits" };
+  const modeOpts = e => MODES[e].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join("");
+  const bg = modal(`<h3 class="plain">${esc(tk ? L("Edit Scheduled Task", "编辑定时任务") : L("New Scheduled Task", "新建定时任务"))}</h3>
+    <div class="sc-form">
+      <label>${esc(L("Agent", "助手"))}<select class="ac-in" id="sf-eng">${ENGINES.filter(e => engOk(e, S.target)).map(e => `<option value="${e}" ${e === eng ? "selected" : ""}>${esc(ENG[e])}</option>`).join("")}</select></label>
+      <label>${esc(L("Permissions", "权限"))}<select class="ac-in" id="sf-mode"></select></label>
+      <label class="wide">${esc(L("Folder", "文件夹"))}<span class="sf-row"><input class="ac-in mono" id="sf-cwd" value="${esc(tk?.cwd ?? S.draft.cwd ?? "")}" placeholder="~/Projects/app" spellcheck="false"><button class="b" id="sf-pick">${esc(L("Choose…", "选择…"))}</button></span></label>
+      <label class="wide">${esc(L("Prompt", "提示"))}<textarea class="ac-in" id="sf-prompt" rows="4" placeholder="${esc(L("e.g. Summarize yesterday's commits and list anything risky", "例如：总结昨天的提交，列出有风险的改动"))}">${esc(tk?.prompt || "")}</textarea></label>
+      <label>${esc(L("Repeat", "重复"))}<select class="ac-in" id="sf-kind">
+        <option value="daily">${esc(L("Daily", "每天"))}</option><option value="interval">${esc(L("Every…", "每隔…"))}</option><option value="once">${esc(L("Once", "只一次"))}</option></select></label>
+      <label id="sf-k-daily">${esc(L("Time", "时间"))}<input class="ac-in" type="time" id="sf-time" value="${esc(ev.time || "09:00")}"></label>
+      <label id="sf-k-interval">${esc(L("Minutes", "分钟"))}<input class="ac-in" type="number" min="5" step="5" id="sf-min" value="${esc(ev.minutes || 60)}"></label>
+      <label id="sf-k-once">${esc(L("At", "时间"))}<input class="ac-in" type="datetime-local" id="sf-at" value="${dl(ev.at ? new Date(ev.at * 1000) : new Date(Date.now() + 3600e3))}"></label>
+      <div class="wide sf-days" id="sf-days">${SCHED_DAYS().map((d, i) => `<label class="sf-day"><input type="checkbox" value="${i}" ${!ev.days || ev.days.includes(i) ? "checked" : ""}><span>${esc(d)}</span></label>`).join("")}</div>
+      <label class="wide">${esc(L("Each Run", "每次运行"))}<select class="ac-in" id="sf-chat"><option value="new">${esc(L("Starts a new chat", "新开一个对话"))}</option><option value="same" ${tk?.chat === "same" ? "selected" : ""}>${esc(L("Continues the same chat", "接着同一个对话"))}</option></select></label>
+    </div>
+    <div class="acts"><button class="b" data-x>${t("cancel")}</button><button class="b primary" data-ok>${esc(tk ? L("Save", "保存") : L("Create Task", "创建任务"))}</button></div>`, "small sc-modal", L("Scheduled Task", "定时任务"));
+  const $b = id => bg.querySelector("#" + id);
+  const sync = () => {
+    const k = $b("sf-kind").value;
+    ["daily", "interval", "once"].forEach(x => { $b("sf-k-" + x).hidden = x !== k; });
+    $b("sf-days").hidden = k !== "daily";
+  };
+  const setModes = (e, cur) => { $b("sf-mode").innerHTML = modeOpts(e); $b("sf-mode").value = cur || safe[e]; };
+  setModes(eng, tk?.mode);
+  $b("sf-kind").value = ev.kind || "daily"; sync();
+  $b("sf-kind").onchange = sync;
+  $b("sf-eng").onchange = () => setModes($b("sf-eng").value);
+  $b("sf-pick").onclick = e => { e.preventDefault(); folderPicker($b("sf-pick"), p => { $b("sf-cwd").value = p || ""; }, L("Choose", "选择")); };
+  setTimeout(() => $b("sf-prompt").focus(), 30);
+  bg.onclick = async e => {
+    if (e.target.closest("[data-x]")) return bg._close();
+    if (!e.target.closest("[data-ok]")) return;
+    const k = $b("sf-kind").value, every = { kind: k };
+    if (k === "daily") { every.time = $b("sf-time").value || "09:00"; every.days = [...bg.querySelectorAll("#sf-days input:checked")].map(x => +x.value); if (!every.days.length) return toast(L("Pick at least one day", "至少选一天")); }
+    if (k === "interval") every.minutes = Math.max(5, +$b("sf-min").value || 60);
+    if (k === "once") { every.at = new Date($b("sf-at").value).getTime() / 1000; if (!(every.at > Date.now() / 1000)) return toast(L("Pick a time in the future", "请选一个将来的时间")); }
+    const body = { ...(tk ? { id: tk.id } : {}), target: S.target, engine: $b("sf-eng").value, mode: $b("sf-mode").value, cwd: $b("sf-cwd").value.trim(),
+                   prompt: $b("sf-prompt").value.trim(), every, chat: $b("sf-chat").value, ...(tk ? {} : { model: S.draft.model[$b("sf-eng").value], effort: S.draft.effort[$b("sf-eng").value] }) };
+    if (!body.prompt) return toast(L("Write what the agent should do", "请写下要助手做什么"));
+    try { await api("/schedules", body); bg._close(); done?.(); } catch (er) { toast(er.message); }
+  };
+}
+// 搜索消息内容（Claude / Codex 的对话记录，服务器在目标机器上用 agent_hist.py 搜）：结果列在侧栏筛选结果下面
+function msearchHtml(q) {
+  const m = S.msearch;
+  if (!m || m.q !== q || m.target !== S.target)
+    return `<button class="show-more msearch-b" data-msearch>${ic("i-search")}${esc(L(`Search Message Contents for “${q}”`, `在消息内容里搜“${q}”`))}</button>`;
+  let h = `<div class="sec">${esc(L("In Messages", "消息内容"))}</div>`;
+  if (m.loading) return h + `<div class="empty-note">${esc(t("loading"))}</div>`;
+  if (m.error) return h + `<div class="empty-note">${esc(m.error)}</div>`;
+  if (!m.items.length) return h + `<div class="empty-note">${esc(L("No messages match.", "没有消息包含这段文字。"))}</div>`;
+  return h + m.items.map((x, i) => `<button class="msr" data-msr="${i}" title="${esc((x.cwd || "") + "\n" + (x.title || ""))}">` +
+    `<span class="msr-t">${engIc(x.engine)}<span class="nm">${esc(x.title || L("Untitled", "无标题"))}</span><span class="when">${esc(ago(x.mtime))}</span></span>` +
+    `<span class="msr-s">${esc(x.snippet || "")}</span></button>`).join("");
+}
+async function msearch() {
+  const q = $("q").value.trim(), target = S.target;
+  S.msearch = { q, target, loading: true, items: [] }; renderSide();
+  try {
+    const r = await api(`/search?target=${encodeURIComponent(target)}&q=${encodeURIComponent(q)}`);
+    if (S.msearch?.q !== q) return;
+    S.msearch = { q, target, items: r.items || [] };
+  } catch (e) { if (S.msearch?.q === q) S.msearch = { q, target, items: [], error: e.message || String(e) }; }
+  renderSide();
+}
+async function openFound(x) {
+  if (!ENGINES.includes(x.engine)) return;
+  if (S.engine !== x.engine) { S.engine = x.engine; saveDraft(); await loadSidebar(true); render(); }
+  const d = S.side[sideKey(S.target, x.engine)];
+  const all = [...(d?.projects || []).flatMap(p => p.chats.flatMap(c => [c, ...(c.members || []).map(m => ({ ...c, ...m, members: null }))])), ...(d?.unfiled || [])];
+  const c = all.find(y => y.id === x.id && y.engine === x.engine);
+  openChat(c ? { ...c, direct: true } : { engine: x.engine, id: x.id, cwd: x.cwd, title: x.title, direct: true });
+}
 function openById(eng, id) {
   const d = S.side[sideKey(S.target, eng)];
   const all = [...(d?.projects || []).flatMap(p => p.chats.flatMap(c => [c, ...(c.members || []).map(m => ({ ...c, ...m, members: null }))])), ...(d?.unfiled || [])];
@@ -5849,7 +6232,7 @@ function openById(eng, id) {
   applyI18n();
   try { if (localStorage.getItem("spark-agents-panel") === "1" && !matchMedia("(max-width: 1199px)").matches) { $("app").classList.add("panel-on"); $("panel-btn").classList.add("on"); } } catch {}
   render();
-  loadTargets();
+  loadTargets(); loadSched();
   await loadSessions();
   const m = location.hash.match(/s=(\w+)/);
   if (m) { const s = S.sessions.find(x => x.id === m[1]); if (s) openSession(s); }

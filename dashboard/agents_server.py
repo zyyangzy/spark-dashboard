@@ -952,6 +952,8 @@ class CodexSession(Session):
             self.srv.respond(req["id"], codex_reply(req, body))
             self.emit({"type": "spark_permission_resolved", "request_id": rid, "decision": body.get("decision")})
             self.set_status("waiting" if self.pending else "running")
+            if body.get("decision") == "deny" and (body.get("message") or "").strip():  # 拒绝时附的理由：作为插话发给它
+                threading.Timer(0.5, lambda: self.send(body["message"].strip())).start()
         elif a == "interrupt":
             for rid in list(self.pending):
                 self.control({"action": "permission", "request_id": rid, "decision": "cancel"})
@@ -2249,6 +2251,8 @@ class AgySession(Session):
             self.pending.pop(rid, None)
             self.emit({"type": "spark_permission_resolved", "request_id": rid, "decision": body.get("decision") or oid})
             self.set_status("waiting" if self.pending else "running")
+            if (body.get("message") or "").strip():  # 拒绝时附的理由：作为插话发给它
+                threading.Timer(0.5, lambda: self.send(body["message"].strip())).start()
         elif a == "interrupt":
             for rid, m in list(self.pending.items()):
                 self.conn.respond(m["id"], {"outcome": {"outcome": "cancelled"}})
@@ -2453,6 +2457,11 @@ def new_session(body):
         codex_takeover(target, resume, acct)
     if not cwd:
         cwd = "~" if resume else new_unfiled_dir(target)
+    if body.get("worktree") and not resume:  # 在独立的 git worktree 里做：<仓库>.worktrees/<名字>，分支 spark/<名字>
+        wt = hist_json(target, "git", input=json.dumps({"op": "worktree_add", "cwd": cwd, "name": body.get("worktree_name") or ""}), timeout=180)
+        home = target_home(target)
+        cwd = short_path(wt["path"], home)
+        store_edit(PROJ_FILE, target, cwd, {"worktree_of": wt["repo"], "branch": wt["branch"]})
     s = ENGINES[engine](engine, target, cwd, model, mode, body.get("title") or "", effort)
     s.acct = acct
     s.ephemeral = bool(body.get("ephemeral")) and not resume
@@ -2933,6 +2942,8 @@ def project_groups(target, home, reg, cwds):
     规则：真实路径相同的是同一个项目；共享的项目把所有同名（不分大小写）的项目也并进来。
     代表路径：优先已登记且共享的、有名字的、已登记的路径。"""
     paths = {p for p in set(cwds) | set(reg) if p and not is_unfiled(p, home)}
+    wts = {p: short_path((reg.get(p) or {}).get("worktree_of"), home) for p in paths if (reg.get(p) or {}).get("worktree_of")}
+    paths |= set(wts.values())  # Spark 建的 worktree：并进它的仓库那一组
     real = real_paths(target, paths)
     parent = {p: p for p in paths}
 
@@ -2952,6 +2963,8 @@ def project_groups(target, home, reg, cwds):
     for ps in by_real.values():
         for p in ps[1:]:
             union(ps[0], p)
+    for w, r in wts.items():
+        union(r, w)
 
     def info():
         g = {}
@@ -2959,7 +2972,7 @@ def project_groups(target, home, reg, cwds):
             g.setdefault(find(p), []).append(p)
         out = {}
         for ms in g.values():
-            ms.sort(key=lambda p: (not (reg.get(p) or {}).get("shared"), not (reg.get(p) or {}).get("name"), p not in reg, len(p), p))
+            ms.sort(key=lambda p: (p in wts, not (reg.get(p) or {}).get("shared"), not (reg.get(p) or {}).get("name"), p not in reg, len(p), p))
             e = [reg.get(p) or {} for p in ms]
             name = next((x["name"] for x in e if x.get("name")), None)
             out[ms[0]] = {"members": ms, "name": name, "shared": any(x.get("shared") for x in e),
@@ -6492,12 +6505,172 @@ CODEX_DELTAS = {"item/agentMessage/delta", "item/reasoning/summaryTextDelta", "i
 DROP_KEYS = {"signature", "base64"}  # 页面不用：思考签名、截图的 base64
 
 
+# ---------------------------------------------------------------- 改动面板（git）、消息搜索、定时任务
+
+def git_call(target, cwd, op, **kw):
+    if not re.fullmatch(r"~?/?[\w./ +@-]{0,300}", cwd or "~"):
+        raise ValueError("invalid folder")
+    return hist_json(target, "git", input=json.dumps({"op": op, "cwd": cwd or "~", **kw}), timeout=200)
+
+
+def search_messages(target, q):
+    """在这台机器上 Claude（当前账户）和 Codex（当前账户）的对话记录里搜消息内容。"""
+    q = " ".join((q or "").split())[:200]
+    if len(q) < 2:
+        return {"items": []}
+    items, errors = [], []
+    for eng, tool in (("claude", "claude"), ("codex", "codex")):
+        try:
+            out = run_hist(target, "search", eng, q, timeout=60, acct=active_acct(eng, target), tool=tool)
+            line = next((x for x in reversed(out.splitlines()) if x.startswith("{")), "{}")
+            items += json.loads(line).get("items") or []
+        except Exception as e:
+            errors.append(f"{eng}: {e}")
+    home = target_home(target)
+    for it in items:
+        it["cwd"] = short_path(it.get("cwd") or "", home) if it.get("cwd") else it.get("cwd")
+    items.sort(key=lambda x: -(x.get("mtime") or 0))
+    return {"items": items[:80], "errors": errors}
+
+
+SCHED_FILE = os.path.join(STATE, "schedules.json")
+sched_lock = threading.Lock()
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def sched_next(t, after=None):
+    """下一次运行时间（本机时区）。every = {"kind": "interval", "minutes"} | {"kind": "daily", "time": "HH:MM", "days": [0-6]} | {"kind": "once", "at"}"""
+    now = after or time.time()
+    ev = t.get("every") or {}
+    k = ev.get("kind")
+    if k == "once":
+        at = float(ev.get("at") or 0)
+        return at if at > (t.get("last_run") or 0) else None
+    if k == "interval":
+        m = max(5, int(ev.get("minutes") or 60))
+        base = t.get("last_run") or t.get("created") or now
+        nxt = base + m * 60
+        return nxt if nxt > now - 60 else now
+    if k == "daily":
+        hh, mm = (int(x) for x in (ev.get("time") or "09:00").split(":"))
+        days = set(ev.get("days") or range(7))
+        lt = time.localtime(now)
+        for d in range(0, 8):
+            day = time.localtime(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + d, hh, mm, 0, 0, 0, -1)))
+            ts_ = time.mktime(day)
+            if ts_ > now and day.tm_wday in days:
+                return ts_
+    return None
+
+
+def sched_load():
+    return read_json(SCHED_FILE, [])
+
+
+def sched_save(items):
+    write_json(SCHED_FILE, items)
+
+
+def sched_public(t):
+    return {**t, "next_run": sched_next(t) if t.get("enabled", True) else None}
+
+
+def sched_edit(body):
+    with sched_lock:
+        items = sched_load()
+        t = next((x for x in items if x["id"] == body.get("id")), None) if body.get("id") else None
+        if not t:
+            t = {"id": uuid.uuid4().hex[:10], "created": time.time(), "enabled": True, "runs": []}
+            items.append(t)
+        for k in ("target", "engine", "account", "cwd", "model", "mode", "effort", "prompt", "title", "every", "chat", "enabled"):
+            if k in body:
+                t[k] = body[k]
+        if t.get("engine") not in ENGINES:
+            raise ValueError("choose an agent")
+        if not (t.get("prompt") or "").strip():
+            raise ValueError("write what the agent should do")
+        if (t.get("every") or {}).get("kind") not in ("interval", "daily", "once"):
+            raise ValueError("choose when it runs")
+        t["title"] = " ".join((t.get("title") or t["prompt"]).split())[:80]
+        t.setdefault("chat", "new")
+        sched_save(items)
+        return sched_public(t)
+
+
+def sched_remove(sid):
+    with sched_lock:
+        items = [x for x in sched_load() if x["id"] != sid]
+        sched_save(items)
+    return {"ok": True}
+
+
+def sched_run(sid, manual=False):
+    """运行一次：新开一个对话（或接着上次那个对话）发出提示。"""
+    with sched_lock:
+        items = sched_load()
+        t = next((x for x in items if x["id"] == sid), None)
+        if not t:
+            raise ValueError("no such scheduled task")
+        t["last_run"] = time.time()
+        sched_save(items)
+    body = {"engine": t["engine"], "target": t.get("target") or "local", "cwd": t.get("cwd") or "", "model": t.get("model"),
+            "mode": t.get("mode"), "effort": t.get("effort"), "title": t.get("title"), **({"account": t["account"]} if t.get("account") else {})}
+    if t.get("chat") == "same" and t.get("native_id"):
+        body["resume"] = t["native_id"]
+    rec = {"time": time.time(), "manual": manual}
+    try:
+        sm = new_session(body)
+        s = sessions.get(sm["id"])
+        _wait_idle(s, 300)
+        if s.status in ("disconnected", "error"):
+            raise RuntimeError(s.error or "could not start")
+        stamp = time.strftime("%Y-%m-%d %H:%M")
+        s.send(f"[Scheduled task · {stamp}] {t['prompt']}")
+        rec.update(ok=True, session=s.id)
+        for _ in range(240):  # Claude 的 id 在第一条消息之后才有
+            if s.native_id:
+                break
+            time.sleep(0.5)
+        if s.native_id:
+            rec["native_id"] = s.native_id
+    except Exception as e:
+        rec.update(ok=False, error=str(e)[-300:])
+    with sched_lock:
+        items = sched_load()
+        t = next((x for x in items if x["id"] == sid), None)
+        if t:
+            t["runs"] = (t.get("runs") or [])[-19:] + [rec]
+            if rec.get("native_id"):
+                t["native_id"] = rec["native_id"]
+            if (t.get("every") or {}).get("kind") == "once" and not manual:
+                t["enabled"] = False
+            sched_save(items)
+    return rec
+
+
+def sched_loop():
+    """每 20 秒看一次到点的任务；服务停着时错过的，启动后补跑一次。"""
+    time.sleep(15)
+    while True:
+        try:
+            now = time.time()
+            for t in sched_load():
+                if not t.get("enabled", True):
+                    continue
+                nxt = sched_next(t, after=t.get("last_run") or t.get("created"))
+                if nxt and nxt <= now:
+                    threading.Thread(target=sched_run, args=(t["id"],), daemon=True).start()
+        except Exception:
+            pass
+        time.sleep(20)
+
+
 def _clip(v, key=""):
     if isinstance(v, str):
         if key in DROP_KEYS and len(v) > 256:
             return ""
-        if len(v) > 2048 and (v.startswith("data:") or key == "data"):  # 图片（页面只显示 [image]）
-            return ""
+        if v.startswith("data:") or key == "data":  # 图片：不截断（截断就坏了）；很大的重放时不发（页面显示 [image]）
+            return "" if len(v) > 1_500_000 else v
         if len(v) <= REPLAY_STR_MAX:
             return v
         head, tail = v[:REPLAY_STR_MAX * 2 // 3], v[-REPLAY_STR_MAX // 3:]
@@ -6653,6 +6826,14 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/agents/api/accounts/login":
                 j = LoginJob.jobs.get(q.get("id", ""))
                 self._json(j.summary() if j else {"error": "no such sign-in"}, 200 if j else 404)
+            elif p == "/agents/api/git":
+                self._json(git_call(q.get("target", "local"), q.get("cwd", "~"), "status"))
+            elif p == "/agents/api/git/diff":
+                self._json(git_call(q.get("target", "local"), q.get("cwd", "~"), "diff", file=q.get("file", "")))
+            elif p == "/agents/api/search":
+                self._json(search_messages(q.get("target", "local"), q.get("q", "")))
+            elif p == "/agents/api/schedules":
+                self._json([sched_public(t) for t in sched_load() if not q.get("target") or (t.get("target") or "local") == q["target"]])
             elif p == "/agents/api/files":
                 self._json(list_files(q.get("target", "local"), q.get("cwd", "~")))
             elif p == "/agents/api/dirs":
@@ -6763,6 +6944,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(delete_history(t, e, body.get("id"), self._acct(body, e, t)))
             if p in ("/agents/api/projects/rename", "/agents/api/projects/add", "/agents/api/projects/remove", "/agents/api/projects/share"):
                 return self._json(project_edit(body, p.rsplit("/", 1)[1]))
+            if p == "/agents/api/git":
+                return self._json(git_call(body.get("target") or "local", body.get("cwd") or "~", body.get("op"),
+                                           **{k: body[k] for k in ("files", "message", "all", "force", "delete_branch") if k in body}))
+            if p == "/agents/api/schedules":
+                return self._json(sched_edit(body))
+            if m := re.fullmatch(r"/agents/api/schedules/(\w+)/(delete|run)", p):
+                if m.group(2) == "delete":
+                    return self._json(sched_remove(m.group(1)))
+                threading.Thread(target=sched_run, args=(m.group(1), True), daemon=True).start()
+                return self._json({"ok": True})
             if p == "/agents/api/chats/move":
                 return self._json(chat_move(body))
             if p == "/agents/api/chats/handoff":
@@ -6870,5 +7061,6 @@ if __name__ == "__main__":
     jobs_restore()
     threading.Thread(target=ephemeral_reaper, daemon=True).start()
     trk_restore()
+    threading.Thread(target=sched_loop, daemon=True).start()
     ThreadingHTTPServer.daemon_threads = True
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

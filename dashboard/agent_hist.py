@@ -19,6 +19,8 @@
   agent_hist.py files <目录>               目录下的文件（@ 引用的补全用）：{"root", "files", "truncated"}
   agent_hist.py forkpoint <id> <序号>      stdin 是那条用户消息的原文：从它之前分叉要用的 {"parent", "uuid", "index"}
   agent_hist.py read <id> [--upto <uuid>]  同 read，只读到这条用户消息之前（分叉出来的对话显示的历史）
+  agent_hist.py git                        stdin {"op", "cwd", ...}：改动面板的 git 操作（见 git_op）
+  agent_hist.py search <claude|codex|all> <词>   在 Claude / Codex 的对话记录里搜消息内容：[{engine, id, cwd, title, snippet, mtime}]
 """
 import glob, hashlib, json, os, re, shutil, subprocess, sys, time
 
@@ -727,6 +729,250 @@ def fork_point(path, index, text):
     return {"uuid": ps[i][0], "parent": ps[i][1] if i > 0 else None, "index": i}
 
 
+
+def _git(cwd, *args, timeout=60, check=True, input=None):
+    r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, errors="replace", timeout=timeout, input=input,
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
+    if check and r.returncode:
+        raise RuntimeError((r.stderr or r.stdout).strip()[-600:] or f"git {args[0]} failed")
+    return r.stdout
+
+
+def _safe_rel(root, f):
+    p = os.path.realpath(os.path.join(root, f))
+    if p != root and not p.startswith(root + os.sep):
+        raise RuntimeError(f"{f} is outside the repository")
+    return os.path.relpath(p, root)
+
+
+def git_status(cwd):
+    try:
+        root = _git(cwd, "rev-parse", "--show-toplevel").strip()
+    except (RuntimeError, OSError):
+        return {"repo": False}
+    out = _git(root, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
+    br, up, ahead, behind, files = None, None, 0, 0, []
+    parts = out.split("\0")
+    i = 0
+    while i < len(parts):
+        x = parts[i]
+        i += 1
+        if not x:
+            continue
+        if x.startswith("# branch.head "):
+            br = x[14:]
+        elif x.startswith("# branch.upstream "):
+            up = x[18:]
+        elif x.startswith("# branch.ab "):
+            a, b = x[12:].split()
+            ahead, behind = int(a), -int(b)
+        elif x[0] == "1":
+            f = x.split(" ", 8)
+            files.append({"path": f[8], "x": f[1][0], "y": f[1][1]})
+        elif x[0] == "2":
+            f = x.split(" ", 9)
+            files.append({"path": f[9], "x": f[1][0], "y": f[1][1], "from": parts[i]})
+            i += 1
+        elif x[0] == "u":
+            f = x.split(" ", 10)
+            files.append({"path": f[10], "x": "U", "y": "U", "conflict": True})
+        elif x[0] == "?":
+            files.append({"path": x[2:], "x": "?", "y": "?", "untracked": True})
+    nums = {}
+    for args in (("diff", "--numstat", "-z"), ("diff", "--cached", "--numstat", "-z")):
+        try:
+            for line in _git(root, *args).split("\0"):
+                f = line.split("\t")
+                if len(f) == 3 and f[2]:
+                    a, d = nums.get(f[2], (0, 0))
+                    nums[f[2]] = (a + (int(f[0]) if f[0].isdigit() else 0), d + (int(f[1]) if f[1].isdigit() else 0))
+        except RuntimeError:
+            pass
+    for f in files:
+        f["add"], f["del"] = nums.get(f["path"], (0, 0))
+        f["staged"] = f["x"] not in (".", "?", "U")
+        f["unstaged"] = f["y"] not in (".",)
+        if f.get("untracked"):
+            try:
+                with open(os.path.join(root, f["path"]), errors="replace") as fh:
+                    f["add"] = sum(1 for _ in fh)
+            except OSError:
+                pass
+    gd, cd = _git(root, "rev-parse", "--git-dir").strip(), _git(root, "rev-parse", "--git-common-dir").strip()
+    wt = os.path.realpath(os.path.join(root, gd)) != os.path.realpath(os.path.join(root, cd))
+    main = os.path.dirname(os.path.realpath(os.path.join(root, cd))) if wt else root
+    remotes = [x for x in _git(root, "remote").split() if x]
+    last = _git(root, "log", "-1", "--format=%h %s", check=False).strip()
+    return {"repo": True, "root": root, "branch": br, "upstream": up, "ahead": ahead, "behind": behind, "files": files[:2000],
+            "worktree": wt, "main": main, "remotes": remotes, "last": last,
+            "main_branch": _git(main, "rev-parse", "--abbrev-ref", "HEAD", check=False).strip() if wt else None}
+
+
+def git_diff(root, f):
+    rel = _safe_rel(root, f)
+    tracked = _git(root, "ls-files", "--error-unmatch", "--", rel, check=False).strip()
+    has_head = _git(root, "rev-parse", "--verify", "-q", "HEAD", check=False).strip()
+    if tracked:
+        d = _git(root, "diff", *(["HEAD"] if has_head else ["--cached"]), "--", rel, check=False)
+    else:
+        r = subprocess.run(["git", "-C", root, "diff", "--no-index", "--", "/dev/null", rel], capture_output=True, text=True, errors="replace", timeout=60)
+        d = r.stdout
+    return {"path": rel, "diff": d[:400000], "truncated": len(d) > 400000}
+
+
+def worktree_include(repo, dest):
+    """.worktreeinclude 里列出的（被 git 忽略的）文件复制到新 worktree，如 .env。"""
+    inc = os.path.join(repo, ".worktreeinclude")
+    if not os.path.isfile(inc):
+        return []
+    done = []
+    with open(inc) as f:
+        pats = [x.strip() for x in f if x.strip() and not x.startswith("#")]
+    for pat in pats:
+        for src in glob.glob(os.path.join(repo, pat), recursive=True):
+            if os.path.isfile(src):
+                rel = os.path.relpath(src, repo)
+                dst = os.path.join(dest, rel)
+                if not os.path.exists(dst):
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    shutil.copy2(src, dst)
+                    done.append(rel)
+    return done
+
+
+def git_op(req):
+    op, cwd = req.get("op"), os.path.expanduser(req.get("cwd") or "~")
+    if op == "status":
+        return git_status(cwd)
+    root = _git(cwd, "rev-parse", "--show-toplevel").strip()
+    files = [_safe_rel(root, f) for f in req.get("files") or []]
+    if op == "diff":
+        return git_diff(root, req["file"])
+    if op == "stage":
+        _git(root, "add", "-A", "--", *(files or ["."]))
+    elif op == "unstage":
+        if _git(root, "rev-parse", "--verify", "-q", "HEAD", check=False).strip():
+            _git(root, "restore", "--staged", "--", *(files or ["."]))
+        else:
+            _git(root, "rm", "-r", "--cached", "-q", "--", *(files or ["."]))
+    elif op == "revert":  # 丢弃改动：跟踪的文件回到 HEAD，未跟踪的删除
+        if not files:
+            raise RuntimeError("choose the files to discard")
+        untracked = set(_git(root, "ls-files", "--others", "--exclude-standard", "-z", "--", *files).split("\0")) - {""}
+        tracked = [f for f in files if f not in untracked]
+        if tracked:
+            if _git(root, "rev-parse", "--verify", "-q", "HEAD", check=False).strip():
+                _git(root, "restore", "--staged", "--worktree", "--source=HEAD", "--", *tracked)
+            else:
+                _git(root, "rm", "-r", "--cached", "-q", "--", *tracked)
+        for f in untracked:
+            p = os.path.join(root, f)
+            if os.path.isdir(p) and not os.path.islink(p):
+                shutil.rmtree(p)
+            elif os.path.lexists(p):
+                os.remove(p)
+    elif op == "commit":
+        msg = (req.get("message") or "").strip()
+        if not msg:
+            raise RuntimeError("write a commit message")
+        if req.get("all"):
+            _git(root, "add", "-A")
+        _git(root, "commit", "-q", "-F", "-", input=msg)
+    elif op == "push":
+        st = git_status(root)
+        if not st["remotes"]:
+            raise RuntimeError("this repository has no remote")
+        if st["upstream"]:
+            _git(root, "push", timeout=180)
+        else:
+            _git(root, "push", "-u", st["remotes"][0], "HEAD", timeout=180)
+    elif op == "worktree_add":  # 新对话的独立 worktree：<仓库>.worktrees/<名字>，分支 spark/<名字>
+        name = re.sub(r"[^\w.-]+", "-", req.get("name") or time.strftime("%m%d-%H%M%S")).strip(".-")[:50] or "chat"
+        base = os.path.join(os.path.dirname(root), os.path.basename(root) + ".worktrees")
+        path, n = os.path.join(base, name), 2
+        while os.path.exists(path):
+            path = os.path.join(base, f"{name}-{n}")
+            n += 1
+        branch = "spark/" + os.path.basename(path)
+        os.makedirs(base, exist_ok=True)
+        _git(root, "worktree", "add", "-q", "-b", branch, path, "HEAD", timeout=120)
+        return {"path": path, "branch": branch, "repo": root, "copied": worktree_include(root, path)}
+    elif op == "worktree_remove":
+        st = git_status(root)
+        if not st["worktree"]:
+            raise RuntimeError("this folder is not a Spark worktree")
+        _git(st["main"], "worktree", "remove", *(["--force"] if req.get("force") else []), root, timeout=120)
+        if req.get("delete_branch") and st["branch"] and st["branch"].startswith("spark/"):
+            _git(st["main"], "branch", "-D", st["branch"], check=False)
+        return {"ok": True, "main": st["main"]}
+    elif op == "merge":  # worktree 的分支并回主工作区当前的分支
+        st = git_status(root)
+        if not st["worktree"]:
+            raise RuntimeError("this folder is not a worktree")
+        if any(not f.get("untracked") for f in st["files"]):
+            raise RuntimeError("commit or discard the changes in this worktree first")
+        r = subprocess.run(["git", "-C", st["main"], "merge", "--no-edit", st["branch"]], capture_output=True, text=True, errors="replace", timeout=120)
+        if r.returncode:
+            subprocess.run(["git", "-C", st["main"], "merge", "--abort"], capture_output=True, timeout=60)
+            raise RuntimeError((r.stdout + r.stderr).strip()[-600:])
+        return {"ok": True, "out": r.stdout.strip()[-600:], "main": st["main"], "into": st["main_branch"]}
+    else:
+        raise RuntimeError(f"unknown git op {op}")
+    return git_status(root)
+
+
+def search_chats(q, engines=("claude", "codex"), limit=60):
+    """在 Claude（~/.claude/projects）和 Codex（~/.codex/sessions）的记录里找包含 q 的用户 / 助手消息（不分大小写）。"""
+    ql, out = q.lower(), []
+    cands = [("claude", p) for p in glob.glob(os.path.join(ROOT, "*", "*.jsonl"))] if "claude" in engines else []
+    xroot = os.path.join(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"), "sessions")
+    if "codex" in engines:
+        cands += [("codex", p) for p in glob.glob(os.path.join(xroot, "**", "rollout-*.jsonl"), recursive=True)]
+    cands.sort(key=lambda x: os.path.getmtime(x[1]), reverse=True)
+    t0 = time.time()
+    for eng, p in cands[:3000]:
+        if time.time() - t0 > 20 or len(out) >= limit:
+            break
+        try:
+            with open(p, "rb") as f:
+                data = f.read()
+        except OSError:
+            continue
+        if ql.encode() not in data.lower():
+            continue
+        cwd = title = sid = snip = None
+        for line in data.decode(errors="replace").splitlines():
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if eng == "claude":
+                cwd = cwd or d.get("cwd")
+                if d.get("type") not in ("user", "assistant") or d.get("isSidechain") or d.get("isMeta"):
+                    continue
+                c = (d.get("message") or {}).get("content")
+                text = c if isinstance(c, str) else "\n".join(x.get("text", "") for x in c or [] if isinstance(x, dict) and x.get("type") == "text")
+                if d["type"] == "user" and not title and real_prompt(text):
+                    title = " ".join(text.split())[:120]
+                sid = os.path.basename(p)[:-6]
+            else:
+                pl = d.get("payload") or {}
+                if d.get("type") == "session_meta":
+                    sid, cwd = pl.get("id"), pl.get("cwd")
+                    continue
+                if pl.get("type") != "message" or pl.get("role") not in ("user", "assistant"):
+                    continue
+                text = "\n".join(x.get("text", "") for x in pl.get("content") or [] if isinstance(x, dict))
+                if pl["role"] == "user" and not title and text.strip() and not text.lstrip().startswith("<"):
+                    title = " ".join(text.split())[:120]
+            if not snip and text and ql in text.lower():
+                k = text.lower().index(ql)
+                snip = " ".join(text[max(0, k - 80):k + len(q) + 120].split())
+        if snip and sid:
+            out.append({"engine": eng, "id": sid, "cwd": cwd, "title": title, "snippet": snip, "mtime": os.path.getmtime(p)})
+    return out
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
     files = glob.glob(os.path.join(ROOT, "*", "*.jsonl"))
@@ -824,6 +1070,13 @@ def main():
             print(json.dumps(list_files(sys.argv[2])))
         except OSError as e:
             print(json.dumps({"error": str(e)}))
+    elif cmd == "git":
+        try:
+            print(json.dumps(git_op(json.loads(sys.stdin.read() or "{}"))))
+        except (RuntimeError, OSError, subprocess.SubprocessError, KeyError) as e:
+            print(json.dumps({"error": str(e)[-600:]}))
+    elif cmd == "search":
+        print(json.dumps({"items": search_chats(" ".join(sys.argv[3:]), (sys.argv[2],) if sys.argv[2] != "all" else ("claude", "codex"))}))
     elif cmd == "forkpoint":
         path = next((p for p in files if os.path.basename(p) == sys.argv[2] + ".jsonl"), None)
         print(json.dumps(fork_point(path, int(sys.argv[3]), sys.stdin.read()) if path else {"error": "conversation not found"}))
