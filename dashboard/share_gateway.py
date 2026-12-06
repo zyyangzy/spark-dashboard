@@ -165,7 +165,7 @@ def allowed(perms, method, path, body=None):
             return False
         if path in MANAGE_GET:
             return "manage" in perms
-        return path == "/" or path.startswith("/api/") or path in ("/favicon.ico",)
+        return path == "/" or path.startswith("/api/") or path in ("/favicon.ico", "/glass_gl.js")
     if method == "POST" and "manage" in perms and path in MANAGE_POST:
         if path == "/api/docker/action":  # 只允许启停已有容器，不能删除
             try:
@@ -328,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
         if link.get("pw"):
             cookies = dict(c.strip().split("=", 1) for c in (self.headers.get("Cookie") or "").split(";") if "=" in c)
             if not hmac.compare_digest(cookies.get(ck, ""), cookie_value(link)):
-                return self.send_bytes(401, page("Open from the dashboard", "Open this service from the shared Spark dashboard (Quick actions)."))
+                return self.send_bytes(401, page("Open from the dashboard", "Open this service from the shared Spark dashboard (Quick Actions)."))
         record(link["id"], self.client_ip())
         body = None
         if self.command in ("POST", "PUT", "PATCH", "DELETE"):

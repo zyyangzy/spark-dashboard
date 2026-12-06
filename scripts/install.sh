@@ -26,7 +26,7 @@ need codex "optional: Codex in the Agents tab / Spark Agents"
 
 echo "==> Installing the dashboard to $SPARK/dashboard"
 mkdir -p "$SPARK/dashboard" "$CONF" "$UNITS" "$HOME/notebooks"
-install -m644 "$REPO"/dashboard/*.py "$REPO"/dashboard/*.html "$SPARK/dashboard/"
+install -m644 "$REPO"/dashboard/*.py "$REPO"/dashboard/*.html "$REPO"/dashboard/glass_gl.js "$SPARK/dashboard/"
 install -m755 "$REPO"/dashboard/agent-launch.sh "$SPARK/dashboard/"
 [ -f "$CONF/Caddyfile" ] || install -m644 "$REPO/deploy/caddy/Caddyfile" "$CONF/Caddyfile"
 for t in jupyter_token vscode_token opencode_token; do

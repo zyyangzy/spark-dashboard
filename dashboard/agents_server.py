@@ -37,6 +37,28 @@ CODEX_MODES = {"read-only": ("on-request", "read-only"), "auto": ("on-request", 
                "full-access": ("never", "danger-full-access")}
 
 
+def send_static(h, path, ctype):
+    """静态文件（两页共用的 glass_gl.js）：带 ETag 的协商缓存——浏览器每次用 If-None-Match 问一下，没变就回 304，
+    部署新版本后马上生效（页面本身是 no-store）。"""
+    st = os.stat(path)
+    etag = f'"{int(st.st_mtime_ns):x}-{st.st_size:x}"'
+    if h.headers.get("If-None-Match") == etag:
+        h.send_response(304)
+        h.send_header("ETag", etag)
+        h.send_header("Cache-Control", "no-cache")
+        h.end_headers()
+        return
+    with open(path, "rb") as f:
+        body = f.read()
+    h.send_response(200)
+    h.send_header("Content-Type", ctype)
+    h.send_header("Content-Length", str(len(body)))
+    h.send_header("ETag", etag)
+    h.send_header("Cache-Control", "no-cache")
+    h.end_headers()
+    h.wfile.write(body)
+
+
 def read_json(path, default):
     try:
         with open(path) as f:
@@ -6304,6 +6326,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body)
+            elif p == "/agents/glass_gl.js":
+                send_static(self, os.path.join(HERE, "glass_gl.js"), "text/javascript; charset=utf-8")
             elif p == "/agents/api/sessions":
                 self._json(sorted((s.summary() for s in live_sessions() if q.get("all") == "1" or not s.ephemeral), key=lambda x: -x["updated"]))
             elif p == "/agents/api/history":

@@ -21,7 +21,7 @@
      中性色取自 Apple 系统色（systemGray / label 层级），文字色在对应底色上均 ≥ 4.5:1。
      蓝色 = 可交互（按钮、链接、选中）；绿色 = 状态（运行中、在线）；品牌绿只留给 logo。 */
   :root, [data-theme="light"] {
-    --bg: #f5f5f7; --header: rgba(245,245,247,.72); --card: #ffffff; --sunken: #f5f5f7; --side: rgba(242,242,246,.85);
+    --header: rgba(245,245,247,.72); --card: #ffffff; --sunken: #f5f5f7; --side: rgba(242,242,246,.85);
     --elev: #ffffff; --fill: rgba(118,118,128,.12); --fill-2: rgba(118,118,128,.08); --hover: rgba(0,0,0,.045);
     --text: #1d1d1f; --muted: #636368; --faint: #636368; --line: rgba(60,60,67,.12); --line-strong: rgba(60,60,67,.22);
     --accent: #0071e3; --on-accent: #ffffff; --accent-ink: #0066cc; --accent-soft: rgba(0,113,227,.1);
@@ -33,9 +33,22 @@
     --chip: rgba(118,118,128,.12); --focus: rgba(0,113,227,.5); --seg-on: #ffffff;
     --seg-gpu: #0071e3; --seg-gpu2: #64a8f0; --seg-other: #8e8e93; --seg-cache: #d1d1d6;
     --brand: linear-gradient(145deg, #8fd11a, #5a9a00);
+    --glass: rgba(255,255,255,.7); --edge-fade: rgba(245,245,247,.5);
+    --glass-thick: rgba(250,250,252,.82); --glass-fx: blur(24px) saturate(1.4); --glass-edge: inset 0 0 0 .5px rgba(255,255,255,.8), inset 0 1px 0 rgba(255,255,255,.95), 0 0 0 .5px rgba(0,0,0,.08); --glass-shadow: 0 8px 30px rgba(0,0,0,.1), 0 1px 3px rgba(0,0,0,.05); --glass-sel: rgba(0,0,0,.06);
+    --lg-tint: rgba(255,255,255,.38); --lg-rim: rgba(255,255,255,1); --lg-inner: inset 0 1px 0 rgba(255,255,255,.75), inset 0 0 0 .5px rgba(255,255,255,.35), inset 0 -10px 24px -12px rgba(255,255,255,.55); --lg-drop: 0 0 0 .5px rgba(0,0,0,.06), 0 6px 22px rgba(0,0,0,.1), 0 1px 3px rgba(0,0,0,.06); --lg-glow: rgba(255,255,255,.55);
+    --lg-tint-thick: rgba(255,255,255,.68); --lg-rim-2: rgba(255,255,255,.55); --lg-rim-dim: rgba(255,255,255,.08);
+    --amb-1: rgba(0,113,227,.26); --amb-2: rgba(48,209,160,.2); --amb-3: rgba(175,82,222,.2); --amb-4: rgba(255,149,0,.13); --pane: rgba(255,255,255,.52);
+    --pane-fx: blur(44px) saturate(1.9); --pane-shadow: 0 0 0 .5px rgba(30,40,70,.07), 0 18px 50px -12px rgba(30,40,90,.22), 0 2px 6px rgba(30,40,90,.06);
+    --bg: #eceef4; --top-fade: rgba(236,238,244,.88);
+    --depth-in: inset 0 1px 0 rgba(255,255,255,.95), inset 0 0 0 1px rgba(255,255,255,.28), inset 0 0 22px rgba(255,255,255,.38),
+                inset 0 -1px 0 rgba(20,30,70,.05), inset 0 -22px 34px -28px rgba(20,30,90,.22); --depth-out: 0 0 0 .5px rgba(20,30,60,.09), 0 1px 2px rgba(20,30,60,.06), 0 8px 18px -6px rgba(20,30,60,.12), 0 32px 72px -22px rgba(20,30,90,.3); --sheen: radial-gradient(130% 70% at 0% 0%, rgba(255,255,255,.5), transparent 55%), linear-gradient(180deg, rgba(255,255,255,.22), transparent 38%, transparent 75%, rgba(20,30,90,.03));
+    --depth-out-sm: 0 0 0 .5px rgba(20,30,60,.08), 0 1px 2px rgba(20,30,60,.06), 0 10px 26px -10px rgba(20,30,90,.24);
+    --drawer: rgba(247,247,249,.9);
+    --drawer-scrim: rgba(0,0,0,.06); --drawer-w: min(440px, 100vw);
+    --st-g: #34c759; --st-r: #ff3b30; --st-n: #aeaeb2;
   }
   [data-theme="dark"] {
-    --bg: #000000; --header: rgba(22,22,23,.72); --card: #1c1c1e; --sunken: #2c2c2e; --side: rgba(28,28,30,.82);
+    --header: rgba(22,22,23,.72); --card: #1c1c1e; --sunken: #2c2c2e; --side: rgba(28,28,30,.82);
     --elev: #2c2c2e; --fill: rgba(118,118,128,.24); --fill-2: rgba(118,118,128,.16); --hover: rgba(255,255,255,.06);
     --text: #f5f5f7; --muted: #a1a1a6; --faint: #a1a1a6; --line: rgba(255,255,255,.09); --line-strong: rgba(255,255,255,.16);
     --accent: #0071e3; --on-accent: #ffffff; --accent-ink: #409cff; --accent-soft: rgba(10,132,255,.18);
@@ -47,115 +60,97 @@
     --chip: rgba(118,118,128,.24); --focus: rgba(64,156,255,.6); --seg-on: #636366;
     --seg-gpu: #0a84ff; --seg-gpu2: #5ea9ff; --seg-other: #98989d; --seg-cache: #48484a;
     --brand: linear-gradient(145deg, #8fd11a, #5a9a00);
+    --glass: rgba(44,44,48,.62); --edge-fade: rgba(0,0,0,.45);
+    --glass-thick: rgba(30,30,33,.8); --glass-fx: blur(24px) saturate(1.4); --glass-edge: inset 0 0 0 .5px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.1), 0 0 0 .5px rgba(0,0,0,.5); --glass-shadow: 0 10px 36px rgba(0,0,0,.5); --glass-sel: rgba(255,255,255,.1);
+    --lg-tint: rgba(40,40,46,.34); --lg-rim: rgba(255,255,255,.55); --lg-inner: inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 .5px rgba(255,255,255,.08), inset 0 -10px 24px -14px rgba(255,255,255,.12); --lg-drop: 0 0 0 .5px rgba(0,0,0,.6), 0 10px 30px rgba(0,0,0,.45); --lg-glow: rgba(255,255,255,.16);
+    --lg-tint-thick: rgba(30,30,34,.62); --lg-rim-2: rgba(255,255,255,.2); --lg-rim-dim: rgba(255,255,255,.03);
+    --pane: rgba(40,42,50,.48);
+    --pane-fx: blur(44px) saturate(1.7); --pane-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 20px 60px -10px rgba(0,0,0,.6);
+    --bg: #0b0c11; --top-fade: rgba(11,12,17,.85); --amb-1: rgba(10,132,255,.34); --amb-2: rgba(48,209,160,.18); --amb-3: rgba(191,90,242,.3); --amb-4: rgba(255,159,10,.12);
+    --depth-in: inset 0 1px 0 rgba(255,255,255,.2), inset 0 0 0 1px rgba(255,255,255,.05), inset 0 0 26px rgba(255,255,255,.045),
+                inset 0 -1px 0 rgba(0,0,0,.45), inset 0 -24px 34px -26px rgba(0,0,0,.55); --depth-out: 0 0 0 .5px rgba(0,0,0,.75), 0 2px 4px rgba(0,0,0,.3), 0 12px 28px -8px rgba(0,0,0,.5), 0 40px 90px -26px rgba(0,0,0,.75); --sheen: radial-gradient(130% 70% at 0% 0%, rgba(255,255,255,.085), transparent 55%), linear-gradient(180deg, rgba(255,255,255,.05), transparent 35%, transparent 75%, rgba(0,0,0,.12));
+    --depth-out-sm: 0 0 0 .5px rgba(0,0,0,.7), 0 2px 4px rgba(0,0,0,.3), 0 14px 32px -12px rgba(0,0,0,.6);
+    --drawer: rgba(12,12,14,.86);
+    --drawer-scrim: rgba(0,0,0,.28);
+    --st-g: #30d158; --st-r: #ff453a; --st-n: #636366;
   }
   @media (prefers-contrast: more) {
-    :root, [data-theme="light"] { --muted: #48484d; --faint: #48484d; --line: rgba(60,60,67,.3); --line-strong: rgba(60,60,67,.5); --fill: rgba(118,118,128,.22); }
-    [data-theme="dark"] { --muted: #c7c7cc; --faint: #c7c7cc; --line: rgba(255,255,255,.22); --line-strong: rgba(255,255,255,.36); }
+    :root, [data-theme="light"] { --muted: #48484d; --faint: #48484d; --line: rgba(60,60,67,.3); --line-strong: rgba(60,60,67,.5); --fill: rgba(118,118,128,.22); --glass: rgba(255,255,255,.94); --glass-thick: rgba(255,255,255,.97); --glass-edge: 0 0 0 1px rgba(0,0,0,.35); --lg-tint: rgba(255,255,255,.92); --lg-rim: rgba(0,0,0,.45); --lg-tint-thick: rgba(255,255,255,.96); --lg-rim-2: rgba(0,0,0,.45); --lg-rim-dim: rgba(0,0,0,.45); --pane: rgba(255,255,255,.95); }
+    [data-theme="dark"] { --muted: #c7c7cc; --faint: #c7c7cc; --line: rgba(255,255,255,.22); --line-strong: rgba(255,255,255,.36); --glass: rgba(28,28,30,.95); --glass-thick: rgba(28,28,30,.97); --glass-edge: 0 0 0 1px rgba(255,255,255,.4); --lg-tint: rgba(28,28,30,.94); --lg-rim: rgba(255,255,255,.5); --lg-tint-thick: rgba(28,28,30,.97); --lg-rim-2: rgba(255,255,255,.5); --lg-rim-dim: rgba(255,255,255,.5); --pane: rgba(28,28,30,.96); }
   }
-  * { box-sizing: border-box; }
-  html { color-scheme: light; } [data-theme="dark"] { color-scheme: dark; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 "Ubuntu", "Inter", system-ui, sans-serif;
-         -webkit-font-smoothing: antialiased; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  html { color-scheme: light; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; } [data-theme="dark"] { color-scheme: dark; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         -webkit-font-smoothing: antialiased; letter-spacing: -.003em; text-rendering: optimizeLegibility; isolation: isolate; }
   a { color: inherit; }
-  svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8;
-          stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
+  svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
+          stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; stroke-width: 1.7; }
 
   /* ---------- 顶栏 ---------- */
-  header.top { position: sticky; top: 0; z-index: 10; background: var(--header); backdrop-filter: blur(12px);
-               border-bottom: 1px solid var(--line); }
-  .top-in { max-width: 1480px; margin: 0 auto; display: flex; align-items: center; gap: 10px 24px; flex-wrap: wrap;
-            padding: 12px 24px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; white-space: nowrap; }
-  .brand .logo { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); display: grid; place-items: center; }
-  .brand .logo::after { content: ""; width: 8px; height: 8px; background: #fff; border-radius: 2px; }
-  .brand small { font-weight: 400; color: var(--muted); font-size: 13px; }
-  nav.tabs { display: flex; gap: 2px; padding: 3px; background: var(--chip); border-radius: 10px; }
-  nav.tabs button { background: none; border: 0; color: var(--muted); font: inherit; font-weight: 600; font-size: 13px;
-                    padding: 6px 14px; border-radius: 8px; cursor: pointer; }
-  nav.tabs button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  header.top { position: sticky; top: 0; z-index: 10; }
+  .top-in { margin: 0 auto; display: flex; align-items: center; }
+  nav.tabs { display: flex; }
+  nav.tabs button { border: 0; font: inherit; cursor: pointer; }
   .grow { flex: 1; }
-  .meta { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tools { display: flex; gap: 6px; }
-  .icon-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 8px;
-              border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 13px;
-              font-weight: 600; cursor: pointer; }
+  .icon-btn { display: inline-flex; align-items: center; gap: 6px;
+              color: var(--text); font: inherit; font-size: 13px;
+              cursor: pointer; }
   .icon-btn:hover { border-color: var(--line-strong); }
 
-  main { max-width: 1480px; margin: 0 auto; padding: 20px 24px 48px; }
+  main { margin: 0 auto; }
   .page { display: none; } .page.on { display: block; }
 
   /* ---------- 卡片网格：同一行等高 ---------- */
-  .row { display: grid; gap: 16px; margin-bottom: 16px; }
+  .row { display: grid; }
   .row.c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .row.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   @media (max-width: 1180px) { .row.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 680px) { .row.c4, .row.c2 { grid-template-columns: 1fr; }
-                              .top-in, main { padding-left: 16px; padding-right: 16px; } .meta { display: none; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px;
-          box-shadow: var(--shadow); display: flex; flex-direction: column; min-width: 0; }
+                              .meta { display: none; } }
+  .card { display: flex; flex-direction: column; min-width: 0; }
   .card + .card { margin-top: 0; }
-  .stack > .card { margin-bottom: 16px; }
-  .card-h { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; min-height: 28px; }
-  .card-h h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 8px; }
-  .card-h h2 svg { color: var(--faint); }
-  .row.c4 .card { min-height: 268px; }
-  .row.c4.short .card { min-height: 300px; }
+  .card-h { display: flex; align-items: center; gap: 8px; }
+  .card-h h2 { margin: 0; display: flex; align-items: center; }
 
-  .big { font-size: 32px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
-  .big small { font-size: 14px; color: var(--muted); font-weight: 400; letter-spacing: 0; margin-left: 2px; }
-  canvas.spark { width: 100%; height: 52px; display: block; margin: 10px 0 6px; }
+  .big { font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  canvas.spark { width: 100%; display: block; }
   canvas.spark.fill { flex: 1; min-height: 52px; max-height: 180px; height: auto; margin-bottom: 12px; }
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 8px 0 0; font-size: 13px; }
   .row.c4 .kv { margin-top: auto; }
   .kv dt { color: var(--muted); white-space: nowrap; } .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums;
           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bar { height: 6px; background: var(--chip); border-radius: 3px; overflow: hidden; margin: 10px 0 6px; }
-  .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width .4s; }
-  .cores { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; margin: 2px 0 10px; }
-  .cores i { height: 14px; border-radius: 3px; background: var(--chip); position: relative; overflow: hidden; }
-  .cores i b { position: absolute; inset: auto 0 0 0; background: var(--accent); }
-  .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 2px 8px;
-          border-radius: 999px; background: var(--chip); color: var(--muted); white-space: nowrap; }
-  .pill.ok { background: var(--accent-soft); color: var(--accent-ink); }
+  .bar { overflow: hidden; margin: 10px 0 6px; }
+  .bar i { display: block; height: 100%; width: 0; }
+  .cores { display: grid; grid-template-columns: repeat(10, 1fr); margin: 2px 0 10px; }
+  .cores i { position: relative; overflow: hidden; }
+  .cores i b { position: absolute; inset: auto 0 0 0; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
   .pill.bad { background: var(--bad-soft); color: var(--bad); }
   .pill.warn { background: var(--warn-soft); color: var(--warn); }
-  .dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
-  .dot.on { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); } .dot.bad { background: var(--bad); }
+  .dot { display: inline-block; flex: none; }
+  .dot.bad { background: var(--bad); }
   .dot.warn { background: var(--warn); }
 
   ul.rows { list-style: none; margin: 0; padding: 0; }
-  ul.rows li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0;
-               border-top: 1px solid var(--line); min-height: 42px; }
+  ul.rows li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   ul.rows li:first-child { border-top: 0; }
   ul.rows li > span:first-child { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .muted { color: var(--muted); } .faint { color: var(--faint); } .empty { color: var(--muted); padding: 10px 0; font-size: 13px; }
-  .mono { font-family: "Ubuntu Mono", ui-monospace, monospace; }
-  .small { font-size: 12px; }
+  .empty { color: var(--muted); padding: 10px 0; font-size: 13px; }
 
   /* ---------- 按钮 ---------- */
-  .b { font: inherit; font-size: 13px; font-weight: 600; height: 30px; padding: 0 12px; border-radius: 8px;
-       border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; text-decoration: none;
-       white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
-  .b:hover { border-color: var(--line-strong); background: var(--sunken); }
-  .b.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .b.primary:hover { filter: brightness(1.06); }
-  .b.danger { color: var(--bad); } .b.danger:hover { border-color: var(--bad); background: var(--bad-soft); }
-  .b.ghost { border-color: transparent; background: none; color: var(--muted); }
-  .b.ghost:hover { color: var(--text); background: var(--chip); }
+  .b { font: inherit; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+  .b.primary { border-color: var(--accent); }
+  .b.ghost { border-color: transparent; }
   .b:disabled { opacity: .45; cursor: default; pointer-events: none; }
-  .b.sm { height: 26px; padding: 0 9px; font-size: 12px; }
-  .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .acts { display: flex; gap: 6px; justify-content: flex-end; }
 
   .actions { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; }
   .actions > * { grid-column: span 6; }
   /* 4 个快速入口：卡片窄时 2×2，宽时一行 4 个；图标在左、名字在右，放不下就省略号 */
-  .actions > .launchers { grid-column: span 12; display: grid; gap: 8px;
-                          grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
-  .launch { flex-direction: row !important; align-items: center !important; gap: 8px !important;
-            min-height: 44px !important; padding: 10px 12px !important; }
-  .launch b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .action { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border-radius: 10px;
-            border: 1px solid var(--line); background: var(--sunken); color: var(--text); font: inherit; text-align: left;
+  .action { display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+            color: var(--text); font: inherit; text-align: left;
             cursor: pointer; text-decoration: none; min-height: 68px; }
   .action:hover { border-color: var(--line-strong); }
   .action b { font-size: 13px; } .action span { font-size: 12px; color: var(--muted); }
@@ -166,87 +161,79 @@
   .action.toggle { flex-direction: row; align-items: center; gap: 12px; }
   .action.toggle .txt { min-width: 0; }
   .toggle .txt { flex: 1; display: flex; flex-direction: column; gap: 2px; }
-  .switch { width: 38px; height: 22px; border-radius: 11px; background: var(--line-strong); position: relative; flex: none; transition: background .2s; }
-  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
-                   transition: transform .2s; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
-  .switch.on { background: var(--accent); } .switch.on::after { transform: translateX(16px); }
-  .note { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.45; }
-  .note code { font-size: 11px; background: var(--chip); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+  .switch { position: relative; flex: none; }
+  .switch::after { content: ""; position: absolute; border-radius: 50%; }
+  .note { color: var(--muted); margin-top: 10px; line-height: 1.45; }
+  .note code { font-size: 11px; padding: 1px 5px; border-radius: 4px; word-break: break-all; }
 
   /* ---------- 表格 ---------- */
   .scroll { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; }
-  th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  table { width: 100%; }
+  th { text-align: left; white-space: nowrap; }
+  td { vertical-align: middle; }
   tr:last-child td { border-bottom: 0; }
   td.r, th.r { text-align: right; }
-  .chip { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; background: var(--chip);
-          color: var(--muted); margin: 2px 4px 2px 0; white-space: nowrap; }
-  .chip.a { background: var(--accent-soft); color: var(--accent-ink); }
-  button.chip { border: 1px solid transparent; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; padding: 2px 9px; }
-  button.chip:hover { border-color: var(--accent); color: var(--accent-ink); }
+  .chip { display: inline-block; font-size: 11px; padding: 1px 7px; color: var(--muted); margin: 2px 4px 2px 0; }
+  button.chip { cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; padding: 2px 9px; }
+  button.chip:hover { border-color: var(--accent); }
 
   /* ---------- 表单 ---------- */
-  input, select, textarea { font: inherit; color: var(--text); background: var(--sunken); border: 1px solid var(--line);
-                            border-radius: 8px; padding: 0 12px; height: 36px; width: 100%; outline: none; }
-  input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  textarea { min-height: 64px; padding: 8px 12px; resize: vertical; font-family: "Ubuntu Mono", ui-monospace, monospace; }
-  input[type=range] { padding: 0; height: 20px; accent-color: var(--accent); background: none; border: 0; box-shadow: none; }
-  label { display: block; font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 5px; }
+  input, select, textarea { font: inherit; color: var(--text); width: 100%; outline: none; }
+  textarea { min-height: 64px; resize: vertical; }
+  input[type=range] { padding: 0; height: 20px; border: 0; }
+  label { display: block; }
   .form { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
   .search { display: flex; gap: 8px; }
   .search .field { position: relative; flex: 1; }
-  .search .field svg { position: absolute; left: 11px; top: 10px; color: var(--faint); }
+  .search .field svg { position: absolute; left: 11px; }
   .search .field input { padding-left: 34px; }
   .search select { width: auto; }
   .check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; font-weight: 400; }
   .check input { width: auto; height: auto; }
-  .msg { padding: 10px 12px; border-radius: 8px; margin-top: 12px; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
-  .msg.err { background: var(--bad-soft); color: var(--bad); } .msg.ok { background: var(--accent-soft); color: var(--accent-ink); }
-  .msg.info { background: var(--chip); color: var(--muted); }
+  .msg { margin-top: 12px; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+  .msg.err { background: var(--bad-soft); color: var(--bad); }
+  .msg.info { color: var(--muted); }
 
-  .subnav { display: flex; gap: 2px; padding: 3px; background: var(--chip); border-radius: 10px; width: fit-content; margin-bottom: 16px; }
-  .subnav button { background: none; border: 0; color: var(--muted); font: inherit; font-weight: 600; font-size: 13px;
-                   padding: 6px 14px; border-radius: 8px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
-  .subnav button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .subnav { display: flex; width: fit-content; }
+  .subnav button { background: none; border: 0; font: inherit;
+                   cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+  .subnav button.on { color: var(--text); }
   .sec { display: none; } .sec.on { display: block; }
   /* 终端选项卡：多个网页终端（ttyd + tmux），标签页 + 分屏 */
   .term-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .term-tabs { display: flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
-  .term-tab { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 6px 0 12px; border-radius: 9px; border: 1px solid var(--line);
-              background: var(--card); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-  .term-tab.on { color: var(--text); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .term-tab { display: inline-flex; align-items: center; gap: 7px; padding: 0 6px 0 12px;
+              color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
   .term-tab small { color: var(--faint); font-weight: 500; }
-  .term-tab .x { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; color: var(--faint); }
+  .term-tab .x { width: 20px; height: 20px; display: grid; place-items: center; color: var(--faint); }
   .term-tab .x:hover { background: var(--chip); color: var(--text); }
-  .term-grid { display: grid; gap: 10px; height: calc(100vh - 190px); min-height: 380px; }
+  .term-grid { display: grid; gap: 10px; min-height: 380px; }
   .term-grid.l1 { grid-template-columns: 1fr; } .term-grid.l2 { grid-template-columns: 1fr 1fr; }
   .term-grid.l4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
-  .term-pane { display: none; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #0e100d; }
+  .term-pane { display: none; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: #0e100d; }
   .term-pane.show { display: flex; } .term-pane.focus { border-color: var(--accent); }
   .term-pane .ph { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 12px; font-size: 12.5px; color: #9aa294;
                    background: #141712; border-bottom: 1px solid #252a22; flex: none; }
   .term-pane .ph b { color: #e8ebe4; font-weight: 600; }
   .term-pane .ph .grow { flex: 1; }
-  .term-pane .ph button { height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid #343a30; background: none; color: #9aa294; font: inherit; font-size: 11.5px; cursor: pointer; }
+  .term-pane .ph button { height: 22px; padding: 0 8px; border: 1px solid #343a30; background: none; color: #9aa294; font: inherit; font-size: 11.5px; cursor: pointer; }
   .term-pane .ph button:hover { color: #e8ebe4; border-color: #636a5f; }
   .term-pane .ph button.danger:hover { color: #f0645c; border-color: #f0645c; }
   .term-pane iframe { flex: 1; border: 0; width: 100%; min-height: 0; background: #0e100d; }
-  .term-empty { height: calc(100vh - 190px); min-height: 300px; display: grid; place-items: center; text-align: center; color: var(--muted);
-                border: 1px dashed var(--line-strong); border-radius: 12px; }
+  .term-empty { min-height: 300px; display: grid; place-items: center; text-align: center; color: var(--muted); }
   .term-bg { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--muted); }
 
   /* ---------- 搜索结果 ---------- */
   .results { display: flex; flex-direction: column; }
-  .result { padding: 14px 4px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; }
+  .result { padding: 14px 4px; display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; }
   .result:first-child { border-top: 0; }
   .result .name { font-weight: 600; font-size: 15px; text-decoration: none; }
   .result .name:hover { text-decoration: underline; }
   .result .desc { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
   .result .foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
   .result .foot span { display: inline-flex; align-items: center; gap: 4px; }
-  .result .side { display: flex; gap: 6px; align-items: start; }
-  .tags { grid-column: 1 / -1; margin-top: 8px; background: var(--sunken); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; }
+  .result .side { display: flex; gap: 6px; }
+  .tags { grid-column: 1 / -1; margin-top: 8px; padding: 6px 12px; }
   .tags table td { padding: 7px 6px; font-size: 13px; }
 
   .jobs { display: flex; flex-direction: column; gap: 10px; }
@@ -256,75 +243,65 @@
   .srv-h { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
   .srv-h b { font-size: 14px; }
   .gpus { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
-  .gpu { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--sunken); display: flex;
-         flex-direction: column; gap: 6px; min-width: 0; position: relative; overflow: hidden; }
+  .gpu { display: flex; flex-direction: column; gap: 6px; min-width: 0; position: relative; overflow: hidden; }
   .gpu::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--faint); }
   .gpu.available::before { background: var(--accent); } .gpu.mine::before, .gpu.shared::before { background: var(--mine); }
   .gpu.busy::before { background: var(--bad); }
-  .gpu.available { background: var(--accent-soft); border-color: transparent; }
-  .gpu.mine, .gpu.shared { background: var(--mine-soft); border-color: transparent; }
+  .gpu.available { border-color: transparent; }
+  .gpu.mine, .gpu.shared { border-color: transparent; }
   .gpu-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .gpu-top b { font-size: 13px; }
-  .gpu-name { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gpu-name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .gpu .bar { margin: 2px 0 0; } .gpu.mine .bar i, .gpu.shared .bar i { background: var(--mine); }
   .gpu.busy .bar i { background: var(--bad); }
-  .gpu-stats { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .gpu-users { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 16px; }
+  .gpu-stats { display: flex; justify-content: space-between; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .gpu-users { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 16px; }
   .pill.mine { background: var(--mine-soft); color: var(--mine); }
   .needs-srv { display: none !important; }
   body.has-servers .needs-srv { display: inline-flex !important; }
   body.has-servers tr.needs-srv, body.has-servers div.needs-srv { display: block !important; }
-  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .legend { display: flex; gap: 14px; color: var(--muted); }
   .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
   .job { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; font-size: 13px; }
   .job .bar { grid-column: 1 / -1; margin: 4px 0 0; }
 
-  dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); padding: 0;
-           width: min(1100px, 94vw); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  dialog { color: var(--text); padding: 0; width: min(1100px, 94vw); }
   dialog.narrow { width: min(520px, 94vw); }
-  dialog::backdrop { background: rgba(0,0,0,.45); }
   /* 分享 */
-  .share-link { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; background: var(--sunken); }
+  .share-link { padding: 12px 14px; margin-bottom: 10px; }
   .share-link.off { opacity: .6; }
   .share-link .row1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .share-link .url { display: flex; gap: 6px; margin: 8px 0 6px; }
   .share-link .url input { flex: 1; min-width: 0; height: 32px; }
   .perm-opts { display: grid; gap: 6px; margin: 4px 0 12px; }
-  .perm-opts label { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-weight: 400; }
+  .perm-opts label { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; cursor: pointer; font-weight: 400; }
   .perm-opts label b { display: block; font-size: 13px; } .perm-opts label small { color: var(--muted); font-size: 12px; }
   .perm-opts label.danger b { color: var(--bad); }
   .perm-opts input { width: auto; margin-top: 3px; }
   .hours { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
-  .hours button.on { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
-  .share-banner { display: none; align-items: center; gap: 10px; padding: 8px 16px; font-size: 13px; background: var(--accent-soft);
-                  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .share-banner { display: none; align-items: center; gap: 10px; padding: 8px 16px; font-size: 13px; flex-wrap: wrap; }
   body.shared .share-banner { display: flex; }
   body.shared .share-only-owner { display: none !important; }
   body.shared:not(.sh-full) [data-tab="terminal"], body.shared:not(.sh-full) [data-tab="agents"],
   body.shared:not(.sh-full) .owner-full { display: none !important; }
-  .dlg-h { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
-  .dlg-b { padding: 18px; }
-  dialog pre { margin: 0; padding: 14px 18px; max-height: 70vh; overflow: auto; font: 12px/1.5 "Ubuntu Mono", ui-monospace, monospace;
-               white-space: pre-wrap; word-break: break-all; background: var(--sunken); }
-  #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 10px 16px; border-radius: 10px;
-           background: var(--text); color: var(--bg); display: none; z-index: 30; max-width: 90vw; font-size: 13px; box-shadow: var(--shadow); }
+  .dlg-h { display: flex; align-items: center; gap: 8px; }
+  dialog pre { padding: 14px 18px; max-height: 70vh; overflow: auto; font: 12px/1.5 "Ubuntu Mono", ui-monospace, monospace;
+               white-space: pre-wrap; word-break: break-all; }
+  #toast { position: fixed; left: 50%; transform: translateX(-50%);
+           display: none; z-index: 30; max-width: 90vw; font-size: 13px; bottom: 28px; }
 
   /* ================= Apple 设计语言组件层（覆盖上面的旧规则） ================= */
-  :root { --ease: cubic-bezier(.32,.72,0,1); --ease-out: cubic-bezier(.2,.8,.2,1); --r-card: 18px; --r-ctl: 10px; --side-w: 232px; }
-  html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow-x: clip; } body { overflow-x: clip; }
-  body { font: 13px/1.47 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", "Ubuntu", "Noto Sans CJK SC", "PingFang SC", sans-serif;
-         letter-spacing: -.003em; text-rendering: optimizeLegibility; }
+  :root { --ease: cubic-bezier(.32,.72,0,1); --ease-out: cubic-bezier(.2,.8,.2,1); --side-w: 0px !important; --r-out: 28px; --r-in: 16px; --r-pop: 22px; --r-card: var(--r-out) !important; --r-ctl: 999px !important; }
+  html { overflow-x: clip; } body { overflow-x: clip; font: 13px/1.47 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", "Ubuntu", "Noto Sans CJK SC", "PingFang SC", sans-serif; }
   .mono, textarea, dialog pre { font-family: ui-monospace, "SF Mono", "Cascadia Mono", "Ubuntu Mono", Menlo, monospace; }
   ::selection { background: var(--accent-soft); }
-  * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-  svg.i { stroke-width: 1.7; }
 
   /* ---------- 焦点 / 动效偏好 ---------- */
-  :focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; border-radius: 8px; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
   input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
-  @media (prefers-reduced-transparency: reduce) { header.top, .appnav, .more-pop, #toast { background: var(--card) !important; backdrop-filter: none !important; } }
+  @media (prefers-reduced-transparency: reduce) { header.top, .appnav, #toast { background: var(--card) !important; backdrop-filter: none !important; } }
   @keyframes pageIn { from { opacity: 0; transform: translateY(8px); } }
   @keyframes popIn { from { opacity: 0; transform: scale(.94); } }
   @keyframes sheetIn { from { opacity: 0; transform: translateY(16px) scale(.98); } }
@@ -333,7 +310,7 @@
 
   /* ---------- 版式 ---------- */
   .page.on { animation: pageIn .42s var(--ease-out); }
-  .big { font-family: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif; font-size: 34px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; }
+  .big { font-family: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif; font-size: 34px; font-weight: 600; line-height: 1.1; }
   .big small { font-family: -apple-system, system-ui, sans-serif; font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 3px; letter-spacing: 0; }
   .small, th, .legend, .gpu-name, .gpu-stats, .gpu-users, .note { font-size: 12px; }
   label { font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
@@ -342,7 +319,7 @@
   /* ---------- 卡片：大圆角 + 柔和分层阴影，无描边 ---------- */
   .row { gap: 16px; margin-bottom: 16px; }
   .stack > .card { margin-bottom: 16px; }
-  .card { border: 0; border-radius: var(--r-card); padding: 20px; background: var(--card); box-shadow: var(--shadow); }
+  .card { border: 0; padding: 20px; }
   .card-h { margin-bottom: 14px; min-height: 26px; }
   .card-h h2 { font-size: 15px; font-weight: 600; color: var(--text); letter-spacing: -.01em; gap: 9px; }
   .card-h h2 svg { width: 18px; height: 18px; color: var(--accent-ink); }
@@ -350,28 +327,22 @@
   .row.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   @media (max-width: 1180px) { .row.c3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 680px) { .row.c3 { grid-template-columns: 1fr; } }
-  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; margin-bottom: 0; }
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
   .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .col .grow-card { flex: 1; }
   .tile small { font-size: 11px; color: var(--muted); margin-top: -4px; }
   .tile.off .ticon { filter: grayscale(1); opacity: .55; }
-  .ticon { position: relative; }
-  .ticon .badge { position: absolute; right: -3px; bottom: -3px; width: 13px; height: 13px; border-radius: 50%; background: var(--ok-dot); box-shadow: 0 0 0 2.5px var(--card); }
+  .ticon { position: relative; place-items: center; }
+  .ticon .badge { position: absolute; border-radius: 50%; box-shadow: 0 0 0 2.5px var(--card); }
   .ticon .badge.bad { background: var(--bad); }
   .grow-row .chev { width: 15px; height: 15px; color: var(--muted); stroke-width: 2.2; }
   nav.tabs button.alert { position: relative; }
   nav.tabs button.alert svg { color: var(--bad); }
-  nav.tabs button.alert::after { content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); top: 50%; right: 12px; margin-top: -3.5px; }
-  .appcard { flex-direction: row; gap: 16px; align-items: flex-start; }
-  .appcard h2 { margin: 2px 0 4px; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
-  .appcard p { margin: 0 0 14px; font-size: 13px; line-height: 1.5; }
-  .appcard-b { min-width: 0; flex: 1; }
-  .ticon.tlg { width: 56px; height: 56px; border-radius: 14px; }
-  .ticon.tlg svg { width: 28px; height: 28px; }
+  nav.tabs button.alert::after { content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); top: 50%; margin-top: -3.5px; }
   @media (max-width: 1400px) and (min-width: 1181px) { .tiles .ticon { width: 42px; height: 42px; } }
 
   /* ---------- 按钮：胶囊形，填充 / 灰色 / 纯文字三级 ---------- */
-  .b { height: 30px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--fill); color: var(--text); font-size: 13px; font-weight: 500;
+  .b { height: 30px; padding: 0 14px; border: 0; background: var(--fill); color: var(--text); font-size: 13px; font-weight: 500;
        gap: 6px; transition: background .2s, transform .12s var(--ease), filter .2s; }
   .b:hover { background: var(--line-strong); border-color: transparent; }
   .b:active { transform: scale(.96); }
@@ -384,23 +355,21 @@
   .b.ghost:hover { background: var(--accent-soft); color: var(--accent-ink); }
   td .b.danger, ul.rows .b.danger { color: var(--muted); }
   td .b.danger:hover, ul.rows .b.danger:hover { color: var(--bad); }
-  .icon-btn { height: 30px; border: 0; border-radius: 999px; background: var(--fill); font-weight: 500; padding: 0 12px; }
-  .icon-btn:hover { background: var(--line-strong); }
+  .icon-btn { height: 30px; border: 0; font-weight: 500; padding: 0 12px; }
   button.chip { border: 0; background: var(--fill); }
   button.chip:hover { background: var(--accent-soft); color: var(--accent-ink); }
 
   /* ---------- 标签、状态 ---------- */
   .pill { font-weight: 500; padding: 2px 9px; background: var(--fill); color: var(--muted); }
   .pill.ok { background: var(--ok-soft); color: var(--ok); }
-  .chip { border-radius: 6px; font-weight: 500; background: var(--fill); }
+  .chip { font-weight: 500; background: var(--fill); }
   .chip.a { background: var(--accent-soft); color: var(--accent-ink); }
-  .dot { width: 8px; height: 8px; }
   .dot.on { background: var(--ok-dot); box-shadow: 0 0 0 3px var(--ok-soft); }
-  .msg { border-radius: 12px; padding: 11px 14px; }
+  .msg { padding: 11px 14px; }
   .msg.ok { background: var(--ok-soft); color: var(--ok); } .msg.info { background: var(--fill-2); }
   .bar { height: 6px; background: var(--fill); }
   .bar i { background: var(--accent); transition: width .6s var(--ease); }
-  .cores { gap: 4px; } .cores i { height: 16px; border-radius: 4px; background: var(--fill-2); } .cores i b { background: var(--accent); opacity: .85; }
+  .cores { gap: 4px; } .cores i { height: 16px; background: var(--fill-2); } .cores i b { background: var(--accent); opacity: .85; }
 
   /* ---------- 列表：内缩分隔线 ---------- */
   ul.rows li { border-top: 0; position: relative; min-height: 44px; padding: 9px 0; }
@@ -411,14 +380,13 @@
   .proc small { font-size: 12px; }
 
   /* ---------- 表格 ---------- */
-  th { font-weight: 500; color: var(--muted); border-bottom: .5px solid var(--line-strong); padding: 8px 12px; }
-  td { border-bottom: .5px solid var(--line); padding: 11px 12px; }
+  th { font-weight: 500; color: var(--muted); padding: 8px 12px; }
+  td { padding: 11px 12px; }
   tbody tr { transition: background .15s; }
   tbody tr:hover td { background: var(--fill-2); }
-  tbody tr:hover td:first-child { border-radius: 10px 0 0 10px; } tbody tr:hover td:last-child { border-radius: 0 10px 10px 0; }
 
   /* ---------- 输入：填充式，无描边，聚焦时柔光圈 ---------- */
-  input, select, textarea { border: 0; background: var(--fill-2); border-radius: var(--r-ctl); height: 36px; padding: 0 12px;
+  input, select, textarea { border: 0; background: var(--fill-2); height: 36px; padding: 0 12px;
                             box-shadow: inset 0 0 0 .5px var(--line); transition: box-shadow .2s, background .2s; }
   input::placeholder, textarea::placeholder { color: var(--muted); }
   input:focus, select:focus, textarea:focus { border: 0; background: var(--card); box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 4px var(--accent-soft); }
@@ -432,86 +400,53 @@
   /* ---------- 开关：iOS 样式，弹性过渡 ---------- */
   .switch { width: 42px; height: 26px; border-radius: 13px; background: var(--fill); transition: background .25s var(--ease); }
   .switch::after { top: 2px; left: 2px; width: 22px; height: 22px; background: #fff;
-                   box-shadow: 0 2px 6px rgba(0,0,0,.18), 0 0 0 .5px rgba(0,0,0,.04); transition: transform .32s var(--ease); }
+                   box-shadow: 0 2px 6px rgba(0,0,0,.18), 0 0 0 .5px rgba(0,0,0,.04); }
   .switch.on { background: var(--ok-dot); } .switch.on::after { transform: translateX(16px); }
 
   /* ---------- 分段控件 ---------- */
-  .subnav { background: var(--fill-2); padding: 2px; border-radius: 9px; gap: 0; margin-bottom: 16px; }
-  .subnav button { font-size: 13px; font-weight: 500; color: var(--text); padding: 5px 16px; border-radius: 7px; transition: background .2s, box-shadow .2s; }
+  .subnav { background: var(--fill-2); padding: 2px; gap: 0; margin-bottom: 16px; }
+  .subnav button { font-size: 13px; font-weight: 500; color: var(--text); padding: 5px 16px; }
   .subnav button.on { background: var(--seg-on); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.1), 0 0 0 .5px rgba(0,0,0,.04); }
   .seg-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
   .seg-row .subnav { margin-bottom: 0; }
 
   /* ---------- 弹窗：表单式 sheet，模糊背景 ---------- */
-  dialog { border: 0; border-radius: 20px; background: var(--card); box-shadow: var(--shadow-pop); }
+  dialog { border: 0; }
   dialog[open] { animation: sheetIn .38s var(--ease); }
-  dialog::backdrop { background: rgba(0,0,0,.32); backdrop-filter: blur(6px); animation: fadeIn .25s ease; }
+  dialog::backdrop { animation: fadeIn .25s ease; }
   .dlg-h { border-bottom: 0; padding: 18px 22px 6px; }
   .dlg-h h3, .dlg-h b { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
   .dlg-b { padding: 14px 22px 22px; }
-  dialog pre { background: var(--fill-2); border-radius: 12px; margin: 0 16px 16px; }
+  dialog pre { background: var(--fill-2); margin: 0 16px 16px; }
 
   /* ---------- HUD 提示 ---------- */
-  #toast { bottom: 28px; padding: 10px 18px; border-radius: 999px; font-weight: 500; color: #fff;
-           background: rgba(30,30,32,.86); backdrop-filter: saturate(1.8) blur(20px); box-shadow: var(--shadow-pop); animation: hudIn .35s var(--ease); }
+  #toast { padding: 10px 18px; font-weight: 500; animation: hudIn .35s var(--ease); }
 
   /* ---------- 导航：macOS 侧边栏 / iPad 图标栏 / iPhone 标签栏 ---------- */
-  .appnav { position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side-w); display: flex; flex-direction: column; gap: 16px; padding: 16px 12px;
-            background: var(--side); backdrop-filter: saturate(1.8) blur(30px); border-right: .5px solid var(--line-strong); }
-  .appnav .brand { padding: 2px 8px 4px; font-size: 15px; font-weight: 600; gap: 10px; }
-  .brand .logo { width: 26px; height: 26px; border-radius: 7px; background: var(--brand); box-shadow: inset 0 0 0 .5px rgba(0,0,0,.1), 0 1px 2px rgba(0,0,0,.12); }
-  .brand .logo::after { width: 9px; height: 9px; border-radius: 2.5px; background: #fff; }
-  nav.tabs { flex-direction: column; gap: 1px; padding: 0; background: none; border-radius: 0; }
-  nav.tabs button { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px; border-radius: 8px;
-                    font-size: 13px; font-weight: 500; color: var(--text); text-align: left; transition: background .15s; }
-  nav.tabs button svg { width: 18px; height: 18px; color: var(--accent-ink); }
-  nav.tabs button:hover { background: var(--hover); }
-  nav.tabs button.on { background: var(--fill); color: var(--text); font-weight: 600; box-shadow: none; }
-  nav.tabs .more-btn { display: none; }
+  .appnav { display: flex; padding: 16px 12px; visibility: hidden; }
+  nav.tabs button { display: flex; align-items: center; text-align: left; }
+  nav.tabs button.on { color: var(--text); box-shadow: none; }
   .side-foot { margin-top: auto; padding: 0 10px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   header.top, main, .share-banner { margin-left: var(--side-w); }
-  header.top { background: var(--header); backdrop-filter: saturate(1.8) blur(20px); border-bottom: .5px solid var(--line); }
   .top-in { max-width: 1440px; padding: 14px 28px 12px; min-height: 60px; flex-wrap: nowrap; gap: 16px; }
   .top-in .tools { margin-left: auto; }
   .page-title { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.022em; white-space: nowrap; }
   .meta { font-size: 13px; }
   main { max-width: calc(1440px + var(--side-w)); padding: 24px 28px 56px; }
-  .more-pop { display: none; position: fixed; }
   .term-grid, .term-empty { height: calc(100vh - 160px); }
   .share-banner { background: var(--accent-soft); border-bottom: .5px solid var(--line); }
 
   @media (max-width: 1099px) {
-    :root { --side-w: 80px; }
     .appnav { padding: 14px 8px; }
-    .appnav .brand span:last-child, .side-foot { display: none; }
-    .appnav .brand { justify-content: center; padding: 2px 0 6px; }
-    nav.tabs { gap: 4px; }
-    nav.tabs button { flex-direction: column; height: auto; gap: 4px; padding: 9px 2px 7px; font-size: 11px; justify-content: center; border-radius: 12px; }
+    .side-foot { display: none; }
     nav.tabs button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    nav.tabs button svg { width: 22px; height: 22px; }
   }
   @media (max-width: 680px) {
-    :root { --side-w: 0px; --r-card: 20px; }
     body { font-size: 15px; }
-    .appnav { inset: auto 0 0 0; width: auto; flex-direction: row; gap: 0; padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
-              border-right: 0; border-top: .5px solid var(--line-strong); background: var(--header); }
-    .appnav .brand, .side-foot { display: none; }
-    nav.tabs { flex-direction: row; flex: 1; justify-content: space-around; gap: 0; }
-    nav.tabs .more-item { display: none; }
-    nav.tabs .more-btn { display: flex; }
-    nav.tabs button { flex: 1; min-width: 0; min-height: 48px; padding: 3px 0 1px; font-size: 10px; font-weight: 500; color: var(--muted); border-radius: 10px; }
-    nav.tabs button svg { width: 25px; height: 25px; color: inherit; stroke-width: 1.6; }
-    nav.tabs button:hover { background: none; }
-    nav.tabs button.on { background: none; color: var(--accent-ink); font-weight: 600; }
-    nav.tabs button.on svg { stroke-width: 2.1; }
-    .more-pop.on { display: flex; flex-direction: column; position: fixed; right: 10px; bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 25;
-                   min-width: 220px; padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--elev) 82%, transparent);
-                   backdrop-filter: saturate(1.8) blur(30px); box-shadow: var(--shadow-pop); transform-origin: bottom right; animation: popIn .3s var(--ease); }
-    .more-pop button { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 14px; border: 0; border-radius: 10px;
-                       background: none; color: var(--text); font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
-    .more-pop button + button { box-shadow: 0 -.5px 0 var(--line-strong); border-radius: 0 0 10px 10px; }
-    .more-pop button svg { width: 21px; height: 21px; color: var(--accent-ink); }
-    .more-pop button:active { background: var(--hover); }
+    .appnav { padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
+    .side-foot { display: none; }
+    nav.tabs button { min-width: 0; }
+    nav.tabs button.on { color: var(--accent-ink); }
     .top-in { padding: 12px 18px 10px; min-height: 52px; }
     .page-title { font-size: 32px; letter-spacing: -.025em; }
     main { padding: 14px 16px calc(92px + env(safe-area-inset-bottom)); }
@@ -523,7 +458,7 @@
     #toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
     .card-h h2 { font-size: 17px; }
     .kv, .empty, ul.rows li { font-size: 15px; }
-    dialog { width: 100vw !important; max-width: 100vw; margin: auto 0 0; border-radius: 22px 22px 0 0; max-height: 92dvh; }
+    dialog { width: 100vw !important; max-width: 100vw; margin: auto 0 0; max-height: 92dvh; }
     dialog[open] { animation: sheetUp .42s var(--ease); }
     .scroll table, .scroll tbody, .scroll tr, .scroll td { display: block; width: 100%; }
     .scroll thead { display: none; }
@@ -537,10 +472,10 @@
   @keyframes sheetUp { from { transform: translateY(100%); } }
 
   /* ---------- 内存分布条（签名元素） ---------- */
-  .membar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--fill-2); margin: 14px 0 12px; gap: 2px; }
+  .membar { display: flex; height: 12px; overflow: hidden; background: var(--fill-2); margin: 14px 0 12px; gap: 2px; }
   .membar i { display: block; height: 100%; min-width: 3px; transition: width .6s var(--ease); }
   .s-gpu { background: var(--seg-gpu); } .s-gpu.alt { background: var(--seg-gpu2); }
-  .s-other { background: var(--seg-other); } .s-cache { background: var(--seg-cache); } .s-free { background: var(--fill); }
+  .s-other { background: var(--seg-other); } .s-free { background: var(--fill); }
   .memleg { display: grid; grid-template-columns: auto 1fr auto; gap: 5px 9px; font-size: 12px; align-items: center; margin-top: auto; }
   .memleg i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
   .memleg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
@@ -558,14 +493,14 @@
 
   /* ---------- 快捷操作：App 图标瓷砖 + 分组列表 ---------- */
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 12px 6px; margin-bottom: 16px; }
-  .tile { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 6px 2px; border: 0; background: none; border-radius: 14px;
+  .tile { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 6px 2px; border: 0; background: none;
           color: var(--text); text-decoration: none; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; text-align: center; min-width: 0;
           transition: transform .15s var(--ease); }
   .tile span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tile:hover .ticon { filter: brightness(1.08); transform: translateY(-1px); }
   .tile:active { transform: scale(.94); }
   /* 应用图标：和 Agents 的助手图标同一种语言 —— 品牌色的淡底 + 品牌色线稿（不再是实心彩色方块 + 白图标） */
-  .ticon { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; flex: none;
+  .ticon { width: 46px; height: 46px; border-radius: 13px; display: grid; flex: none;
            color: color-mix(in srgb, var(--c) 86%, var(--text)); background: color-mix(in srgb, var(--c) 13%, transparent);
            box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--c) 22%, transparent); transition: transform .2s var(--ease), filter .2s; }
   [data-theme="dark"] .ticon { color: color-mix(in srgb, var(--c) 80%, #fff); background: color-mix(in srgb, var(--c) 18%, transparent); }
@@ -574,7 +509,7 @@
   .ticon .dim { opacity: .5; }
   .ticon.sm { width: 30px; height: 30px; border-radius: 9px; }
   .ticon.sm svg { width: 17px; height: 17px; }
-  .glist { background: var(--fill-2); border-radius: 14px; overflow: hidden; }
+  .glist { background: var(--fill-2); overflow: hidden; }
   .grow-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 8px 14px 8px 12px; border: 0; background: none;
               color: var(--text); font: inherit; text-align: left; cursor: pointer; position: relative; transition: background .15s; }
   .grow-row + .grow-row::before { content: ""; position: absolute; top: 0; right: 0; left: 54px; border-top: .5px solid var(--line-strong); }
@@ -590,83 +525,59 @@
   .power-menu.pm-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .power-menu.pm-list .b { justify-content: center; height: 34px; }
   .note code { background: var(--fill); }
-  .action { border: 0; background: var(--fill-2); border-radius: 14px; padding: 12px 14px; transition: background .15s, transform .12s var(--ease); }
+  .action { border: 0; background: var(--fill-2); padding: 12px 14px; transition: background .15s, transform .12s var(--ease); }
   .action:hover { background: var(--fill); }
   .action:active { transform: scale(.985); }
   .action b { font-weight: 500; color: var(--text); }
 
   /* ---------- 远程 GPU 卡片 ---------- */
-  .gpu { border: 0; border-radius: 14px; padding: 14px; background: var(--fill-2); }
+  .gpu { border: 0; padding: 14px; background: var(--fill-2); }
   .gpu::before { display: none; }
   .gpu.available { background: var(--ok-soft); } .gpu.available .bar i { background: var(--ok-dot); }
   .gpu.mine, .gpu.shared { background: var(--mine-soft); }
   .gpu.busy { background: var(--bad-soft); }
 
   /* ---------- 终端标签 ---------- */
-  .term-tab { border: 0; background: var(--fill-2); border-radius: 999px; height: 32px; font-weight: 500; }
+  .term-tab { border: 0; background: var(--fill-2); height: 32px; font-weight: 500; }
   .term-tab.on { background: var(--card); color: var(--text); box-shadow: var(--shadow-pop); border: 0; }
-  .term-pane { border: 0; border-radius: 14px; box-shadow: var(--shadow-pop); }
+  .term-pane { border: 0; box-shadow: var(--shadow-pop); }
   .term-pane.focus { box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop); }
-  .term-empty { border: 1.5px dashed var(--line-strong); border-radius: var(--r-card); }
+  .term-empty { border: 1.5px dashed var(--line-strong); }
 
   /* ---------- 其它容器 ---------- */
-  .tags, .share-link, .perm-opts label { border: 0; background: var(--fill-2); border-radius: 14px; }
+  .tags, .share-link, .perm-opts label { border: 0; background: var(--fill-2); }
   .perm-opts label { transition: background .15s; } .perm-opts label:hover { background: var(--fill); }
   .hours button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
   .result { border-top: .5px solid var(--line-strong); }
   /* ================= Liquid Glass（只用于悬浮的功能层：导航、工具栏、输入栏、菜单、弹窗、提示） =================
      Regular 变体：背景模糊 + 轻微提饱和 + 半透明填充（小部件 ~70%，侧边栏/弹窗这类大面积 ~82%）+ 发丝级高光边。
      内容层（卡片、列表、消息）一律不用玻璃。降低透明度 → 不透明；增强对比 → 更实的填充和描边；减弱动效 → 无形变动画。 */
-  :root, [data-theme="light"] {
-    --glass: rgba(255,255,255,.7); --glass-thick: rgba(250,250,252,.82);
-    --glass-fx: blur(24px) saturate(1.4);
-    --glass-edge: inset 0 0 0 .5px rgba(255,255,255,.8), inset 0 1px 0 rgba(255,255,255,.95), 0 0 0 .5px rgba(0,0,0,.08);
-    --glass-shadow: 0 8px 30px rgba(0,0,0,.1), 0 1px 3px rgba(0,0,0,.05);
-    --glass-sel: rgba(0,0,0,.06);
-    --edge-fade: rgba(245,245,247,.5);
-  }
-  [data-theme="dark"] {
-    --glass: rgba(44,44,48,.62); --glass-thick: rgba(30,30,33,.8);
-    --glass-fx: blur(24px) saturate(1.4);
-    --glass-edge: inset 0 0 0 .5px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.1), 0 0 0 .5px rgba(0,0,0,.5);
-    --glass-shadow: 0 10px 36px rgba(0,0,0,.5);
-    --glass-sel: rgba(255,255,255,.1);
-    --edge-fade: rgba(0,0,0,.45);
-  }
   @media (prefers-contrast: more) {
-    :root, [data-theme="light"] { --glass: rgba(255,255,255,.94); --glass-thick: rgba(255,255,255,.97); --glass-edge: 0 0 0 1px rgba(0,0,0,.35); }
-    [data-theme="dark"] { --glass: rgba(28,28,30,.95); --glass-thick: rgba(28,28,30,.97); --glass-edge: 0 0 0 1px rgba(255,255,255,.4); }
   }
   @media (prefers-reduced-transparency: reduce) {
-    :root, [data-theme="light"] { --glass: #ffffff; --glass-thick: #ffffff; --glass-fx: none; --edge-fade: transparent; }
-    [data-theme="dark"] { --glass: #1c1c1e; --glass-thick: #1c1c1e; --glass-fx: none; --edge-fade: transparent; }
+    :root, [data-theme="light"] { --glass: #ffffff; --glass-thick: #ffffff; --glass-fx: none; --edge-fade: transparent; --lg-tint: #fff; --lg-tint-thick: #fff; --pane: #fbfbfd; --pane-fx: none; --top-fade: #eceef4; }
+    [data-theme="dark"] { --glass: #1c1c1e; --glass-thick: #1c1c1e; --glass-fx: none; --edge-fade: transparent; --lg-tint: #1c1c1e; --lg-tint-thick: #1c1c1e; --pane: #1c1c1e; --pane-fx: none; --top-fade: #0b0c11; }
   }
   .glass { background: var(--glass); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow); }
   /* ---- Liquid Glass：Dashboard ---- */
   /* 侧边栏：浮起的玻璃面板（大面积 → 更实的填充） */
-  :root { --side-w: 252px; }
-  .appnav { inset: 10px auto 10px 10px; width: calc(var(--side-w) - 20px); border: 0; border-radius: 22px;
-            background: var(--glass-thick); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx);
-            box-shadow: var(--glass-edge), var(--glass-shadow); }
   nav.tabs button.on { background: var(--glass-sel); }
   /* 工具栏：不用背景色，用滚动边缘效果（内容滚到下面时模糊淡出） */
   header.top { background: none; border-bottom: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
   header.top::before { content: ""; position: absolute; inset: 0 0 -20px 0; z-index: -1; pointer-events: none;
-                       background: linear-gradient(var(--edge-fade), transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+                       -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
                        -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
   .top-in { position: relative; }
   html.dbg-noblur *, html.dbg-noblur *::before, html.dbg-noblur *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   html.dbg-nobg body::before { display: none; }
   html.dbg-nonav .appnav { display: none !important; }
-  html.wk header.top::before { -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-mask-image: none; mask-image: none;
-                               background: linear-gradient(var(--edge-fade-wk) 70%, transparent); }
-  :root, [data-theme="light"] { --edge-fade-wk: rgba(245,245,247,.97); } [data-theme="dark"] { --edge-fade-wk: rgba(0,0,0,.92); }
+  html.wk header.top::before { -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-mask-image: none; mask-image: none; }
+  :root, [data-theme="light"] { --edge-fade-wk: rgba(245,245,247,.97); --card-glass: rgba(255,255,255,.5); --card-fx: blur(28px) saturate(1.8); --card-shadow: 0 0 0 .5px rgba(30,40,70,.06), 0 14px 40px -14px rgba(30,40,90,.2), 0 1px 3px rgba(30,40,90,.05); --pane-rim-1: rgba(255,255,255,1); --pane-rim-2: rgba(255,255,255,.5); --pane-rim-3: rgba(255,255,255,.14); } [data-theme="dark"] { --edge-fade-wk: rgba(0,0,0,.92); --card-glass: rgba(42,44,54,.42); --card-fx: blur(28px) saturate(1.6); --card-shadow: 0 0 0 .5px rgba(0,0,0,.55), 0 18px 50px -14px rgba(0,0,0,.65); --pane-rim-1: rgba(255,255,255,.42); --pane-rim-2: rgba(255,255,255,.14); --pane-rim-3: rgba(255,255,255,.04); }
   html.wk, html.wk body { overflow-anchor: none; }
   html.wk header.top .lg { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   .icon-btn { background: var(--glass); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge); }
   .icon-btn:hover { background: var(--glass-thick); }
   /* 菜单 / 弹窗 / 提示 */
-  .more-pop.on { background: var(--glass) !important; -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow) !important; }
   dialog { background: var(--glass-thick); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-edge), var(--glass-shadow); }
   dialog::backdrop { background: rgba(0,0,0,.28); -webkit-backdrop-filter: none; backdrop-filter: none; }
   dialog input, dialog select, dialog textarea, dialog .share-link, dialog .perm-opts label { background: color-mix(in srgb, var(--card) 70%, transparent); }
@@ -679,46 +590,21 @@
   .switch.on:active::after, .grow-row:active .switch.on::after, .action:active .switch.on::after { transform: translateX(10px); }
   .switch::after { transition: transform .32s var(--ease), width .2s var(--ease), background .2s; }
 
-  @media (max-width: 1099px) { :root { --side-w: 96px; } }
+  @media (max-width: 1099px) { }
   @media (max-width: 680px) {
-    :root { --side-w: 0px; }
     /* iPhone：悬浮的胶囊标签栏，内容从下面滚过 */
-    .appnav { inset: auto 12px calc(10px + env(safe-area-inset-bottom)) 12px; width: auto; border-radius: 999px; padding: 5px;
-              background: var(--glass); border-top: 0; }
-    nav.tabs button { min-height: 52px; border-radius: 999px; }
+    .appnav { inset: auto 12px calc(10px + env(safe-area-inset-bottom)) 12px; padding: 5px; }
     nav.tabs button.on { background: var(--glass-sel); }
     main { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
-    .more-pop.on { bottom: calc(84px + env(safe-area-inset-bottom)); right: 14px; border-radius: 20px; }
     #toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
-    dialog { border-radius: 26px 26px 0 0; }
   }
   @media (prefers-reduced-motion: reduce) { .switch:active::after { width: 22px; } .switch.on:active::after { transform: translateX(16px); } }
   /* ==== Liquid Glass 引擎（仿 SwiftUI .glassEffect(.regular) / .interactive()） ====
      材质由三层组成：① 折射（JS 生成的边缘透镜位移图，SVG feDisplacementMap，作为 backdrop-filter）
      ② 高光边（随形状的镜面反光，左上亮、右下次亮） ③ 内部光晕 + 投影。interactive：指针处的柔光、按下时轻微放大。
      只作用于功能层（导航、工具栏、输入栏、菜单、弹窗）；内容层不用。 */
-  :root, [data-theme="light"] {
-    --lg-tint: rgba(255,255,255,.38); --lg-tint-thick: rgba(255,255,255,.68);
-    --lg-rim: rgba(255,255,255,1); --lg-rim-2: rgba(255,255,255,.55); --lg-rim-dim: rgba(255,255,255,.08);
-    --lg-inner: inset 0 1px 0 rgba(255,255,255,.75), inset 0 0 0 .5px rgba(255,255,255,.35), inset 0 -10px 24px -12px rgba(255,255,255,.55);
-    --lg-drop: 0 0 0 .5px rgba(0,0,0,.06), 0 6px 22px rgba(0,0,0,.1), 0 1px 3px rgba(0,0,0,.06);
-    --lg-glow: rgba(255,255,255,.55);
-    --amb-1: rgba(0,113,227,.13); --amb-2: rgba(48,209,160,.11); --amb-3: rgba(175,82,222,.09);
-  }
-  [data-theme="dark"] {
-    --lg-tint: rgba(40,40,46,.34); --lg-tint-thick: rgba(30,30,34,.62);
-    --lg-rim: rgba(255,255,255,.55); --lg-rim-2: rgba(255,255,255,.2); --lg-rim-dim: rgba(255,255,255,.03);
-    --lg-inner: inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 .5px rgba(255,255,255,.08), inset 0 -10px 24px -14px rgba(255,255,255,.12);
-    --lg-drop: 0 0 0 .5px rgba(0,0,0,.6), 0 10px 30px rgba(0,0,0,.45);
-    --lg-glow: rgba(255,255,255,.16);
-    --amb-1: rgba(10,132,255,.2); --amb-2: rgba(48,209,160,.1); --amb-3: rgba(191,90,242,.13);
-  }
   /* 环境底色：像 macOS 透过玻璃看到的壁纸，极淡、固定不动；只在页面最底层 */
-  body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-    background: radial-gradient(60vmax 50vmax at 8% 12%, var(--amb-1), transparent 70%),
-                radial-gradient(50vmax 45vmax at 92% 88%, var(--amb-2), transparent 70%),
-                radial-gradient(45vmax 40vmax at 70% 8%, var(--amb-3), transparent 70%); }
-  body { isolation: isolate; }
+  body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
 
   .lg { background: var(--lg-tint) !important; box-shadow: var(--lg-inner), var(--lg-drop) !important; border-color: transparent !important;
         -webkit-backdrop-filter: blur(14px) saturate(1.8) brightness(1.04); backdrop-filter: blur(14px) saturate(1.8) brightness(1.04); }
@@ -734,12 +620,8 @@
   .lg-i:active { transform: scale(1.04); }
 
   @media (prefers-contrast: more) {
-    :root, [data-theme="light"] { --lg-tint: rgba(255,255,255,.92); --lg-tint-thick: rgba(255,255,255,.96); --lg-rim: rgba(0,0,0,.45); --lg-rim-2: rgba(0,0,0,.45); --lg-rim-dim: rgba(0,0,0,.45); }
-    [data-theme="dark"] { --lg-tint: rgba(28,28,30,.94); --lg-tint-thick: rgba(28,28,30,.97); --lg-rim: rgba(255,255,255,.5); --lg-rim-2: rgba(255,255,255,.5); --lg-rim-dim: rgba(255,255,255,.5); }
   }
   @media (prefers-reduced-transparency: reduce) {
-    :root, [data-theme="light"] { --lg-tint: #fff; --lg-tint-thick: #fff; }
-    [data-theme="dark"] { --lg-tint: #1c1c1e; --lg-tint-thick: #1c1c1e; }
     body::before { display: none; }
     .lg { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   }
@@ -756,7 +638,6 @@
   .cell > * { flex: none; }
   .cell > b, .cell > a:not(.ag-set), .cell > .mono:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cell .dot { margin-right: 2px; }
-  .ag-set { white-space: nowrap; }
   @media (min-width: 681px) {
     td { white-space: nowrap; }
     th.fill, td.fill { width: 100%; max-width: 0; }
@@ -796,13 +677,12 @@
   body.tab-agents { overflow: hidden; }
   body.tab-agents header.top { display: none; }
   /* 左边距少 10px：Agents 自己的侧栏有 10px 外边距，和 Dashboard 侧栏之间保持同样 10px 的间隙 */
-  body.tab-agents main { max-width: none; margin: 0 0 0 calc(var(--side-w) - 10px); padding: 0; }
-  #page-agents.on { height: 100vh; height: 100dvh; animation: none; }
+  body.tab-agents main { max-width: none; padding: 0; }
+  #page-agents.on { height: 100dvh; animation: none; }
   #page-agents iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
   /* 平板 / 电脑：进 Agents 后 Spark 导航收起，把宽度让给对话；Agents 顶栏左上角的返回按钮把它作为浮层叫出来 */
-  #nav-scrim { display: none; }
   @media (max-width: 680px) {
-    body.tab-agents main { margin-left: 0; padding: 0; }
+    body.tab-agents main { padding: 0; }
     /* 手机：让出底部悬浮的胶囊标签栏（10px 间距 + 62px 高 + 安全区） */
     #page-agents.on { height: calc(100vh - 78px - env(safe-area-inset-bottom)); height: calc(100dvh - 78px - env(safe-area-inset-bottom)); }
   }
@@ -824,7 +704,7 @@
   .rrow input[type=number]::placeholder { text-align: right; }
   .rrow .rc-val { flex: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
   .rc-ctl { display: flex; align-items: center; gap: 8px; flex: none; }
-  .sw-btn { border: 0; background: none; padding: 0; margin: 0; cursor: pointer; display: inline-flex; flex: none; border-radius: 13px; }
+  .sw-btn { border: 0; background: none; padding: 0; margin: 0; cursor: pointer; display: inline-flex; flex: none; }
   .sw-btn:disabled { cursor: not-allowed; opacity: .55; }
   .sw-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .rc-slider { padding: 0 14px 10px; }
@@ -846,7 +726,7 @@
   .dep-box .bar { margin: 0; max-width: 460px; }
   .dep-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; min-width: 0; line-height: 1.45; }
   .dep-line .chip { white-space: normal; overflow-wrap: anywhere; }
-  .dep-err { background: var(--bad-soft); color: var(--bad); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; min-width: 0; }
+  .dep-err { background: var(--bad-soft); color: var(--bad); padding: 8px 10px; display: grid; gap: 4px; min-width: 0; }
   .dep-err b { font-weight: 600; }
   .dep-err .mono { font-size: 11.5px; color: var(--text); opacity: .85; overflow-wrap: anywhere; white-space: pre-wrap;
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -870,63 +750,33 @@
     .rc-lock { display: none; }
   }
   /* ================= 浮动玻璃面板 v2（与 Agents 页一致）：更通透的填充、强模糊、渐变镜面边，背后环境光更饱满 ================= */
-  :root, [data-theme="light"] {
-    --amb-1: rgba(0,113,227,.26); --amb-2: rgba(48,209,160,.2); --amb-3: rgba(175,82,222,.2); --amb-4: rgba(255,149,0,.13);
-    --pane: rgba(255,255,255,.52); --pane-fx: blur(44px) saturate(1.9);
-    --pane-rim-1: rgba(255,255,255,.95); --pane-rim-2: rgba(255,255,255,.35); --pane-rim-3: rgba(255,255,255,.12);
-    --pane-shadow: 0 0 0 .5px rgba(30,40,70,.07), 0 18px 50px -12px rgba(30,40,90,.22), 0 2px 6px rgba(30,40,90,.06);
-  }
-  [data-theme="dark"] {
-    --amb-1: rgba(10,132,255,.3); --amb-2: rgba(48,209,160,.16); --amb-3: rgba(191,90,242,.24); --amb-4: rgba(255,159,10,.1);
-    --pane: rgba(40,42,50,.48); --pane-fx: blur(44px) saturate(1.7);
-    --pane-rim-1: rgba(255,255,255,.32); --pane-rim-2: rgba(255,255,255,.1); --pane-rim-3: rgba(255,255,255,.03);
-    --pane-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 20px 60px -10px rgba(0,0,0,.6);
-  }
   @media (prefers-contrast: more) {
-    :root, [data-theme="light"] { --pane: rgba(255,255,255,.95); --pane-rim-1: rgba(0,0,0,.4); --pane-rim-2: rgba(0,0,0,.4); --pane-rim-3: rgba(0,0,0,.4); }
-    [data-theme="dark"] { --pane: rgba(28,28,30,.96); --pane-rim-1: rgba(255,255,255,.45); --pane-rim-2: rgba(255,255,255,.45); --pane-rim-3: rgba(255,255,255,.45); }
   }
   @media (prefers-reduced-transparency: reduce) {
-    :root, [data-theme="light"] { --pane: #fbfbfd; --pane-fx: none; } [data-theme="dark"] { --pane: #1c1c1e; --pane-fx: none; }
   }
   body::before {
     background: radial-gradient(55vmax 45vmax at 6% 8%, var(--amb-1), transparent 68%),
                 radial-gradient(50vmax 45vmax at 96% 92%, var(--amb-2), transparent 68%),
                 radial-gradient(42vmax 38vmax at 72% 4%, var(--amb-3), transparent 68%),
                 radial-gradient(40vmax 34vmax at 30% 100%, var(--amb-4), transparent 70%); }
-  .appnav { background: var(--pane) !important; -webkit-backdrop-filter: var(--pane-fx) !important; backdrop-filter: var(--pane-fx) !important; box-shadow: var(--pane-shadow) !important; }
-  .appnav::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1px; z-index: 3;
+  .appnav::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 3;
     background: linear-gradient(150deg, var(--pane-rim-1) 0%, var(--pane-rim-2) 18%, var(--pane-rim-3) 45%, var(--pane-rim-3) 65%, var(--pane-rim-2) 88%, var(--pane-rim-1) 100%);
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
     mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 
   /* ================= 毛玻璃卡片 + 连贯的顶栏渐隐 ================= */
-  :root, [data-theme="light"] {
-    --bg: #eceef4;
-    --card-glass: rgba(255,255,255,.5); --card-fx: blur(28px) saturate(1.8);
-    --card-shadow: 0 0 0 .5px rgba(30,40,70,.06), 0 14px 40px -14px rgba(30,40,90,.2), 0 1px 3px rgba(30,40,90,.05);
-    --top-fade: rgba(236,238,244,.88);
-  }
-  [data-theme="dark"] {
-    --bg: #0b0c11;
-    --card-glass: rgba(42,44,54,.42); --card-fx: blur(28px) saturate(1.6);
-    --card-shadow: 0 0 0 .5px rgba(0,0,0,.55), 0 18px 50px -14px rgba(0,0,0,.65);
-    --top-fade: rgba(11,12,17,.85);
-    --amb-1: rgba(10,132,255,.34); --amb-2: rgba(48,209,160,.18); --amb-3: rgba(191,90,242,.3); --amb-4: rgba(255,159,10,.12);
-  }
   @media (prefers-contrast: more) {
     :root, [data-theme="light"] { --card-glass: rgba(255,255,255,.96); } [data-theme="dark"] { --card-glass: rgba(28,28,30,.97); }
   }
   @media (prefers-reduced-transparency: reduce) {
-    :root, [data-theme="light"] { --card-glass: #ffffff; --card-fx: none; --top-fade: #eceef4; }
-    [data-theme="dark"] { --card-glass: #1c1c1e; --card-fx: none; --top-fade: #0b0c11; }
+    :root, [data-theme="light"] { --card-glass: #ffffff; --card-fx: none; }
+    [data-theme="dark"] { --card-glass: #1c1c1e; --card-fx: none; }
   }
-  .card { position: relative; background: var(--card-glass); -webkit-backdrop-filter: var(--card-fx); backdrop-filter: var(--card-fx); box-shadow: var(--card-shadow); }
-  .card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1px;
+  .card { position: relative; background: var(--card-glass); -webkit-backdrop-filter: var(--card-fx); backdrop-filter: var(--card-fx); }
+  .card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
     background: linear-gradient(150deg, var(--pane-rim-1) 0%, var(--pane-rim-2) 20%, var(--pane-rim-3) 48%, var(--pane-rim-3) 66%, var(--pane-rim-2) 90%, var(--pane-rim-1) 100%);
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
     mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
-  [data-theme="dark"] .card::after { opacity: .75; }
   /* 卡片里的小块（芯片、徽标描边）跟着半透明 */
   .ticon .badge { box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--text) 10%, transparent); }
   /* 顶栏的滚动渐隐：从窗口最左边铺到最右边（侧栏浮在上面），不再在侧栏旁边留一条竖直的边 */
@@ -949,27 +799,10 @@
   /* ================= 玻璃的厚度：内高光、边缘内发光、底部内阴影、表面光泽、多层投影 =================
      单薄感来自只有一层半透明填充。真实的玻璃板：顶边被光照亮、边缘因折射更亮、底边更暗、表面有斜向的光泽，
      投影分"贴地的接触阴影"和"大范围的环境阴影"两层。 */
-  :root, [data-theme="light"] {
-    --depth-in: inset 0 1px 0 rgba(255,255,255,.95), inset 0 0 0 1px rgba(255,255,255,.28), inset 0 0 22px rgba(255,255,255,.38),
-                inset 0 -1px 0 rgba(20,30,70,.05), inset 0 -22px 34px -28px rgba(20,30,90,.22);
-    --depth-out: 0 0 0 .5px rgba(20,30,60,.09), 0 1px 2px rgba(20,30,60,.06), 0 8px 18px -6px rgba(20,30,60,.12), 0 32px 72px -22px rgba(20,30,90,.3);
-    --depth-out-sm: 0 0 0 .5px rgba(20,30,60,.08), 0 1px 2px rgba(20,30,60,.06), 0 10px 26px -10px rgba(20,30,90,.24);
-    --sheen: radial-gradient(130% 70% at 0% 0%, rgba(255,255,255,.5), transparent 55%), linear-gradient(180deg, rgba(255,255,255,.22), transparent 38%, transparent 75%, rgba(20,30,90,.03));
-    --pane-rim-1: rgba(255,255,255,1); --pane-rim-2: rgba(255,255,255,.5); --pane-rim-3: rgba(255,255,255,.14);
-  }
-  [data-theme="dark"] {
-    --depth-in: inset 0 1px 0 rgba(255,255,255,.2), inset 0 0 0 1px rgba(255,255,255,.05), inset 0 0 26px rgba(255,255,255,.045),
-                inset 0 -1px 0 rgba(0,0,0,.45), inset 0 -24px 34px -26px rgba(0,0,0,.55);
-    --depth-out: 0 0 0 .5px rgba(0,0,0,.75), 0 2px 4px rgba(0,0,0,.3), 0 12px 28px -8px rgba(0,0,0,.5), 0 40px 90px -26px rgba(0,0,0,.75);
-    --depth-out-sm: 0 0 0 .5px rgba(0,0,0,.7), 0 2px 4px rgba(0,0,0,.3), 0 14px 32px -12px rgba(0,0,0,.6);
-    --sheen: radial-gradient(130% 70% at 0% 0%, rgba(255,255,255,.085), transparent 55%), linear-gradient(180deg, rgba(255,255,255,.05), transparent 35%, transparent 75%, rgba(0,0,0,.12));
-    --pane-rim-1: rgba(255,255,255,.42); --pane-rim-2: rgba(255,255,255,.14); --pane-rim-3: rgba(255,255,255,.04);
-  }
   @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
     :root, [data-theme="light"], [data-theme="dark"] { --sheen: none; }
   }
 
-  .appnav { background-color: var(--pane) !important; background-image: var(--sheen) !important; box-shadow: var(--depth-in), var(--depth-out) !important; }
   .card { background-image: var(--sheen); box-shadow: var(--depth-in), var(--depth-out-sm); }
   .appnav::after, .card::after { padding: 1.25px; }
   [data-theme="dark"] .card::after { opacity: 1; }
@@ -986,21 +819,18 @@
      所有标签默认不显示导航；左上角的小按钮或从屏幕左边缘向右滑把它拉出来。
      抽屉没有边框、没有分割线、没有投影：左边是磨砂、往右渐变成透明，融进后面的内容；选项也没有底框，只用字重 / 亮度区分。
      抽屉要盖在 Agents 的 iframe 上面，所以用 CSS 材质（不是 GPU 画布）。 */
-  :root, [data-theme="light"] { --drawer: rgba(247,247,249,.9); --drawer-scrim: rgba(0,0,0,.06); --drawer-w: min(440px, 100vw); }
-  [data-theme="dark"] { --drawer: rgba(12,12,14,.86); --drawer-scrim: rgba(0,0,0,.28); }
-  :root { --side-w: 0px !important; }
   .appnav { position: fixed !important; inset: 0 auto 0 0 !important; width: var(--drawer-w) !important; z-index: 60 !important;
             flex-direction: column !important; gap: 26px !important; padding: calc(26px + env(safe-area-inset-top)) 0 calc(20px + env(safe-area-inset-bottom)) 26px !important;
             border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
             background: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; isolation: isolate;
-            transform: translateX(calc(-100% - 2px)); visibility: hidden;
-            transition: transform .45s var(--ease), visibility 0s linear .45s; }
+            transform: translateX(calc(-100% - 2px));
+            transition: transform .45s var(--ease), visibility 0s linear .45s; pointer-events: none; }
   .appnav::before, .appnav::after { display: none !important; }
   /* 抽屉右边渐变透明的部分不挡点击：点那里等于点外面（收起） */
-  .appnav { pointer-events: none; } .appnav > :not(.nav-mat) { pointer-events: auto; }
+  .appnav > :not(.nav-mat) { pointer-events: auto; }
   body.nav-open .appnav { transform: none; visibility: visible; transition: transform .45s var(--ease); }
   .appnav.dragging { transition: none !important; visibility: visible; }
-  .appnav .side-foot { display: block !important; }
+  .appnav .side-foot { display: block !important; padding: 0; font-size: 13px; }
   /* 材质：着色按 smoothstep 曲线渐隐（不是直线渐变，过渡处没有"一条边"）；
      模糊是 4 层叠起来的渐进模糊：越往右模糊越小，最后完全清晰 —— 不会出现"模糊突然停住"的边界 */
   .nav-mat { position: absolute; inset: 0; z-index: -1; pointer-events: none;
@@ -1019,11 +849,10 @@
     -webkit-mask-image: linear-gradient(90deg, transparent 56%, #000 70%, transparent 86%); mask-image: linear-gradient(90deg, transparent 56%, #000 70%, transparent 86%); }
   .nav-mat i:nth-child(4) { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
     -webkit-mask-image: linear-gradient(90deg, transparent 70%, #000 82%, transparent 96%); mask-image: linear-gradient(90deg, transparent 70%, #000 82%, transparent 96%); }
-  .appnav .side-foot { padding: 0; font-size: 13px; }
   nav.tabs { flex-direction: column !important; flex: 0 0 auto !important; justify-content: flex-start !important; gap: 0 !important; padding: 0 !important; background: none !important; width: 220px; }
   nav.tabs > .sthumb { display: none !important; }
   nav.tabs button { flex: 0 0 auto !important; flex-direction: row !important; justify-content: flex-start !important; width: 100%; height: 54px !important; min-height: 0 !important;
-                    gap: 18px !important; padding: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: none !important;
+                    gap: 18px !important; padding: 0 !important; background: none !important; box-shadow: none !important;
                     font-size: 19px !important; font-weight: 500 !important; letter-spacing: -.01em; color: var(--text) !important; opacity: .62; transition: opacity .2s, transform .2s var(--ease) !important; }
   nav.tabs button svg { width: 25px !important; height: 25px !important; color: var(--text) !important; stroke-width: 1.8 !important; }
   nav.tabs button.on { opacity: 1; font-weight: 650 !important; }
@@ -1031,8 +860,6 @@
   nav.tabs button:hover { opacity: 1; background: none !important; }
   nav.tabs button:active { transform: scale(.97); }
   nav.tabs button.alert::after { right: auto; left: 150px; }
-  nav.tabs .more-item { display: flex !important; }
-  nav.tabs .more-btn, .more-pop, .more-pop.on { display: none !important; }
   #nav-scrim { display: block !important; position: fixed; inset: 0; z-index: 59; background: var(--drawer-scrim); opacity: 0; pointer-events: none; transition: opacity .45s var(--ease); }
   body.nav-open #nav-scrim { opacity: 1; pointer-events: auto; }
   #nav-scrim.dragging { transition: none; }
@@ -1072,15 +899,13 @@
      只有三档：① 胶囊 —— 所有控件（按钮、输入框、标签、分段控件、徽章、进度条）；
      ② --r-out 28px —— 容器（卡片、面板、对话框、输入区）；③ --r-in 16px —— 容器里面的块（列表组、代码块、行），
      与外层大致同心。只有很小的图标方块（应用图标那种）保持比例圆角。 */
-  :root { --r-out: 28px; --r-in: 16px; --r-pop: 22px; }
-  :root { --r-card: var(--r-out) !important; --r-ctl: 999px !important; }
   .card, .term-empty { border-radius: var(--r-out) !important; }
   .b, .icon-btn, .pill, .chip, input, select, .subnav, .subnav button, .term-tab, .term-tab .x, .term-pane .ph button, .sw-btn,
   .share-link, #toast, .bar, .bar i, .membar, nav.tabs, nav.tabs button, :focus-visible { border-radius: 999px !important; }
-  textarea, .msg, .glist, .action, .gpu, .tags, .term-pane, .dep-err, dialog pre, .tile, .perm-opts label, .more-pop button { border-radius: var(--r-in) !important; }
+  textarea, .msg, .glist, .action, .gpu, .tags, .term-pane, .dep-err, dialog pre, .tile, .perm-opts label { border-radius: var(--r-in) !important; }
   tbody tr:hover td:first-child { border-radius: var(--r-in) 0 0 var(--r-in) !important; } tbody tr:hover td:last-child { border-radius: 0 var(--r-in) var(--r-in) 0 !important; }
   .cores i { border-radius: 6px !important; }
-  dialog { border-radius: 32px !important; } .more-pop.on { border-radius: var(--r-pop) !important; }
+  dialog { border-radius: 32px !important; }
   @media (max-width: 680px) { dialog { border-radius: 32px 32px 0 0 !important; } }
 
   /* ==== 状态点：统一三种状态 ====
@@ -1090,8 +915,6 @@
        红          = 需要你处理：出错、离线、退出、卡住、等你确认（.bad .wait）
        灰          = 未知 / 未连接（不带状态类）
      样式回到最初的纯色圆点；所有列表里的点统一 8px、没有外圈光环；图标角上的徽标统一 10px。 */
-  :root, [data-theme="light"] { --st-g: #34c759; --st-r: #ff3b30; --st-n: #aeaeb2; }
-  [data-theme="dark"] { --st-g: #30d158; --st-r: #ff453a; --st-n: #636366; }
   .dot, .ticon .badge, .ac-st i { --c: var(--st-n); }
   .dot.on, .dot.ok, .dot.run, .dot.warn, .ticon .badge, .ac-st.on i { --c: var(--st-g); }
   .dot.bad, .dot.wait, .ticon .badge.bad { --c: var(--st-r); }
@@ -1151,7 +974,6 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-term" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12 17h7"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
-  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></symbol>
 </svg>
 <div class="share-banner" id="share-banner"></div>
@@ -1159,18 +981,16 @@
   <div class="nav-mat" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <nav class="tabs" id="tabs" aria-label="Sections">
     <button data-tab="overview"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg><span data-i18n="overview"></span></button>
+    <button data-tab="agents"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span data-i18n="agentsTab"></span></button>
     <button data-tab="models"><svg class="i" aria-hidden="true"><use href="#i-brain"/></svg><span data-i18n="models"></span></button>
     <button data-tab="docker"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg><span>Docker</span></button>
-    <button data-tab="agents"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span data-i18n="agentsTab"></span></button>
+    <button data-tab="servers"><svg class="i" aria-hidden="true"><use href="#i-gpu"/></svg><span data-i18n="serversTab"></span></button>
+    <button data-tab="network"><svg class="i" aria-hidden="true"><use href="#i-wifi"/></svg><span data-i18n="networkTab"></span></button>
     <button data-tab="terminal"><svg class="i" aria-hidden="true"><use href="#i-term"/></svg><span data-i18n="termTab"></span></button>
-    <button data-tab="network" class="more-item"><svg class="i" aria-hidden="true"><use href="#i-wifi"/></svg><span data-i18n="networkTab"></span></button>
-    <button data-tab="servers" class="more-item"><svg class="i" aria-hidden="true"><use href="#i-gpu"/></svg><span data-i18n="serversTab"></span></button>
-    <button class="more-btn" id="more-btn" aria-haspopup="true" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg><span data-i18n="more"></span></button>
   </nav>
   <div class="side-foot"><span id="hostname" class="faint"></span></div>
 </aside>
 <div id="nav-scrim" aria-hidden="true"></div>
-<div class="more-pop" id="more-pop" role="menu"></div>
 <header class="top"><div class="top-in">
   <button class="nav-btn" id="nav-btn" aria-controls="side" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-nav"/></svg></button>
   <h1 class="page-title" id="page-title"></h1>
@@ -1636,23 +1456,23 @@
 // =============== i18n ===============
 const I18N = {
   en: {
-    overview: "Overview", more: "More", memOther: "Other apps", deployShort: "Deploy…", tsOnS: "Reachable by Tailscale IP or name", tsSshS: "SSH in with a Tailscale identity", tsAdvExitS: "Route other devices' internet here", tsShieldsS: "Block incoming connections", tsServeS: "Dashboard and WebUI on the tailnet", qDesktopOn: "GNOME desktop", qDesktopOff: "Console only", qScreenOn: "Follows the lid", qScreenOff: "Always off", qBoostOn: "{0} W · {1} °C", qBoostOff: "Firmware default", qBoostHot: "Paused · {0} °C", qBoostNA: "Service not running", qShare: "Temporary public link", loadTip: "Load average over 1 / 5 / 15 minutes", tsOnlineS: "{0}/{1} online", models: "Models", memory: "Memory", unified: "CPU + GPU shared", storage: "Storage", network: "Network",
-    services: "Services", quick: "Quick actions", gpuProcs: "GPU processes", activeModels: "Active models", runningCtrs: "Running containers",
-    manage: "Manage", open: "Open", downloads: "Downloads", installedOllama: "Installed models", refresh: "Refresh",
+    overview: "Overview", memOther: "Other apps", deployShort: "Deploy…", tsOnS: "Reachable by Tailscale IP or name", tsSshS: "SSH in with a Tailscale identity", tsAdvExitS: "Route other devices' internet here", tsShieldsS: "Block incoming connections", tsServeS: "Dashboard and WebUI on the tailnet", qDesktopOn: "GNOME desktop", qDesktopOff: "Console only", qScreenOn: "Follows the lid", qScreenOff: "Always off", qBoostOn: "{0} W · {1} °C", qBoostOff: "Firmware default", qBoostHot: "Paused · {0} °C", qBoostNA: "Service not running", qShare: "Temporary public link", loadTip: "Load average over 1 / 5 / 15 minutes", tsOnlineS: "{0}/{1} online", models: "Models", memory: "Memory", unified: "CPU + GPU shared", storage: "Storage", network: "Network",
+    services: "Services", quick: "Quick Actions", gpuProcs: "GPU Processes", activeModels: "Running Models", runningCtrs: "Running Containers",
+    manage: "Manage", open: "Open", downloads: "Downloads", installedOllama: "Installed Models", refresh: "Refresh",
     model: "Model", params: "Params", quant: "Quant", size: "Size", status: "Status", searchOllama: "Search ollama.com",
-    searchOllamaPh: "Search models, e.g. qwen, llama, gemma, deepseek…", loadMore: "Load more",
-    deployments: "Deployments", endpoint: "Endpoint", hfLocal: "Downloaded models", searchHf: "Search Hugging Face",
+    searchOllamaPh: "Search models, e.g. qwen, llama, gemma, deepseek…", loadMore: "Load More",
+    deployments: "Deployments", endpoint: "Endpoint", hfLocal: "Downloaded Models", searchHf: "Search Hugging Face",
     searchHfPh: "Search repos, e.g. Qwen3, Llama-3.3, gpt-oss…", taskLlm: "LLMs (text + vision)", taskText: "Text only", taskVision: "Vision-language", taskAll: "All tasks",
-    containers: "Containers", images: "Images", volumes: "Volumes", runNew: "Run container", name: "Name", image: "Image", ports: "Ports",
-    prune: "Prune dangling", pruned: "Dangling images removed", pullPh: "Pull an image, e.g. nvcr.io/nvidia/pytorch:25.09-py3", pull: "Pull",
+    containers: "Containers", images: "Images", volumes: "Volumes", runNew: "Run Container", name: "Name", image: "Image", ports: "Ports",
+    prune: "Remove Dangling Images", pruned: "Dangling images removed", pullPh: "Pull an image, e.g. nvcr.io/nvidia/pytorch:25.09-py3", pull: "Pull",
     created: "Created", location: "Location", fImage: "Image *", fImagePh: "e.g. ubuntu:24.04 (pulled automatically)", fName: "Container name",
     optional: "Optional", fPorts: "Ports (host:container, comma separated)", fRestart: "Restart policy", rUnless: "Unless stopped",
     rNo: "Never", rAlways: "Always", rFail: "On failure", fEnv: "Environment (KEY=VALUE per line)",
     fVolumes: "Mounts (host-path:container-path or volume:path per line)", fCmd: "Command (blank = image default)", fGpu: "Use GPU",
     fNote: "Ports are bound to localhost only. Click a port in the container list to open it — no extra forwarding needed.",
     run: "Run", running: "Starting… (first run may pull the image)", started: "Container started", close: "Close", save: "Save", clear: "Clear",
-    rcTitle: "Deployment recipe", rcRecommended: "Recommended", rcCustom: "Customized", rcReset: "Reset to recommended", rcResetDone: "Back to the recommended recipe",
-    rcSave: "Save recipe", rcSaved: "Recipe saved", rcRestart: "Restart with recipe", rcApply: "Apply & Restart", rcRestartTip: "Recreate this deployment from the model's recipe (same port). The model reloads.",
+    rcTitle: "Deployment Recipe", rcRecommended: "Recommended", rcCustom: "Customized", rcReset: "Reset to Recommended", rcResetDone: "Back to the recommended recipe",
+    rcSave: "Save Recipe", rcSaved: "Recipe saved", rcRestart: "Restart with Recipe", rcApply: "Apply & Restart", rcRestartTip: "Recreate this deployment from the model's recipe (same port). The model reloads.",
     rcConfirmRestart: "Recreate {0} from this recipe?\n\nThe model is unloaded and loaded again (a few minutes). Its port and model name stay the same.",
     rcEngine: "Engine", rcImage: "vLLM image", rcImgPull: "not downloaded yet — downloaded when you deploy",
     rcImageTip: "Leave empty to choose automatically: a local image whose model registry supports this model, else the image named by the official vLLM recipe or README, else vllm/vllm-openai:latest. Any image with vLLM works.",
@@ -1666,7 +1486,7 @@ const I18N = {
     dstep_queued: "Queued", dstep_probing: "Checking image", dstep_pulling: "Downloading image", dstep_creating: "Creating", dstep_starting: "Starting",
     dstep_loading: "Loading weights", dstep_warmup: "Warming up", dstep_retrying: "Retrying", dstep_ready: "Ready", dstep_failed: "Failed", dstep_cancelled: "Cancelled",
     depAttempt: "Attempt {0} of {1}", depFixes: "Auto-fixed:", depCancel: "Cancel", depDismiss: "Dismiss", depEdit: "Edit Recipe", depRestoreErr: "The previous deployment could not be restored. It is stopped as “{0}”; start or rename it in Containers.", depRestored: "The previous deployment was restored.", depWarn: "Ready, with {0} warning(s)", depDetails: "Details",
-    depFixRedeploy: "Fix & redeploy", depConfirmCancel: "Cancel deploying {0}?", depReadyMsg: "Ready on port {0}.",
+    depFixRedeploy: "Fix & Redeploy", depConfirmCancel: "Cancel deploying {0}?", depReadyMsg: "Ready on port {0}.",
     depCloseOk: "You can close this window — the deployment card shows the same progress.",
     probLoop: "Crash loop", probFailed: "Exited with error",
     dfix_gpu_mem: "GPU memory {0} → {1}", dfix_max_len: "context {0} → {1}", dfix_max_num_seqs: "max concurrent requests {0} → {1}",
@@ -1687,18 +1507,18 @@ const I18N = {
     dsug_pull: "Check the network and the image name, then try again.", dsug_port: "Stop whatever uses the port and try again.",
     dsug_unknown: "Open Details to see the log, adjust the recipe and deploy again.",
     rcRestarted: "Recreated on port {0}. Loading takes a few minutes — watch Logs.", rcFeatures: "Capabilities", rcPerf: "Performance", rcAdvanced: "Advanced: all vLLM arguments",
-    rcTools: "Tool calling", rcToolParser: "Tool call parser", rcToolsWhy: "Always on · WebUI, opencode", rcToolsTip: "Always on: Open WebUI sends tool_choice=\"auto\" and opencode works through tool calls, so every chat model is started with --enable-auto-tool-choice and a matching --tool-call-parser. You can change the parser.",
+    rcTools: "Tool Calling", rcToolParser: "Tool call parser", rcToolsWhy: "Always on · WebUI, opencode", rcToolsTip: "Always on: Open WebUI sends tool_choice=\"auto\" and opencode works through tool calls, so every chat model is started with --enable-auto-tool-choice and a matching --tool-call-parser. You can change the parser.",
     rcWhy_readme: "Parser: from the model README", rcWhy_template: "Parser: from the chat template", rcWhy_name: "Parser: guessed from the model name", rcWhy_base: "Parser: from the base model README",
-    rcThinking: "Thinking", rcThinkingWhy: "Off: answers without thinking", rcReasoning: "Reasoning parser", rcReasoningWhy: "Splits thinking from answer", rcReasoningNone: "None for this model", rcReasoningTip: "Separates the model's thoughts from the answer so clients can show or hide them. Recommended: {0}",
+    rcThinking: "Thinking", rcThinkingWhy: "Off: answers without thinking", rcReasoning: "Reasoning Parser", rcReasoningWhy: "Splits thinking from answer", rcReasoningNone: "None for this model", rcReasoningTip: "Separates the model's thoughts from the answer so clients can show or hide them. Recommended: {0}",
     rcThinkingTip: "Off sets enable_thinking=false as the default for every request (faster, shorter answers). Clients can still turn thinking on per request.", rcKvTip: "fp8 halves KV cache memory: about twice the context fits in the same budget, with slightly lower quality.", rcNone: "none",
-    rcMM: "Multimodal input", rcMMWhy: "{0} · off saves {1} GB", rcMod_image: "Images", rcMod_video: "Videos", rcMod_audio: "Audio", rcPerReq: "{0} per request", rcDefault: "default", rcLimTip: "Maximum items of this kind in one request. Blank = vLLM default; 0 turns this input off.",
-    rcSpec: "Speculative decoding (MTP)", rcSpecWhy_readme: "From the README · faster replies", rcSpecWhy_readme_alt: "README variant · faster, more memory", rcSpecWhy_config: "Model has MTP layers · untested",
-    rcCtx: "Context length", rcCtxWhy: "Blank = auto · max {0}", rcSeqs: "Concurrent requests", rcSeqsWhy: "Handled at the same time", rcSeqsWhyHybrid: "Hybrid: state cache per request",
-    rcKv: "KV cache precision", rcKvWhy: "fp8 fits 2× the context", rcAuto: "auto", rcPrefix: "Prefix caching", rcPrefixWhy: "Reuses shared prompt prefixes",
+    rcMM: "Multimodal Input", rcMMWhy: "{0} · off saves {1} GB", rcMod_image: "Images", rcMod_video: "Videos", rcMod_audio: "Audio", rcPerReq: "{0} per request", rcDefault: "default", rcLimTip: "Maximum items of this kind in one request. Blank = vLLM default; 0 turns this input off.",
+    rcSpec: "Speculative Decoding (MTP)", rcSpecWhy_readme: "From the README · faster replies", rcSpecWhy_readme_alt: "README variant · faster, more memory", rcSpecWhy_config: "Model has MTP layers · untested",
+    rcCtx: "Context Length", rcCtxWhy: "Blank = auto · max {0}", rcSeqs: "Concurrent Requests", rcSeqsWhy: "Handled at the same time", rcSeqsWhyHybrid: "Hybrid: state cache per request",
+    rcKv: "KV Cache Precision", rcKvWhy: "fp8 fits 2× the context", rcAuto: "auto", rcPrefix: "Prefix Caching", rcPrefixWhy: "Reuses shared prompt prefixes",
     rcMemShort: "≈ {0} GB needed · {1} GB free now", rcArgsNote: "The switches above edit these flags; flags typed here update the switches. Tool calling flags are always kept for chat models.",
     rcFixes: "Tool calling was added automatically: {0}", rcToolsBad: "No tools", rcToolsBadTip: "Not started with tool calling — Open WebUI tools / opencode won't work",
     rcRecipeBtn: "Recipe", rcRecipeTip: "View or adjust this model's deployment recipe", rcCustomChip: "Custom recipe",
-    deployTitle: "Deploy with vLLM", gpuMem: "Memory budget", gpuMemNote: "Share of the 120 GB unified memory vLLM may reserve (weights + KV cache). Leave room for Ollama and the system.",
+    deployTitle: "Deploy with vLLM", gpuMem: "Memory Budget", gpuMemNote: "Share of the 120 GB unified memory vLLM may reserve (weights + KV cache). Leave room for Ollama and the system.",
     maxLen: "Max context length", maxLenNote: "Blank = automatic: vLLM picks the longest context that fits the memory budget.", maxLenAuto: "auto",
     envVars: "Environment variables", planLine: "Weights {0} GB{1} + KV cache {2} GB{3} + runtime {4} GB ≈ {5} GB · {6} GB free now",
     planDraft: " + draft model {0} GB", planTokens: " (~{0} tokens)", profSrc_readme_spark: "Settings from the model README's DGX / RTX Spark configuration, checked against this vLLM version.",
@@ -1709,7 +1529,7 @@ const I18N = {
     argsSrc_base: "Parsers taken from the base model's README ({0}).", argsSrc_guess: "Parsers guessed from the model name — check the model page if tool calls misbehave.", deploy: "Deploy",
     vllmTip: "Open WebUI picks up every running deployment (local and on servers) automatically through the Spark model router <code>http://127.0.0.1:11020/v1</code> — just choose the model in the chat's model menu. Other OpenAI-compatible tools can use the same address.",
     hfTokenNote: "Needed only for gated models (Llama, Gemma…). Create one at <a href='https://huggingface.co/settings/tokens' target='_blank'>huggingface.co/settings/tokens</a>, and accept the model's license on its page first. Stored only on this machine.",
-    tokenSet: "Token set", tokenNone: "Add token",
+    tokenSet: "Token Set", tokenNone: "Add Token",
     // dynamic
     uptime: "Up", updates: "updates available", util: "Utilization", power: "Power", clock: "Clock", driver: "Driver",
     load: "Load", coresLabel: "Cores", iface: "Interface", used: "Used", available: "Available", cache: "Cache", swap: "Swap", off: "Off", memAvail: "Available", memCacheIn: "incl. cache", memCacheTip: "File cache counted in Available; the system frees it when apps need memory.",
@@ -1718,7 +1538,7 @@ const I18N = {
     notRunning: "not running", noGpuProcs: "No GPU processes", noModels: "No models loaded — load one from the Models tab",
     noCtrs: "No running containers", openWebui: "Open WebUI", openWebuiSub: "Chat with local models", jupyter: "JupyterLab",
     jupyterSub: "PyTorch + CUDA notebooks", codeSub: "VS Code in the browser", notInstalled: "not installed", needCode: "To install VS Code, run:", desktop: "Desktop", desktopOn: "On — lid opens to the GNOME desktop",
-    desktopOff: "Off — lid opens to a command-line login", restart: "Restart", restartSub: "Reboot the machine", shutdown: "Shut down",
+    desktopOff: "Off — lid opens to a command-line login", restart: "Restart", restartSub: "Reboot the machine", shutdown: "Shut Down",
     shutdownSub: "Power off", needControl: "To enable these buttons, run once in a terminal:",
     confirmDesktopOff: "Turn off the desktop? The GNOME session will close (unsaved work is lost) and the screen switches to a command-line login. Frees GPU memory used by the desktop.",
     confirmDesktopOn: "Turn the desktop back on?", confirmReboot: "Restart the machine now?", confirmShutdown: "Shut down the machine now? You will need physical access to turn it back on.",
@@ -1728,10 +1548,10 @@ const I18N = {
     loadingModel: "Loading {0}… large models can take a while", loadedDone: "{0} loaded and kept in memory", unloadedDone: "{0} unloaded",
     deletedDone: "Deleted {0}", confirmDelModel: "Delete model {0}?", downloadsCount: "downloads", tagsCount: "tags", versions: "Versions",
     download: "Download", installed: "Installed", noResults: "No results", searching: "Searching…", searchFailed: "Search failed: ",
-    context: "context", started2: "Download started: {0}", already: "Already downloading", engine: "vLLM engine",
+    context: "context", started2: "Download started: {0}", already: "Already downloading", engine: "vLLM Engine",
     engineMissing: "The NVIDIA vLLM container ({0}) is not downloaded yet. It is large (~15–20 GB) and only needed once.",
-    engineReady: "Engine ready: {0}", getEngine: "Download engine", noDeploys: "No deployments — download a model below, then click Deploy",
-    ready: "Ready", loadingState: "Loading model…", stopped: "Stopped", apiDocs: "API docs", logs: "Logs", stop: "Stop", start: "Start",
+    engineReady: "Engine ready: {0}", getEngine: "Download Engine", noDeploys: "No deployments — download a model below, then click Deploy",
+    ready: "Ready", loadingState: "Loading model…", stopped: "Stopped", apiDocs: "API Docs", logs: "Logs", stop: "Stop", start: "Start",
     remove: "Remove", noHf: "No Hugging Face models yet — search below", complete: "Complete", downloading: "Downloading", incomplete: "Incomplete",
     confirmDelHf: "Delete {0} from disk?", gated: "Gated", gatedErr: "This model is gated: add a Hugging Face token and accept the license on its model page.",
     likes: "likes", needEngine: "Download the vLLM engine first", deployed: "Deployed on port {0}. Loading can take a few minutes — watch Logs.",
@@ -1741,7 +1561,7 @@ const I18N = {
     confirmDelVol: "Delete volume {0}? Its data is lost permanently.", volDeleted: "Volume deleted", logsTitle: "{0} · last 300 lines",
     noLogs: "(no output)", error: "Error: ", pulled: "{0} pulled", cancel: "Cancel", done: "Done", failed: "Failed",
     tokenSaved: "Token saved",
-    remoteDeploys: "Running on servers", deployToServer: "Deploy a model on a server…", rdEngine: "Engine", rdModelName: "Model (Hugging Face repo for vLLM, Ollama tag for Ollama)", rdNone: "Nothing deployed on servers yet", onServer: "On server…", rdTitleVllm: "Deploy with vLLM on a server", rdTitleOllama: "Deploy with Ollama on a server",
+    remoteDeploys: "Running on Servers", deployToServer: "Deploy a model on a server…", rdEngine: "Engine", rdModelName: "Model (Hugging Face repo for vLLM, Ollama tag for Ollama)", rdNone: "Nothing deployed on servers yet", onServer: "On Server…", rdTitleVllm: "Deploy with vLLM on a Server", rdTitleOllama: "Deploy with Ollama on a Server",
     rdServer: "Server", rdGpus: "GPUs (click to select)", rdRport: "Port on the server", rdLport: "Local port (forwarded here)", rdDir: "Model folder on the server",
     rdNote: "First use installs the engine into the server's install directory (no root needed). The model is downloaded on the server, the service starts in the background, and its port is forwarded to this machine automatically.",
     rdNoServer: "No server is online — add one in the Servers tab.", rdBusyWarn: "Some selected GPUs are in use by others — the model may not fit.",
@@ -1749,13 +1569,13 @@ const I18N = {
     rdStarted: "Deployment started. Progress shows in the list; when ready it is available at http://127.0.0.1:{0}/v1.",
     rdInstalling: "Installing", rdPending: "Pending", rdConfirmRemove: "Stop and remove this deployment? (Downloaded files stay on the server.)",
     tfRemoteNote: "Remote servers: TensorFold needs a GB10/N1X (aarch64) GPU and Docker, so it can't run on: {0}.", dockerRemoteNote: "Remote Docker is not available on: {0} (no Docker permission). Use the vLLM / Ollama remote deploy instead.",
-    share: "Share", shareSub: "Share this Spark through a temporary public link", shareTitle: "Share this Spark",
+    share: "Share", shareSub: "Share this Spark through a temporary public link", shareTitle: "Share This Spark",
     shareIntro: "Creates a public https link through a Gradio tunnel. Pick what visitors may do, how long the link lives (up to 7 days) and an optional password. You can turn a link off at any time.",
     shareName: "Name (only you see it)", shareNamePh: "e.g. Lab demo", shareValid: "Valid for", hoursCustom: "hours", sharePerms: "Visitors can",
-    sharePw: "Password (optional, only for this link)", sharePwPh: "Leave empty for no password", shareCreate: "Create link", shareCreating: "Opening the tunnel…",
+    sharePw: "Password (optional, only for this link)", sharePwPh: "Leave empty for no password", shareCreate: "Create Link", shareCreating: "Opening the tunnel…",
     shareCreated: "Link created and copied to the clipboard.", shareStarting: "Link created; the tunnel is still starting.", shareLinks: "Links",
     shareNone: "No links yet.", shareActive: "Active", shareStartingS: "Starting", shareExpired: "Expired", shareRevoked: "Turned off",
-    shareUnnamed: "Unnamed link", sharePwShort: "Password", shareNoPw: "No password", shareRevoke: "Turn off", shareVisits: "{0} requests",
+    shareUnnamed: "Unnamed link", sharePwShort: "Password", shareNoPw: "No password", shareRevoke: "Turn Off", shareVisits: "{0} requests",
     shareExpiresIn: "expires in {0}", shareConfirmRevoke: "Turn this link off now? Anyone using it loses access immediately.",
     perm_view: "View", perm_viewD: "See the dashboard pages and live status. No actions, terminals, tokens or logs.",
     perm_chat: "Chat with models", perm_chatD: "A simple chat page and an OpenAI-compatible API for the models that are running.",
@@ -1766,50 +1586,50 @@ const I18N = {
     shareNoPwWarn: "Without a password, anyone who gets the link can deploy and stop models.",
     nHours: "{0} h", nDays: "{0} d", sharedView: "Shared access", shareEdit: "Edit", keepAsIs: "No change",
     shareValidFromNow: "Valid for (from now)", sharePwLabel: "Password", pwKeep: "Keep", pwChange: "Change", pwAdd: "Add a password", pwRemove: "Remove",
-    sharePwNew: "New password (4+ characters)", shareUpdated: "Link updated — it applies right away (visitors may need to reload).", openChat: "Open chat", shareDenied: "This share link doesn't allow that.",
-    termTab: "Terminal", termNew: "New terminal", termEmpty: "No terminal open", termEmptyNote: "Click \"New terminal\" to open a shell on this Spark or one of your servers. Terminals keep running in tmux when you close the tab.",
+    sharePwNew: "New password (4+ characters)", shareUpdated: "Link updated — it applies right away (visitors may need to reload).", openChat: "Open Chat", shareDenied: "This share link doesn't allow that.",
+    termTab: "Terminal", termNew: "New Terminal", termEmpty: "No terminal open", termEmptyNote: "Click \"New terminal\" to open a shell on this Spark or one of your servers. Terminals keep running in tmux when you close the tab.",
     termHide: "Hide", termEnd: "End", termBg: "Running in background:", termConfirmEnd: "End terminal {0}? Anything running in it stops.",
     agentsTab: "Agents", agTitle: "Claude Code & Codex",
     agLocal: "This Spark",
     running: "Running",
     serversTab: "Servers", remoteGpus: "Remote GPUs", gpuAvailable: "Available", gpuMine: "Mine", gpuShared: "Mine + others", gpuBusy: "In use",
     gpuHidden: "in use (process not visible)", srvConnecting: "Connecting…", srvAvail: "{0}/{1} available", srvMine: "{0} mine",
-    srvNoGpu: "No NVIDIA GPU found", srvNone: "No remote servers yet.", srvAdd: "Add a server", srvHost: "Host", srvUser: "User",
+    srvNoGpu: "No NVIDIA GPU found", srvNone: "No remote servers yet.", srvAdd: "Add a Server", srvHost: "Host", srvUser: "User",
     srvName: "Display name", srvPort: "SSH port", srvBase: "Install / data directory", srvPassword: "Password (used once, not saved)",
     srvAddNote: "The dashboard creates its own SSH key and installs it on the server with this password once; afterwards it logs in without a password. The password is never stored.",
-    srvAddBtn: "Connect & save key", srvAdding: "Connecting and installing the SSH key…", srvAdded: "{0} connected — password-less login is set up.",
+    srvAddBtn: "Connect & Save Key", srvAdding: "Connecting and installing the SSH key…", srvAdded: "{0} connected — password-less login is set up.",
     srvNeedPw: "This server doesn't accept the dashboard's key yet — enter your password once.", srvHostname: "Hostname", srvProcs: "Processes",
     srvSshHint: "Same password-less login from a terminal:", srvConfirmRemove: "Remove {0} from the dashboard? (The key stays installed on the server.)",
     networkTab: "Network", tsOn: "Connected", tsOff: "Off", tsNeedsLogin: "Not logged in", tsNeedsApproval: "Awaiting approval", tsStarting: "Starting",
-    tsOnlineDevices: "{0}/{1} devices online", tsLoginHint: "Log in to join your tailnet", tsLogin: "Log in", tsNotInstalled: "Tailscale is not installed.",
+    tsOnlineDevices: "{0}/{1} devices online", tsLoginHint: "Log in to join your tailnet", tsLogin: "Log In", tsNotInstalled: "Tailscale is not installed.",
     tsLoginExplain: "Log in with your Tailscale account (Google, Microsoft, GitHub…). This server then joins your private network together with your other devices.",
-    tsApprovalExplain: "This device is waiting for approval in the Tailscale admin console.", tsOpenLogin: "Open login page",
+    tsApprovalExplain: "This device is waiting for approval in the Tailscale admin console.", tsOpenLogin: "Open Login Page",
     tsConnected: "Connected to your tailnet", tsDisconnected: "Disconnected", tsOnExplain: "Reachable from your other devices by its Tailscale IP or name",
     tsOffExplain: "Turn on to rejoin your private network", tsTailnet: "Tailnet", tsThisDevice: "This device", tsIps: "Tailscale IPs",
     tsSshCmd: "SSH from anywhere", version: "Version", tsServeEnable: "Your tailnet needs Serve (HTTPS certificates) turned on once. Click the button below and enable it — sharing finishes by itself afterwards.", tsServeEnableBtn: "Enable Serve on Tailscale", ocSub: "AI coding agent", ocIntro: "First visit: on the opencode page choose “Use password” and paste the password below (the browser remembers it).",
     ocPassword: "Password", copy: "Copy", copied: "Copied", ocDefault: "Default model", ocModels: "Models (auto-detected)",
     ocAuto: "Running deployments (TensorFold / vLLM) and Ollama models with tool calling are added automatically; opencode restarts when the list changes.",
-    ocOpen: "Open opencode", ocResync: "Re-detect models", ocSynced: "Models re-detected", stopOllama: "Stop", confirmStopOllama: "Unload Ollama's model? If it is stuck loading, the Ollama service is restarted.", ollamaUnloaded: "Ollama model unloaded", ollamaRestarted: "Ollama restarted — the stuck load is gone", ollamaLoading: "Ollama is loading a model ({0} GB on the GPU so far). If this takes long, memory is probably too tight — stop it.", endProc: "End", stopCtr: "Stop container", procEnded: "Process ended", confirmEndProc: "End {0} (PID {1})? It gets SIGTERM, then SIGKILL after 5 s.", confirmStopCtr: "Stop the container {0}? This frees its GPU memory.", confirmEndRemote: "End {0} (PID {1}) on {2}?", boost: "GPU full power", boostOnDesc: "On — power limit {0} W · SoC {1} °C", boostOffDesc: "Off — firmware lowers the limit to 45 W under load (now {0} W)",
+    ocOpen: "Open opencode", ocResync: "Re-detect Models", ocSynced: "Models re-detected", stopOllama: "Stop", confirmStopOllama: "Unload Ollama's model? If it is stuck loading, the Ollama service is restarted.", ollamaUnloaded: "Ollama model unloaded", ollamaRestarted: "Ollama restarted — the stuck load is gone", ollamaLoading: "Ollama is loading a model ({0} GB on the GPU so far). If this takes long, memory is probably too tight — stop it.", endProc: "End", stopCtr: "Stop Container", procEnded: "Process ended", confirmEndProc: "End {0} (PID {1})? It gets SIGTERM, then SIGKILL after 5 s.", confirmStopCtr: "Stop the container {0}? This frees its GPU memory.", confirmEndRemote: "End {0} (PID {1}) on {2}?", boost: "GPU Full Power", boostOnDesc: "On — power limit {0} W · SoC {1} °C", boostOffDesc: "Off — firmware lowers the limit to 45 W under load (now {0} W)",
     boostHot: "Paused — SoC {0} °C (≥ 95 °C), firmware is cooling it", boostNoService: "spark-pl1d service is not running",
     boostOnDone: "GPU full power on", boostOffDone: "GPU full power off",
     boostTip: "HP firmware lowers the SoC power limit (PL1) from 80 W to 45 W after ~2 min of load, so the GPU drops to ~1,100 MHz. This keeps it at ~80 W by re-sending the performance profile (pauses at 95 °C).",
-    screen: "Screen", screenOnDesc: "On — closing the lid still turns it off", screenOffDesc: "Off — stays dark even with the lid open", screenOffDone: "Screen turned off", screenOnDone: "Screen turned on", tsReauth: "Switch account / log in again", tsConfirmReauth: "Log in again (for example with another account)? The server stays configured; a new login link appears here.", tsNoOperator: "The dashboard has lost permission to control Tailscale. Run once in a terminal:",
+    screen: "Screen", screenOnDesc: "On — closing the lid still turns it off", screenOffDesc: "Off — stays dark even with the lid open", screenOffDone: "Screen turned off", screenOnDone: "Screen turned on", tsReauth: "Switch Account / Log In Again", tsConfirmReauth: "Log in again (for example with another account)? The server stays configured; a new login link appears here.", tsNoOperator: "The dashboard has lost permission to control Tailscale. Run once in a terminal:",
     tsSettings: "Settings", tsLoginFirst: "Log in to Tailscale first", tsDns: "Use Tailscale DNS (MagicDNS)", tsDnsDesc: "Reach devices by name, e.g. ssh my-mac",
     tsSsh: "Tailscale SSH", tsSshDesc: "Other tailnet devices can SSH in with their Tailscale identity (no password); access is set by your tailnet policy",
-    tsRoutes: "Accept subnet routes", tsRoutesDesc: "Use LAN routes advertised by other devices", tsAdvExit: "Offer as exit node",
+    tsRoutes: "Accept Subnet Routes", tsRoutesDesc: "Use LAN routes advertised by other devices", tsAdvExit: "Offer as Exit Node",
     tsAdvExitDesc: "Let your devices route internet traffic through this server (approve it in the admin console)",
-    tsShields: "Shields up", tsShieldsDesc: "Block all incoming connections from the tailnet", tsExitNode: "Use exit node", tsExitNone: "None (direct internet)",
+    tsShields: "Shields Up", tsShieldsDesc: "Block all incoming connections from the tailnet", tsExitNode: "Use exit node", tsExitNone: "None (direct internet)",
     tsHostname: "Name on the tailnet", tsExitActive: "Internet traffic currently goes through {0}.", saved: "Saved",
-    tsDevices: "Devices on your tailnet", tsDevice: "Device", tsConn: "Connection", tsTraffic: "Traffic", tsDirect: "Direct", tsRelay: "Relay ({0})",
+    tsDevices: "Devices on Your Tailnet", tsDevice: "Device", tsConn: "Connection", tsTraffic: "Traffic", tsDirect: "Direct", tsRelay: "Relay ({0})",
     tsIdle: "idle", tsLastSeen: "Last seen {0}", tsExitChip: "exit node in use", tsNoPeers: "No other devices yet — install Tailscale on your Mac/phone and log in with the same account",
-    tsShare: "Share dashboard on tailnet", tsServeTitle: "Serve dashboard over HTTPS", tsServeDesc: "Open the dashboard and Open WebUI from any tailnet device, no SSH tunnel",
+    tsShare: "Share Dashboard on Tailnet", tsServeTitle: "Serve Dashboard over HTTPS", tsServeDesc: "Open the dashboard and Open WebUI from any tailnet device, no SSH tunnel",
     tsServeDash: "Dashboard", tsServeNote: "Only devices in your tailnet can reach these addresses (HTTPS certificates from Tailscale). The dashboard has no login of its own, so don't share your tailnet with people you don't trust. The first time, Tailscale may ask you to enable HTTPS certificates in the admin console.",
     tsConfirmServe: "Make the dashboard (which can start containers and shut down the machine) reachable from every device in your tailnet?",
-    tsNetcheck: "Connectivity check", tsRunCheck: "Run again", yes: "Yes", no: "No", tsDerp: "Nearest relay (DERP)", tsNatHard: "Hard NAT (direct links harder)",
-    localNet: "Local network", tsDefault: "default", tsLinkRate: "Link rate", deployTf: "Deploy (TensorFold)", tfLocal: "Downloaded checkpoints", tfSearch: "Search compatible checkpoints",
+    tsNetcheck: "Connectivity Check", tsRunCheck: "Run Again", yes: "Yes", no: "No", tsDerp: "Nearest relay (DERP)", tsNatHard: "Hard NAT (direct links harder)",
+    localNet: "Local Network", tsDefault: "default", tsLinkRate: "Link rate", deployTf: "Deploy (TensorFold)", tfLocal: "Downloaded Checkpoints", tfSearch: "Search Compatible Checkpoints",
     tfSearchPh: "Filter, e.g. nvidia, uncensored…", tfSearchNote: "Only checkpoints this engine can serve are listed: Qwen3.8-Flash-Next (qwen4_exp) quantized with NVIDIA ModelOpt (NVFP4).",
     tfRecommended: "Recommended · tested by the recipe", tfUntestedChip: "Untested", tfNoLocal: "No compatible checkpoint downloaded yet — search below",
-    tfNoDeploys: "No TensorFold deployment", tfEngineTitle: "TensorFold engine", tfNeedEngine: "Engine not downloaded",
+    tfNoDeploys: "No TensorFold deployment", tfEngineTitle: "TensorFold Engine", tfNeedEngine: "Engine not downloaded",
     tfTip: "OpenAI-compatible API on port 8888 (model <code>Qwen3.8-Flash-Next</code>). It appears in Open WebUI automatically via the model router. Only one TensorFold model can run at a time.", tfTitle: "Deploy with TensorFold",
     tfIntro: "Qwen3.8-Flash-Next is too big for vLLM on 120 GB. TensorFold (MiaAI-Lab's single-Spark recipe) serves it in about 81 GB with tool calling, reasoning and vision.",
     tfParallel: "Requests at once", tfContext: "Context window", tfVision: "Image and video input (+2 GB)",
@@ -1817,12 +1637,13 @@ const I18N = {
     tfEngineReady: "Engine ready: {0}", tfEnginePulling: "Downloading the engine image… see Downloads above.",
     tfMem: "Needs ~{0} GB of free memory to start; {1} GB available now.", tfMemLow: "Not enough free memory: stop other models (Ollama / vLLM) and turn off the desktop from Overview, then try again.",
     tfKv: "{0} requests × {1} GB of context cache are reserved inside the engine.",
-    tfDeployed: "Started. Loading ~81 GB of weights takes about 10 minutes — watch Logs. API: http://127.0.0.1:{0}/v1 (model {1}).", pause: "Pause", resume: "Resume", removeJob: "Remove from list", filesLbl: "files",
+    tfDeployed: "Started. Loading ~81 GB of weights takes about 10 minutes — watch Logs. API: http://127.0.0.1:{0}/v1 (model {1}).", pause: "Pause", resume: "Resume", removeJob: "Remove from List", filesLbl: "files",
     job_done: "Done", job_error: "Failed", job_paused: "Paused — downloaded data is kept", job_retrying: "Network problem, retrying (#{0})",
     job_interrupted: "Interrupted — resuming automatically", tokenCleared: "Token cleared", reconnecting: "Disconnected — retrying…",
+    metaRunning: "{0} running", metaNoModels: "No models running", metaCtrs: "{0} running · {1} total", metaSrv: "{0} of {1} online", metaTerms: "{0} open",
   },
   zh: {
-    overview: "概览", more: "更多", memOther: "其他程序", deployShort: "部署…", tsOnS: "可用 Tailscale IP 或名字访问", tsSshS: "用 Tailscale 身份免密码 SSH", tsAdvExitS: "让其他设备经这里上网", tsShieldsS: "阻止设备连入", tsServeS: "在私有网络中打开面板和 WebUI", qDesktopOn: "GNOME 桌面", qDesktopOff: "仅命令行", qScreenOn: "随合盖开关", qScreenOff: "始终关闭", qBoostOn: "{0} W · {1} °C", qBoostOff: "固件默认", qBoostHot: "已暂停 · {0} °C", qBoostNA: "服务未运行", qShare: "临时公网链接", loadTip: "1 / 5 / 15 分钟平均负载", tsOnlineS: "{0}/{1} 在线", models: "模型", memory: "内存", unified: "CPU + GPU 共享", storage: "存储", network: "网络",
+    overview: "概览", memOther: "其他程序", deployShort: "部署…", tsOnS: "可用 Tailscale IP 或名字访问", tsSshS: "用 Tailscale 身份免密码 SSH", tsAdvExitS: "让其他设备经这里上网", tsShieldsS: "阻止设备连入", tsServeS: "在私有网络中打开面板和 WebUI", qDesktopOn: "GNOME 桌面", qDesktopOff: "仅命令行", qScreenOn: "随合盖开关", qScreenOff: "始终关闭", qBoostOn: "{0} W · {1} °C", qBoostOff: "固件默认", qBoostHot: "已暂停 · {0} °C", qBoostNA: "服务未运行", qShare: "临时公网链接", loadTip: "1 / 5 / 15 分钟平均负载", tsOnlineS: "{0}/{1} 在线", models: "模型", memory: "内存", unified: "CPU + GPU 共享", storage: "存储", network: "网络",
     services: "服务", quick: "快捷操作", gpuProcs: "GPU 进程", activeModels: "运行中的模型", runningCtrs: "运行中的容器",
     manage: "管理", open: "打开", downloads: "下载任务", installedOllama: "已下载的模型", refresh: "刷新",
     model: "模型", params: "参数量", quant: "量化", size: "大小", status: "状态", searchOllama: "搜索 ollama.com",
@@ -2005,6 +1826,7 @@ const I18N = {
     tfDeployed: "已启动。加载约 81 GB 权重需要 10 分钟左右，可以看日志。接口：http://127.0.0.1:{0}/v1（模型名 {1}）。", pause: "暂停", resume: "继续", removeJob: "从列表移除", filesLbl: "个文件",
     job_done: "完成", job_error: "失败", job_paused: "已暂停 — 已下载部分会保留", job_retrying: "网络异常，自动重试中（第 {0} 次）",
     job_interrupted: "被中断 — 正在自动续传", tokenCleared: "Token 已清除", reconnecting: "连接断开，重试中…",
+    metaRunning: "{0} 个运行中", metaNoModels: "没有运行中的模型", metaCtrs: "{0} 个运行中 · 共 {1} 个", metaSrv: "{1} 台中 {0} 台在线", metaTerms: "已打开 {0} 个",
   },
 };
 let lang = "en";
@@ -2293,12 +2115,11 @@ $("lang-btn").onclick = () => { lang = lang === "en" ? "zh" : "en"; try { localS
 
 // =============== 标签页 ===============
 function showTab(tab) {
+  showTab.cur = tab;
   document.querySelectorAll("#tabs button[data-tab]").forEach(b => {
     const on = b.dataset.tab === tab; b.classList.toggle("on", on);
     if (on) { b.setAttribute("aria-current", "page"); $("page-title").textContent = b.textContent.trim(); } else b.removeAttribute("aria-current");
   });
-  $("more-btn").classList.toggle("on", tab === "network" || tab === "servers");
-  closeMore();
   document.querySelectorAll(".page").forEach(p => p.classList.toggle("on", p.id === "page-" + tab));
   if (tab === "models") showModelSec(showModelSec.cur || "ollama");
   if (tab === "docker") showSec(showSec.cur || "containers");
@@ -2311,6 +2132,7 @@ function showTab(tab) {
   if (tab === "overview") rerender();  // 不在总览时 rerender 跳过了总览部分：切回来先补一次（含图表）
   try { localStorage.setItem("spark-tab", tab); } catch {}
   history.replaceState(null, "", "#" + tab);
+  $("meta").textContent = pageMeta(tab);
 }
 function showModelSec(sec) {
   showModelSec.cur = sec;
@@ -2328,17 +2150,6 @@ function showSec(sec) {
   ({ containers: loadContainers, images: loadImages, volumes: loadVolumes })[sec]?.();
 }
 $("tabs").onclick = e => { const b = e.target.closest("button[data-tab]"); if (b) showTab(b.dataset.tab); };
-// 手机底部标签栏只放 5 个常用项，网络/服务器收进"更多"弹出菜单
-function closeMore() { $("more-pop").classList.remove("on"); $("more-btn").setAttribute("aria-expanded", "false"); }
-$("more-btn").onclick = e => {
-  e.stopPropagation();
-  const pop = $("more-pop"), open = !pop.classList.contains("on");
-  pop.innerHTML = [...document.querySelectorAll("#tabs .more-item")].map(b => `<button role="menuitem" data-tab="${b.dataset.tab}">${b.innerHTML}</button>`).join("");
-  pop.classList.toggle("on", open); $("more-btn").setAttribute("aria-expanded", String(open));
-};
-$("more-pop").onclick = e => { const b = e.target.closest("button[data-tab]"); if (b) showTab(b.dataset.tab); };
-document.addEventListener("click", e => { if (!e.target.closest("#more-pop")) closeMore(); });
-document.addEventListener("keydown", e => { if (e.key === "Escape") closeMore(); });
 $("model-tabs").onclick = e => { const b = e.target.closest("button"); if (b) showModelSec(b.dataset.sec); };
 $("docker-tabs").onclick = e => { const b = e.target.closest("button"); if (b) showSec(b.dataset.sec); };
 
@@ -2401,6 +2212,17 @@ function setTemp(id, v) {
   $(id).textContent = v != null ? Math.round(v) + "°C" : "";
 }
 
+// 顶栏副标题：只有总览显示开机时长 / 可用更新；其他页显示本页的一句话摘要（和 Mac / iPhone 一致），只用已经拿到的数据，不额外请求
+function pageMeta(tab) {
+  const s = stats;
+  if (tab === "overview") return s?.uptime ? `${t("uptime")} ${uptime(s.uptime)}` + (s.updates ? ` · ${s.updates} ${t("updates")}` : "") : "";
+  if (tab === "models" && s?.time) { const n = (s.models_loaded || []).length + (s.vllm || []).length; return n ? t("metaRunning", n) : t("metaNoModels"); }
+  if (tab === "docker" && s?.containers) return t("metaCtrs", s.containers.filter(c => c.state === "running").length, s.containers.length);
+  if (tab === "servers" && srvData.length) return t("metaSrv", srvData.filter(x => x.online).length, srvData.length);
+  if (tab === "network" && s?.tailscale?.state === "Running") return "Tailscale · " + t("tsOnlineDevices", s.tailscale.online, s.tailscale.peers);
+  if (tab === "terminal" && term.open.length) return t("metaTerms", term.open.length);
+  return "";
+}
 let stats = null;
 async function tick() {
   try { stats = await api("/api/stats"); } catch { $("meta").textContent = t("reconnecting"); return; }
@@ -2411,7 +2233,7 @@ function rerender() {
   const g = s.gpu, m = s.mem, n = s.net || {};
   const setText = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };  // 没变就不写：免得每秒触发一次 DOM 变更
   setText("hostname", s.hostname ?? "");
-  setText("meta", s.uptime ? `${t("uptime")} ${uptime(s.uptime)}` + (s.updates ? ` · ${s.updates} ${t("updates")}` : "") : "");
+  setText("meta", pageMeta(showTab.cur));
   push("gpu", g?.util); push("cpu", s.cpu.util); push("mem", 100 * m.used / m.total);
   push("disk", s.disk.read + s.disk.write); push("net", n.rx + n.tx);
   const inet = n.internet;
@@ -2644,7 +2466,7 @@ async function ollamaTags(name, btn) {
   box.querySelector(".tags").innerHTML = `<table>${tags.map(x => `<tr><td class="mono"><b>${esc(x.tag)}</b></td><td class="muted">${esc(x.size)}</td>` +
     `<td class="muted">${esc(x.ctx)} ${t("context")}</td><td class="muted">${esc(x.inputs)}</td><td class="r">` +
     `<button class="b sm needs-srv" onclick="openRemote('ollama','${jsa(x.tag)}')">${t("onServer")}</button> ` +
-    (installed.has(x.tag) ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm primary" data-ollama-tag="${esc(x.tag)}" onclick="pullOllama('${jsa(x.tag)}')">${t("download")}</button>`) +
+    (installed.has(x.tag) ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm" data-ollama-tag="${esc(x.tag)}" onclick="pullOllama('${jsa(x.tag)}')">${t("download")}</button>`) +
     `</td></tr>`).join("") || `<tr><td class="empty">${t("noResults")}</td></tr>`}</table>`;
 }
 $("os-q").addEventListener("input", debounce(() => ollamaSearch(), 350));
@@ -2737,11 +2559,11 @@ function renderVllm() {
         `<button class="b sm danger" onclick="depCancel('${jsa(c.name)}', true)">${t("depCancel")}</button>`;
     } else if (d?.step === "failed" || (d?.step === "cancelled" && !c.id)) {
       btns = (d.error ? `<button class="b sm" onclick="showDepLog('${jsa(c.name)}')">${t("depDetails")}</button>` : "") +
-        (local ? `<button class="b sm primary" onclick="openDeploy('${jsa(c.model)}'${c.id && on ? `,'${c.id}'` : ""})">${t("depEdit")}</button>` : "") +
+        (local ? `<button class="b sm" onclick="openDeploy('${jsa(c.model)}'${c.id && on ? `,'${c.id}'` : ""})">${t("depEdit")}</button>` : "") +
         `<button class="b sm" onclick="depCancel('${jsa(c.name)}')">${t("depDismiss")}</button>` +
         (c.id && !on ? `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${jsa(c.name)}',loadVllm)">${t("remove")}</button>` : "");
     } else {
-      const fix = (c.tools_ok === false || p) && local ? `<button class="b sm primary" title="${esc(t("rcRestartTip"))}" onclick="openDeploy('${jsa(c.model)}','${c.id}')">${t(p ? "depFixRedeploy" : "rcRestart")}</button>` : "";
+      const fix = (c.tools_ok === false || p) && local ? `<button class="b sm" title="${esc(t("rcRestartTip"))}" onclick="openDeploy('${jsa(c.model)}','${c.id}')">${t(p ? "depFixRedeploy" : "rcRestart")}</button>` : "";
       const edit = !fix && local && !tf && c.id ? `<button class="b sm" title="${esc(t("rcRestartTip"))}" onclick="openDeploy('${jsa(c.model)}','${c.id}')">${t("depEdit")}</button>` : "";  // 健康的部署也能直接改配方（端口不变）
       btns = fix + edit + (on && port && !tf && !fix && c.ready ? `<a class="b sm" href="${viaProxy(port)}docs" target="_blank">${t("apiDocs")} ${icon("ext")}</a>` : "") +
         `<button class="b sm" onclick="showLogs('${c.id}','${jsa(c.name)}')">${t("logs")}</button>` +
@@ -2769,8 +2591,8 @@ async function loadVllm() {
              : m.job === "paused" ? `<span class="pill">${t("job_paused")}</span>` : `<span class="pill bad">${t("incomplete")}</span>`;
     return `<tr><td class="fill" title="${esc(m.id)}${m.recipe ? " · " + esc(t("rcCustomChip")) : ""}"><div class="cell"><a class="mono" href="https://huggingface.co/${esc(m.id)}" target="_blank"><b>${esc(m.id)}</b></a>` +
       `${m.recipe ? `<span class="chip rc-mark">${t("rcCustomChip")}</span>` : ""}</div></td><td class="r">${size(m.size)}</td><td>${st}</td><td><div class="acts">` +
-      (m.complete && m.engine === "tensorfold" ? `<button class="b sm primary" onclick="openTfDeploy('${jsa(m.id)}')">${t("deployTf")}</button>` : "") +
-      (m.complete && m.engine !== "tensorfold" ? `<button class="b sm" onclick="openRecipe('${jsa(m.id)}')" title="${esc(t("rcRecipeTip"))}">${t("rcRecipeBtn")}</button><button class="b sm primary" onclick="openDeploy('${jsa(m.id)}')">${t("deploy")}</button>` : "") +
+      (m.complete && m.engine === "tensorfold" ? `<button class="b sm" onclick="openTfDeploy('${jsa(m.id)}')">${t("deployTf")}</button>` : "") +
+      (m.complete && m.engine !== "tensorfold" ? `<button class="b sm" onclick="openRecipe('${jsa(m.id)}')" title="${esc(t("rcRecipeTip"))}">${t("rcRecipeBtn")}</button><button class="b sm" onclick="openDeploy('${jsa(m.id)}')">${t("deploy")}</button>` : "") +
       (m.engine !== "tensorfold" ? `<button class="b sm needs-srv" onclick="openRemote('vllm','${jsa(m.id)}')">${t("onServer")}</button>` : "") +
       (!m.complete && !m.downloading ? `<button class="b sm" onclick="hfDownload('${jsa(m.id)}')">${t("resume")}</button>` : "") +
       (!m.downloading ? `<button class="b sm danger" onclick="act('/api/hf/delete',{repo:'${jsa(m.id)}'},t('deletedDone','${jsa(m.id)}'),loadVllm,t('confirmDelHf','${jsa(m.id)}'))">${t("del")}</button>` : "") +
@@ -2799,7 +2621,7 @@ async function hfSearch() {
       <div><a class="name mono" href="https://huggingface.co/${esc(r.id)}" target="_blank" title="${esc(r.id)}">${esc(r.id)}</a>
         ${params ? `<span class="chip a">${params}</span>` : ""}${r.dtypes.slice(0, 3).map(x => `<span class="chip">${esc(x)}</span>`).join("")}
         ${r.gated ? `<span class="chip" style="color:var(--warn)">${icon("key")} ${t("gated")}</span>` : ""}</div>
-      <div class="side"><button class="b sm needs-srv" onclick="openRemote('vllm','${jsa(r.id)}')">${t("onServer")}</button>${have ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm primary" onclick="hfDownload('${jsa(r.id)}', this)">${icon("down")} ${t("download")}</button>`}</div>
+      <div class="side"><button class="b sm needs-srv" onclick="openRemote('vllm','${jsa(r.id)}')">${t("onServer")}</button>${have ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm" onclick="hfDownload('${jsa(r.id)}', this)">${icon("down")} ${t("download")}</button>`}</div>
       <div class="foot"><span>${icon("down")} ${compact(r.downloads)}</span><span>${icon("heart")} ${compact(r.likes)}</span>
         ${r.task ? `<span class="hide-md">${esc(r.task)}</span>` : ""}${r.library ? `<span class="hide-md">${esc(r.library)}</span>` : ""}
         ${r.updated ? `<span>${icon("clock")} ${date(r.updated)}</span>` : ""}</div></div>`;
@@ -3305,7 +3127,7 @@ async function loadTf() {
              : m.job === "paused" ? `<span class="pill">${t("job_paused")}</span>` : `<span class="pill bad">${t("incomplete")}</span>`;
     const rec = m.id === st.recommended ? `<span class="chip a">${t("tfRecommended")}</span>` : "";
     return `<tr><td class="fill" title="${esc(m.id)}"><div class="cell"><a class="mono" href="https://huggingface.co/${esc(m.id)}" target="_blank"><b>${esc(m.id)}</b></a>${rec}</div></td><td class="r">${size(m.size)}</td><td>${stl}</td><td><div class="acts">` +
-      (m.complete ? `<button class="b sm primary" onclick="openTfDeploy('${jsa(m.id)}')">${t("deploy")}</button>` : "") +
+      (m.complete ? `<button class="b sm" onclick="openTfDeploy('${jsa(m.id)}')">${t("deploy")}</button>` : "") +
       (!m.complete && !m.downloading ? `<button class="b sm" onclick="hfDownload('${jsa(m.id)}')">${t("resume")}</button>` : "") +
       (!m.downloading ? `<button class="b sm danger" onclick="act('/api/hf/delete',{repo:'${jsa(m.id)}'},t('deletedDone','${jsa(m.id)}'),loadTf,t('confirmDelHf','${jsa(m.id)}'))">${t("del")}</button>` : "") +
       `</div></td></tr>`;
@@ -3327,7 +3149,7 @@ async function tfSearch() {
       <div><a class="name mono" href="https://huggingface.co/${esc(r.id)}" target="_blank" title="${esc(r.id)}">${esc(r.id)}</a>
         ${r.recommended ? `<span class="chip a">${t("tfRecommended")}</span>` : `<span class="chip">${t("tfUntestedChip")}</span>`}
         ${params ? `<span class="chip">${params}</span>` : ""}${r.gated ? `<span class="chip" style="color:var(--warn)">${icon("key")} ${t("gated")}</span>` : ""}</div>
-      <div class="side">${have ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm ${r.recommended ? "primary" : ""}" onclick="hfDownload('${jsa(r.id)}', this)">${icon("down")} ${t("download")}</button>`}</div>
+      <div class="side">${have ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm" onclick="hfDownload('${jsa(r.id)}', this)">${icon("down")} ${t("download")}</button>`}</div>
       <div class="foot"><span>${icon("down")} ${compact(r.downloads)}</span><span>${icon("heart")} ${compact(r.likes)}</span>
         ${r.library ? `<span class="hide-md">${esc(r.library)}</span>` : ""}${r.updated ? `<span>${icon("clock")} ${date(r.updated)}</span>` : ""}</div></div>`;
   }).join("") || `<div class="empty">${t("noResults")}</div>`;
@@ -3826,7 +3648,7 @@ let startTab = "overview";
 try { startTab = localStorage.getItem("spark-tab") || startTab; } catch {}
 const hashTab = location.hash.slice(1);
 if (["ollama", "vllm", "tensorfold"].includes(hashTab)) { showModelSec.cur = hashTab; showTab("models"); }
-else showTab(["overview", "models", "docker", "network", "servers", "agents", "terminal"].includes(hashTab) ? hashTab : startTab);
+else showTab(["overview", "agents", "models", "docker", "servers", "network", "terminal"].includes(hashTab) ? hashTab : startTab);
 tick(); setInterval(() => { const h = window.__hud; if (document.hidden) return; if (!busy() && !document.documentElement.classList.contains("dbg-nolive")) { if (h) h.ticks++; tick(); } else if (h) h.skip++; }, 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });  // 后台时暂停统计轮询，回到前台马上刷新一次
 loadServers(); loadRemote();
@@ -3840,7 +3662,6 @@ setInterval(() => {
 <script>
 window.LG = [
   [".icon-btn", { interactive: true, bezel: 8 }],
-  [".more-pop", { thick: true, bezel: 12, blur: 12 }],
   ["dialog", { thick: true, bezel: 18 }],
   ["#toast", { bezel: 10 }],
 ];
@@ -3997,7 +3818,7 @@ window.LG = [
 
 </script>
 <script>
-/* GLASS-GL BEGIN (由 glass_gl.js 同步) */
+// GPU 玻璃（glass_gl.js）的本页配置；脚本本身由服务器单独提供（两页共用一份）
 window.GLASS_CFG = {
   scroll: true,
   panes: [{ sel: ".page.on .card", tint: .34, kind: 1 }],
@@ -4010,250 +3831,7 @@ window.GLASS_CFG = {
     if (p.el._glMask !== m) { p.el._glMask = m; p.el.style.webkitMaskImage = p.el.style.maskImage = m; }
   }),
 };
-/* ==== Spark Glass：GPU 渲染的玻璃（WebGL）====
-   一个铺满窗口、位于所有内容后面的画布，在 GPU 上同时画出：
-   ① 环境背景（程序生成的柔和色带 + 光斑 + 细颗粒，深浅色各一套）
-   ② 每块玻璃板：平板玻璃（不是凸透镜）。圆角矩形的有向距离场 → 面内均匀磨砂 + 着色，
-      最外一圈很窄的侧面有一点折射，顶面边缘一条细亮线（左上 / 右下两个对角更亮），往里一点一条极淡的底面边线，
-      很软的环境投影。
-   网页内容（文字、按钮）仍是普通 DOM，放在玻璃板上面；玻璃板元素本身变成透明（html.glass-gl .gl-on）。
-   事件驱动：只在滚动 / 窗口或玻璃板尺寸变化 / DOM 变化 / 主题变化 / 过渡与动画进行中时排帧（每帧只比较几十个矩形，
-   变了才重画），静止时不跑 requestAnimationFrame；页面隐藏时停。
-   没有 WebGL、减弱透明度、增强对比时不启用，回到 CSS 玻璃。
-   每页在引入前设置 window.GLASS_CFG = { panes: [{ sel, tint, kind }], clipTop(): 数字 }。 */
-(() => {
-  const CFG = window.GLASS_CFG;
-  if (!CFG) return;
-  const mqRT = matchMedia("(prefers-reduced-transparency: reduce)"), mqHC = matchMedia("(prefers-contrast: more)");
-  if (mqRT.matches || mqHC.matches || new URLSearchParams(location.search).get("glass") === "css") return;
-  // 内嵌（同源 iframe）：按它在父窗口里的位置画背景，和外面的背景接上；拿不到就不启用
-  let host = null;
-  if (window.top !== window) { try { host = window.frameElement; if (!host || !window.parent.document) return; } catch { return; } }
-
-  const cv = document.createElement("canvas");
-  cv.id = "glass-gl"; cv.setAttribute("aria-hidden", "true");
-  // CFG.scroll：页面会滚动（Dashboard）。画布不再固定在窗口上，而是放在文档里、跟内容一起由合成器滚动 ——
-  // 玻璃画在"文档坐标"里，快速滑动时玻璃和上面的文字始终在同一层里一起移动，不会错位；
-  // 画布比窗口上下各多出 M，滚出这个余量才挪位置重画。背景也在文档坐标里（上下镜像重复）。
-  const SCROLL = !!CFG.scroll && !host;
-  let wrap = null, Y0 = 0, M = 0;
-  if (SCROLL) {
-    wrap = document.createElement("div");
-    wrap.style.cssText = "position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;z-index:-1;pointer-events:none;";
-    cv.style.cssText = "position:absolute;left:0;top:0;width:100%;pointer-events:none;";
-    wrap.appendChild(cv);
-  } else cv.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;";
-  const gl = cv.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false });
-  if (!gl) return;
-  const MAXP = 24;
-
-  const VS = `attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
-  const FS = `
-precision highp float;
-uniform vec2 uRes; uniform float uDpr; uniform vec2 uOff; uniform vec2 uView;
-uniform int uN; uniform vec4 uR[${MAXP}]; uniform vec4 uO[${MAXP}];
-uniform float uDark; uniform float uClip;
-uniform vec3 uBase; uniform vec3 uC0; uniform vec3 uC1; uniform vec3 uC2; uniform vec3 uC3; uniform vec3 uBand;
-
-float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-float g(vec2 q, vec2 c, float r){ vec2 d = (q - c) / r; return exp(-dot(d, d)); }
-// 环境背景：q 是虚拟视口里的 CSS 像素坐标（内嵌时加上 iframe 的偏移）
-vec3 bg(vec2 q){
-  vec2 v = uView; float s = min(v.x, v.y);
-  q.y = v.y - abs(mod(q.y, 2. * v.y) - v.y);   // 往下滚：背景上下镜像重复，连续不断
-  vec3 col = uBase;
-  col = mix(col, uC0, g(q, vec2(.06, .08) * v, .62 * s) * .7);
-  col = mix(col, uC1, g(q, vec2(.97, .94) * v, .58 * s) * .6);
-  col = mix(col, uC2, g(q, vec2(.72, .02) * v, .5 * s) * .55);
-  col = mix(col, uC3, g(q, vec2(.3, 1.02) * v, .48 * s) * .45);
-  // 两条斜向的柔和光带：给玻璃"可以折射的东西"，边缘弯曲才看得出来
-  vec2 u = q / s;
-  float w1 = sin(u.x * 2.1 + sin(u.y * 1.7 + .6) * 1.4 - u.y * 1.3);
-  float w2 = sin(u.x * 1.3 - u.y * 2.4 + sin(u.x * 2.2) * .9 + 2.);
-  col = mix(col, uBand, smoothstep(.55, 1., w1) * .32);
-  col = mix(col, uC2, smoothstep(.7, 1., w2) * .12);
-  return col;
-}
-float sdRR(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
-
-void main(){
-  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uDpr;   // 本窗口的 CSS 像素，左上为原点
-  vec2 q = px + uOff;
-  vec3 col = bg(q);
-  // 先算所有玻璃板的投影（叠在背景上）
-  float shade = 0.;
-  for (int i = 0; i < ${MAXP}; i++) {
-    if (i >= uN) break;
-    vec4 R = uR[i]; vec4 O = uO[i];
-    vec2 c = R.xy + R.zw * .5, b = R.zw * .5;
-    float ds = sdRR(px - c - vec2(0., 10.), b - 4., O.x);
-    float dc = sdRR(px - c - vec2(0., 1.5), b, O.x);
-    float a = O.z > .5 ? smoothstep(uClip - 30., uClip + 10., px.y) : 1.;
-    shade = max(shade, a * (exp(-max(ds, 0.) / 30.) * .32 + exp(-max(dc, 0.) / 1.4) * .14) * step(0., sdRR(px - c, b, O.x)));
-  }
-  col *= 1. - shade * mix(.12, .45, uDark);
-  // 再画最上面的那块玻璃
-  for (int i = ${MAXP - 1}; i >= 0; i--) {
-    if (i >= uN) continue;
-    vec4 R = uR[i]; vec4 O = uO[i];
-    vec2 c = R.xy + R.zw * .5, b = R.zw * .5;
-    vec2 p = px - c;
-    float d = sdRR(p, b, O.x);
-    if (d > 1.) continue;
-    float e = .5;
-    vec2 n = normalize(vec2(sdRR(p + vec2(e, 0.), b, O.x) - sdRR(p - vec2(e, 0.), b, O.x),
-                            sdRR(p + vec2(0., e), b, O.x) - sdRR(p - vec2(0., e), b, O.x)) + 1e-5);
-    // 平板玻璃，有厚度：表面是平的（面内均匀磨砂，没有凸透镜那种越靠边越弯），
-    // 只有最外一圈 ~4px 的"侧面"把背景折一点进来；顶面边缘一条 1px 的亮线，往里 3px 再有一条很淡的底面边线。
-    float din = -d;
-    float side = 1. - smoothstep(0., 4., din);
-    vec2 off = n * side * 6.;
-    vec3 acc = vec3(0.);
-    for (int k = 0; k < 8; k++) {
-      float fk = float(k);
-      float ang = fk * 2.39996, rr = sqrt((fk + .5) / 8.) * 22.;
-      acc += bg(q + off + vec2(cos(ang), sin(ang)) * rr);
-    }
-    vec3 gcol = acc / 8.;
-    vec3 tint = mix(vec3(1.), vec3(.07, .072, .08), uDark);
-    gcol = mix(gcol, tint, O.y);
-    // 侧面：比面内略亮一点点（光在玻璃侧面里多走了一段）
-    gcol += side * mix(.0, .015, uDark);
-    // 顶面边缘的亮线：左上和右下两个对角更亮（Liquid Glass 的高光方式），其它方向只有很淡的一圈
-    vec2 L = normalize(vec2(-.6, -.8));
-    float ln = abs(dot(n, L));
-    float rim = 1. - smoothstep(.0, 1.2, din);
-    gcol += rim * (mix(.03, .045, uDark) + pow(ln, 3.) * mix(.2, .2, uDark));
-    // 底面的边：往里 3px 的一条极淡的线，读出"有厚度"
-    float inner = exp(-pow((din - 3.2) / .9, 2.));
-    gcol += inner * mix(-.022, .022 + pow(ln, 3.) * .035, uDark);  // 浅色：一条淡灰线；深色：一条淡亮线
-    float a = clamp(.5 - d, 0., 1.);
-    if (O.z > .5) a *= smoothstep(uClip - 30., uClip + 10., px.y);
-    col = mix(col, gcol, a);
-    break;
-  }
-  col += (hash(gl_FragCoord.xy) - .5) / 255.;   // 细颗粒，防止色带
-  gl_FragColor = vec4(col, 1.);
-}`;
-  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
-  let prog;
-  try {
-    prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-  } catch (e) { console.warn("glass-gl disabled:", e); return; }
-  gl.useProgram(prog);
-  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const aLoc = gl.getAttribLocation(prog, "a"); gl.enableVertexAttribArray(aLoc); gl.vertexAttribPointer(aLoc, 2, gl.FLOAT, false, 0, 0);
-  const U = n => gl.getUniformLocation(prog, n);
-  const u = { res: U("uRes"), dpr: U("uDpr"), off: U("uOff"), view: U("uView"), n: U("uN"), r: U("uR"), o: U("uO"), dark: U("uDark"), clip: U("uClip"),
-              base: U("uBase"), c0: U("uC0"), c1: U("uC1"), c2: U("uC2"), c3: U("uC3"), band: U("uBand") };
-  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
-  const PAL = {
-    light: { base: "#eceef2", c0: "#c3d3ec", c1: "#cfe2dc", c2: "#dcd3ea", c3: "#eedfcf", band: "#f8f9fc" },
-    dark: { base: "#09090b", c0: "#1a2a4a", c1: "#123230", c2: "#2a1f40", c3: "#33261a", band: "#1c2030" },
-  };
-
-  document.documentElement.classList.add("glass-gl");
-  if (SCROLL) { document.body.style.position = "relative"; document.body.style.minHeight = "100vh"; document.body.prepend(wrap); }
-  else document.body.prepend(cv);
-  let last = "", marked = new Set(), dirty = true, raf = 0;
-  const radius = new WeakMap();
-  const isDark = () => document.documentElement.dataset.theme === "dark";
-  function collect() {
-    const out = [], vw = innerWidth, vh = innerHeight;
-    for (const spec of CFG.panes) {
-      for (const el of document.querySelectorAll(spec.sel)) {
-        if (out.length >= MAXP) break;
-        const r = el.getBoundingClientRect();
-        if (r.width < 8 || r.height < 8 || r.bottom < -40 - M * 2 || r.top > vh + 40 + M * 2 || r.right < 0 || r.left > vw) continue;
-        // 和已有的玻璃板重叠（例如窄屏时浮在上面的侧栏）：这一块不用 GPU 画，留给 CSS 玻璃
-        if (out.some(o => r.left < o.r.right - 1 && r.right > o.r.left + 1 && r.top < o.r.bottom - 1 && r.bottom > o.r.top + 1)) continue;
-        let rad = radius.get(el);
-        if (rad == null) { rad = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0; radius.set(el, rad); }
-        out.push({ el, r, rad: Math.min(rad, r.width / 2, r.height / 2), tint: spec.tint ?? .3, kind: spec.kind || 0 });
-      }
-    }
-    return out;
-  }
-  // 玻璃板元素的尺寸变化（ResizeObserver）也要排帧；位置变化由滚动 / DOM 变化 / 过渡事件覆盖
-  const ro = new ResizeObserver(() => poke(100)), watched = new WeakSet();
-  function frame() {
-    raf = 0;
-    if (document.hidden) return;
-    const ps = collect(), dpr = Math.min(devicePixelRatio || 1, 2), dark = isDark();
-    const clip = CFG.clipTop ? CFG.clipTop() : 0;
-    let off = [0, 0], view = [innerWidth, innerHeight];
-    if (host) { try { const fr = host.getBoundingClientRect(); off = [fr.left, fr.top]; view = [window.parent.innerWidth, window.parent.innerHeight]; } catch {} }
-    // 画布在文档里的位置：当前滚动位置离画布中心超过余量的一半才挪
-    let ch = innerHeight, sy = 0;
-    if (SCROLL) {
-      M = Math.round(innerHeight * .5); ch = innerHeight + 2 * M; sy = scrollY;
-      if (Math.abs(sy - M - Y0) > M * .5 || cv._h !== ch) { Y0 = Math.max(0, Math.round(sy - M)); cv.style.top = Y0 + "px"; cv.style.height = ch + "px"; cv._h = ch; }
-    }
-    const dy = SCROLL ? sy - Y0 : 0;   // 视口坐标 → 画布坐标
-    const key = ps.map(p => `${(p.r.left)|0},${(p.r.top + dy)|0},${p.r.width|0},${p.r.height|0},${p.rad}`).join(";") + `|${dark}|${(clip + dy)|0}|${innerWidth}x${ch}|${dpr}|${off}|${view}|${Y0}`;
-    for (const p of ps) if (!watched.has(p.el)) { watched.add(p.el); ro.observe(p.el); }
-    if (key !== last || dirty) {
-      // 有东西在动：之后 500ms 继续每帧检查（跟住还没结束的过渡 / 补间），停下来后自然不再排帧
-      if (key !== last) until = Math.max(until, performance.now() + 500);
-      last = key; dirty = false;
-      const W = Math.round(innerWidth * dpr), H = Math.round(ch * dpr);
-      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-      gl.viewport(0, 0, W, H);
-      const R = new Float32Array(MAXP * 4), O = new Float32Array(MAXP * 4);
-      ps.forEach((p, i) => { R.set([p.r.left, p.r.top + dy, p.r.width, p.r.height], i * 4); O.set([p.rad, dark ? Math.min(.7, p.tint + .08) : p.tint, p.kind, 0], i * 4); });
-      gl.uniform2f(u.res, W, H); gl.uniform1f(u.dpr, dpr); gl.uniform2f(u.off, off[0], off[1] + (SCROLL ? Y0 : 0)); gl.uniform2f(u.view, view[0], view[1]);
-      gl.uniform1i(u.n, ps.length); gl.uniform4fv(u.r, R); gl.uniform4fv(u.o, O); gl.uniform1f(u.dark, dark ? 1 : 0); gl.uniform1f(u.clip, clip + dy);
-      const pal = PAL[dark ? "dark" : "light"];
-      for (const k of ["base", "c0", "c1", "c2", "c3", "band"]) gl.uniform3fv(u[k], hex(pal[k]));
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      // 被 GPU 画的元素：去掉 CSS 的底色 / 模糊 / 阴影
-      const now = new Set(ps.map(p => p.el));
-      for (const el of marked) if (!now.has(el)) el.classList.remove("gl-on");
-      for (const el of now) if (!marked.has(el)) el.classList.add("gl-on");
-      marked = now;
-      CFG.after?.(ps, clip);
-    }
-    if (performance.now() < until) raf = requestAnimationFrame(frame);
-  }
-  // poke(ms)：至少再画一帧，并在接下来 ms 毫秒内每帧检查；kick()：强制重画（主题 / 恢复显示）
-  let until = 0, lost = false;
-  const poke = (ms = 0) => {
-    if (lost) return;
-    until = Math.max(until, performance.now() + ms);
-    if (!raf && !document.hidden) raf = requestAnimationFrame(frame);
-  };
-  const kick = () => { dirty = true; poke(500); };
-  addEventListener("scroll", () => poke(100), { passive: true, capture: true });
-  addEventListener("resize", () => poke(300), { passive: true });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
-  addEventListener("load", kick);
-  document.fonts?.ready.then(kick);
-  new MutationObserver(kick).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  // DOM 变化（换页、展开抽屉、列表重画……）：先看一帧，矩形真的变了才继续跟（见 frame 里的 until）
-  new MutationObserver(() => poke(0)).observe(document.body, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ["class", "style", "hidden", "open"] });
-  // CSS 过渡 / 动画：玻璃板本身或它的祖先在动（抽屉滑出、悬停放大……），或里面的内容在改变尺寸 → 跟到它结束
-  const LAYOUT = /^(width|height|max-|min-|margin|padding|top|bottom|left|right|inset|transform|translate|scale|flex|grid|font-size|all)/;
-  const durMs = (el, anim) => {
-    const cs = getComputedStyle(el), sec = v => v.split(",").map(x => parseFloat(x) * (x.trim().endsWith("ms") ? 1 : 1000) || 0);
-    const d = sec(anim ? cs.animationDuration : cs.transitionDuration), w = sec(anim ? cs.animationDelay : cs.transitionDelay);
-    return Math.min(2000, Math.max(0, ...d.map((x, i) => x + (w[i % w.length] || 0))));
-  };
-  const motion = anim => e => {
-    const t = e.target;
-    if (!(t instanceof Element) || t === cv) return;
-    const moves = [...marked].some(p => t.contains(p)) || ((anim || LAYOUT.test(e.propertyName || "")) && [...marked].some(p => p.contains(t)));
-    if (moves) poke(durMs(t, anim) + 100);
-  };
-  document.addEventListener("transitionrun", motion(false), true);
-  document.addEventListener("animationstart", motion(true), true);
-  if (host) try { window.parent.addEventListener("scroll", () => poke(100), { passive: true, capture: true }); window.parent.addEventListener("resize", () => poke(300)); } catch {}
-  cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); raf = 0; document.documentElement.classList.remove("glass-gl"); marked.forEach(el => el.classList.remove("gl-on")); });
-  kick();
-})();
-/* GLASS-GL END */
 </script>
+<script src="/glass_gl.js"></script>
 </body>
 </html>

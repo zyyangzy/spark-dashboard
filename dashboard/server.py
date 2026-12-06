@@ -63,6 +63,28 @@ def read_file(path, default=""):
         return default
 
 
+def send_static(h, path, ctype):
+    """静态文件（两页共用的 glass_gl.js）：带 ETag 的协商缓存——浏览器每次用 If-None-Match 问一下，没变就回 304，
+    部署新版本后马上生效（页面本身是 no-store）。"""
+    st = os.stat(path)
+    etag = f'"{int(st.st_mtime_ns):x}-{st.st_size:x}"'
+    if h.headers.get("If-None-Match") == etag:
+        h.send_response(304)
+        h.send_header("ETag", etag)
+        h.send_header("Cache-Control", "no-cache")
+        h.end_headers()
+        return
+    with open(path, "rb") as f:
+        body = f.read()
+    h.send_response(200)
+    h.send_header("Content-Type", ctype)
+    h.send_header("Content-Length", str(len(body)))
+    h.send_header("ETag", etag)
+    h.send_header("Cache-Control", "no-cache")
+    h.end_headers()
+    h.wfile.write(body)
+
+
 def write_secret(path, value):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
@@ -5282,6 +5304,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(302)
                 self.send_header("Location", f"/jupyter/lab?token={read_file(TOKEN_FILE)}")
                 self.end_headers()
+            elif p == "/glass_gl.js":
+                send_static(self, os.path.join(HERE, "glass_gl.js"), "text/javascript; charset=utf-8")
             elif p == "/":
                 with open(os.path.join(HERE, "index.html"), "rb") as f:
                     body = f.read()
