@@ -52,9 +52,10 @@ esac
 unset SPARK_SET
 
 if [ "$1" = exec ]; then  # exec <claude|codex|agy> <cwd> <bin> -- 参数...：给 Spark Agents 界面用（stdio 协议）
-  b=$(find_bin "$2" "$4"); cwd=${3/#\~/$HOME}; shift 5
+  tool=$2; b=$(find_bin "$2" "$4"); cwd=${3/#\~/$HOME}; shift 5
   [ -n "$b" ] || { echo "{\"type\":\"spark_error\",\"message\":\"not found on $(hostname)\"}"; exit 1; }
   cd "$cwd" 2>/dev/null || { echo "{\"type\":\"spark_error\",\"message\":\"folder not found: $cwd\"}"; exit 1; }
+  [ "$tool" = claude ] && export CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1   # 回退时能连文件一起恢复（rewind_files）
   echo "{\"type\":\"spark_pid\",\"pid\":$$}"   # exec 后进程号不变：用于识别是不是自己持有 Codex 会话锁
   exec "$b" "$@"
 fi

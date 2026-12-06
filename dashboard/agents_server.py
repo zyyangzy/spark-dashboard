@@ -29,12 +29,41 @@ ALLOWED_HOST = re.compile(r"^(localhost|127\.0\.0\.1|[\w.-]+\.localhost|[\w.-]+\
 LOCAL_PATH = (f"{HOME}/.local/share/mise/command-wrappers/bin:{HOME}/.local/share/mise/shims:{HOME}/.local/bin:"
               "/usr/local/bin:/usr/bin")
 
-CLAUDE_MODES = ("default", "acceptEdits", "plan", "bypassPermissions")
+CLAUDE_MODES = ("default", "acceptEdits", "plan", "auto", "bypassPermissions")
 EFFORTS = ("minimal", "none", "low", "medium", "high", "xhigh", "max")
+EFFORT_RE = re.compile(r"[\w-]{1,30}")  # 各家的档位在变（Codex 已有 ultra）：只检查格式，由引擎自己判断
+
+
+def effort_ok(e):
+    return bool(e) and bool(EFFORT_RE.fullmatch(e))
 claude_models = {}  # 目标机器 -> Claude Code initialize 返回的模型列表（带版本号，按账号/版本而不同）
 # Codex 模式 -> (approvalPolicy, sandbox)，与官方插件的 Chat / Agent / Agent (full access) 对应
 CODEX_MODES = {"read-only": ("on-request", "read-only"), "auto": ("on-request", "workspace-write"),
-               "full-access": ("never", "danger-full-access")}
+               "auto-review": ("on-request", "workspace-write"), "full-access": ("never", "danger-full-access")}
+CODEX_REVIEWER = {"auto-review": "auto_review"}  # "替我审批"：由 Codex 的审查子代理按风险决定，不来问用户
+IMG_MIME = ("image/png", "image/jpeg", "image/gif", "image/webp")
+
+
+def read_attachment(target, path):
+    """会话所在机器上的文件 -> (mime, base64)；失败抛异常。"""
+    d = hist_json(target, "b64", path, timeout=90)
+    return d["mime"], d["data"]
+
+
+def image_parts(target, paths, pdf=False):
+    """附件里的图片（和 Claude 的 PDF）：[(path, mime, data)]；读不到的跳过（路径仍在消息正文里）。"""
+    out = []
+    for p in paths or []:
+        ext = os.path.splitext(p)[1].lower()
+        if ext not in (".png", ".jpg", ".jpeg", ".gif", ".webp") and not (pdf and ext == ".pdf"):
+            continue
+        try:
+            mime, data = read_attachment(target, p)
+        except Exception:
+            continue
+        if mime in IMG_MIME or (pdf and mime == "application/pdf"):
+            out.append((p, mime, data))
+    return out
 
 
 def send_static(h, path, ctype):
@@ -247,6 +276,9 @@ class Session:
         self.acct = ""            # 账户目录（"" = 默认账户）
         self.ephemeral = False    # 临时提问：不进对话列表，关掉后连记录一起删
         self.watch, self.seen = 0, time.time()   # 正在看它的页面数 / 最后有人看的时间（临时提问没人看久了自动清理）
+        self.queue = []           # 排队的消息：这一轮结束后按顺序发出（[{id, text, images}]）
+        self.qlock = threading.Lock()
+        self.fork = None          # 分叉出来的新对话：{"from": 原对话的原生 id, "at": 分叉点}，start 时用
 
     def emit(self, ev):
         with self.cond:
@@ -262,6 +294,41 @@ class Session:
                 save_index()  # 随时更新索引：服务重启后能列出并重连（Claude 的会话 id 要等 init 之后才有）
             except Exception:
                 pass
+        if st == "idle" and self.queue and not getattr(self, "closed", False):
+            threading.Thread(target=self._drain, daemon=True).start()
+
+    def emit_queue(self):
+        self.emit({"type": "spark_queue", "items": [{"id": q["id"], "text": q["text"], "images": q.get("images") or []} for q in self.queue]})
+
+    def enqueue(self, text, images=None):
+        with self.qlock:
+            q = {"id": uuid.uuid4().hex[:8], "text": text, "images": images or []}
+            self.queue.append(q)
+        self.emit_queue()
+        if self.status == "idle":  # 刚好结束了
+            threading.Thread(target=self._drain, daemon=True).start()
+        return q["id"]
+
+    def unqueue(self, qid):
+        with self.qlock:
+            hit = next((q for q in self.queue if q["id"] == qid), None)
+            if hit:
+                self.queue.remove(hit)
+        self.emit_queue()
+        return hit
+
+    def _drain(self):
+        """一轮结束：发出排队的下一条（一次一条，下一条等这一轮也结束）。"""
+        time.sleep(0.4)
+        with self.qlock:
+            if self.status != "idle" or not self.queue:
+                return
+            q = self.queue.pop(0)
+        self.emit_queue()
+        try:
+            self.send(q["text"], images=q.get("images"))
+        except Exception as e:
+            self.emit({"type": "spark_error", "message": f"queued message not sent: {e}"})
 
     def revive(self, force=False):
         """进程或 SSH 断开后重新连上：从磁盘上的对话记录重建事件流（中间漏掉的也补回来），再继续。"""
@@ -282,7 +349,8 @@ class Session:
         return {"id": self.id, "engine": self.engine, "target": self.target, "cwd": self.cwd, "model": self.model, "effort": self.effort,
                 "mode": self.mode, "title": self.title, "created": self.created, "updated": self.updated,
                 "status": self.status, "native_id": self.native_id, "error": self.error, "pending": len(self.pending),
-                "acct": self.acct, "account": acct_id(self.engine, self.target, self.acct), **({"ephemeral": True} if self.ephemeral else {})}
+                "acct": self.acct, "account": acct_id(self.engine, self.target, self.acct), **({"ephemeral": True} if self.ephemeral else {}),
+                **({"queued": len(self.queue)} if self.queue else {}), **({"fast": True} if getattr(self, "fast", False) else {})}
 
 
 BTW_PROMPT = ("[Side question asked with /btw while the main task continues. Answer briefly from the conversation so far. "
@@ -327,6 +395,7 @@ Session.rename = _rename
 
 class ClaudeSession(Session):
     def start(self, resume=None, force=False):
+        self.waiters = {}
         args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", self.mode]
         if self.mode == "bypassPermissions":
@@ -343,6 +412,16 @@ class ClaudeSession(Session):
                 except ValueError:
                     pass
             args += ["--resume", resume]
+        elif self.fork:  # 分叉：带上原对话（到分叉点为止）的记录，新的会话 id 在第一条消息后由 init 给出
+            f = self.fork
+            at = f.get("point") or {}
+            if f.get("from") and (at.get("parent") or not f.get("at")):
+                for line in run_hist(self.target, "read", f["from"], *(["--upto", at["uuid"]] if at.get("uuid") else []), acct=self.acct).splitlines():
+                    try:
+                        self.emit({**json.loads(line), "spark_history": True})
+                    except ValueError:
+                        pass
+                args += ["--resume", f["from"], "--fork-session"] + (["--resume-session-at", at["parent"]] if at.get("parent") else [])
         self.proc = popen(tool_cmd(self.target, "claude", self.cwd, args, self.acct))
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._stderr, daemon=True).start()
@@ -377,6 +456,12 @@ class ClaudeSession(Session):
                 self.set_status("error", m.get("message"))
                 continue
             if t == "control_response":  # initialize 的回应里有命令、模型等，前端用得上
+                rid = (m.get("response") or {}).get("request_id")
+                w = self.waiters.pop(rid, None) if rid else None
+                if w:  # Spark 自己发的请求（回退文件等）：交给等着的线程
+                    w[1] = m.get("response") or {}
+                    w[0].set()
+                    continue
                 ms = ((m.get("response") or {}).get("response") or {}).get("models")
                 if ms:
                     claude_models[(self.target, self.acct)] = claude_model_list(ms)
@@ -411,13 +496,32 @@ class ClaudeSession(Session):
         self.set_status("disconnected", None if proc.returncode in (0, -15, -9) else
                         (getattr(self, "stderr_tail", "") or f"exit {proc.returncode}")[-400:])
 
-    def send(self, text):
+    def send(self, text, images=None):
         if not self.title:
             self.title = " ".join(text.split())[:120]
-        self.emit({"type": "spark_user", "text": text, "time": time.time()})
-        self._write({"type": "user", "message": {"role": "user", "content": text}, "parent_tool_use_id": None,
+        parts = image_parts(self.target, images, pdf=True)
+        content = text
+        if parts:  # 图片 / PDF 直接给模型看（路径仍在正文里，需要时它也能自己读）
+            content = [{"type": "text", "text": text}] + [
+                {"type": "document" if mime == "application/pdf" else "image", "source": {"type": "base64", "media_type": mime, "data": data}}
+                for _, mime, data in parts]
+        self.emit({"type": "spark_user", "text": text, "time": time.time(), **({"images": [p for p, _, _ in parts]} if parts else {})})
+        self._write({"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None,
                      "session_id": self.native_id or ""})
         self.set_status("running")
+
+    def request(self, req, timeout=60):
+        """发一个控制请求并等回应（response 部分）。"""
+        rid = "spark-" + uuid.uuid4().hex[:10]
+        w = self.waiters[rid] = [threading.Event(), None]
+        self._write({"type": "control_request", "request_id": rid, "request": req})
+        if not w[0].wait(timeout):
+            self.waiters.pop(rid, None)
+            raise RuntimeError(f"claude {req.get('subtype')}: no answer")
+        r = w[1] or {}
+        if r.get("subtype") == "error":
+            raise RuntimeError(r.get("error") or "failed")
+        return r.get("response") or {}
 
     def btw_answer(self, q):
         args = ["-p", "--resume", self.native_id, "--fork-session", "--no-session-persistence", "--tools", "",
@@ -447,6 +551,14 @@ class ClaudeSession(Session):
             self._write({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": resp}})
             self.emit({"type": "spark_permission_resolved", "request_id": rid, "decision": body.get("decision")})
             self.set_status("waiting" if self.pending else "running")
+        elif a == "rewind_files":  # 把文件恢复到某条用户消息之前（需要开着文件检查点的进程，见 agent-launch.sh）
+            return self.rewind_files(body.get("at") or {}, bool(body.get("dry_run")))
+        elif a == "fast":
+            on = bool(body.get("on"))
+            self._write({"type": "control_request", "request_id": "fast-" + uuid.uuid4().hex[:8],
+                         "request": {"subtype": "apply_flag_settings", "settings": {"fastMode": on}}})
+            self.fast = on
+            self.emit({"type": "spark_fast", "on": on})
         elif a == "interrupt":
             for rid in list(self.pending):  # 中断时把待审批的都拒掉
                 self.control({"action": "permission", "request_id": rid, "decision": "deny", "message": "Interrupted"})
@@ -467,7 +579,7 @@ class ClaudeSession(Session):
             self.emit({"type": "spark_model", "model": self.model})
         elif a == "effort":  # 和官方插件一样经 apply_flag_settings 改本会话的推理强度
             e = body.get("effort") or None
-            if e and e not in EFFORTS:
+            if e and not effort_ok(e):
                 raise ValueError("bad effort")
             self.effort = e
             self._write({"type": "control_request", "request_id": "effort-" + uuid.uuid4().hex[:8],
@@ -476,7 +588,17 @@ class ClaudeSession(Session):
         else:
             raise ValueError("unknown action")
 
+    def rewind_files(self, at, dry_run=False):
+        if not self.native_id:
+            raise ValueError("the conversation has not started yet")
+        pt = hist_json(self.target, "forkpoint", self.native_id, str(int(at.get("index") or 0)), input=at.get("text") or "", acct=self.acct)
+        r = self.request({"subtype": "rewind_files", "user_message_id": pt["uuid"], **({"dry_run": True} if dry_run else {})}, timeout=120)
+        if not r.get("canRewind", True) and not dry_run:
+            raise ValueError(r.get("error") or "Claude has no file checkpoints for this message")
+        return r
+
     closed = False
+    fast = False
 
     def close(self):
         self.closed = True
@@ -654,6 +776,7 @@ class CodexSession(Session):
     closed = False
     old_pid = None
     turn_id = None
+    fast = False
     REQ_APPROVAL = ("item/commandExecution/requestApproval", "item/fileChange/requestApproval", "execCommandApproval",
                     "applyPatchApproval", "item/permissions/requestApproval")
 
@@ -664,12 +787,20 @@ class CodexSession(Session):
             codex_takeover(self.target, resume, self.acct)
         self.srv = CodexServer.get(self.target, self.acct)
         approval, sandbox = CODEX_MODES.get(self.mode, CODEX_MODES["auto"])
-        params = {"cwd": self.abs_cwd(), "approvalPolicy": approval, "sandbox": sandbox}
+        params = {"cwd": self.abs_cwd(), "approvalPolicy": approval, "sandbox": sandbox,
+                  "approvalsReviewer": CODEX_REVIEWER.get(self.mode, "user")}
         if self.model:
             params["model"] = self.model
         if self.effort:
             params["config"] = {"model_reasoning_effort": self.effort}
-        if resume:
+        if not resume and self.fork and self.fork.get("from"):  # 分叉：整段，或到某一轮为止（point 里的 lastTurnId）
+            pt = self.fork.get("point") or {}
+            if not self.fork.get("at") or pt.get("lastTurnId"):
+                r = self.srv.request("thread/fork", {"threadId": self.fork["from"], **params,
+                                                     **({"lastTurnId": pt["lastTurnId"]} if pt.get("lastTurnId") else {})})
+            else:
+                r = self.srv.request("thread/start", params)
+        elif resume:
             try:
                 r = self.srv.request("thread/resume", {"threadId": resume, **params})
             except RuntimeError as e:
@@ -726,23 +857,39 @@ class CodexSession(Session):
             self.turn_id = None
             self.set_status("waiting" if self.pending else "idle")
 
-    def send(self, text):
+    def send(self, text, images=None):
         if not self.title:
             self.title = " ".join(text.split())[:120]
         if self.srv.dead:
             self.set_status("disconnected", "connection to codex was lost")
             raise ValueError("disconnected — reconnecting")
+        inp = [{"type": "text", "text": text, "text_elements": []}] + \
+            [{"type": "localImage", "path": p} for p in images or [] if os.path.splitext(p)[1].lower() in (".png", ".jpg", ".jpeg", ".gif", ".webp")]
+        if self.turn_id and self.status in ("running", "waiting"):  # 这一轮还在跑：插话（下次调用模型前送到）
+            tid = self.turn_id
+
+            def steer():
+                try:
+                    self.srv.request("turn/steer", {"threadId": self.native_id, "expectedTurnId": tid, "input": inp}, timeout=60)
+                except Exception as e:
+                    if self.turn_id is None and self.status == "idle":  # 刚好结束了：作为新的一轮发出
+                        return self.send(text, images)
+                    self.emit({"type": "spark_error", "message": f"could not add the message to the running turn: {e}"})
+            threading.Thread(target=steer, daemon=True).start()
+            return
         approval, sandbox = CODEX_MODES.get(self.mode, CODEX_MODES["auto"])
         pol = {"read-only": {"type": "readOnly", "networkAccess": False},
                "workspace-write": {"type": "workspaceWrite", "writableRoots": [], "networkAccess": False,
                                    "excludeTmpdirEnvVar": False, "excludeSlashTmp": False},
                "danger-full-access": {"type": "dangerFullAccess"}}[sandbox]
-        params = {"threadId": self.native_id, "input": [{"type": "text", "text": text, "text_elements": []}],
-                  "approvalPolicy": approval, "sandboxPolicy": pol}
+        params = {"threadId": self.native_id, "input": inp, "approvalPolicy": approval, "sandboxPolicy": pol,
+                  "approvalsReviewer": CODEX_REVIEWER.get(self.mode, "user")}
         if self.model:
             params["model"] = self.model
         if self.effort:
             params["effort"] = self.effort
+        if self.fast:
+            params["serviceTier"] = "fast"
         self.set_status("running")
         threading.Thread(target=self._turn, args=(params,), daemon=True).start()
 
@@ -818,9 +965,19 @@ class CodexSession(Session):
         elif a == "model":
             self.model = body.get("model") or None
             self.emit({"type": "spark_model", "model": self.model})
+        elif a == "fast":  # 下一轮 turn/start 生效（serviceTier）
+            self.fast = bool(body.get("on"))
+            self.emit({"type": "spark_fast", "on": self.fast})
+        elif a == "goal":  # Codex 的持久目标：一直做到完成；objective 为空 = 清除
+            obj = (body.get("objective") or "").strip()
+            if obj:
+                self.srv.request("thread/goal/set", {"threadId": self.native_id, "objective": obj[:4000]}, timeout=60)
+            else:
+                self.srv.request("thread/goal/clear", {"threadId": self.native_id}, timeout=60)
+            self.emit({"type": "spark_goal", "objective": obj})
         elif a == "effort":  # 下一轮 turn/start 生效
             e = body.get("effort") or None
-            if e and e not in EFFORTS:
+            if e and not effort_ok(e):
                 raise ValueError("bad effort")
             self.effort = e
             self.emit({"type": "spark_effort", "effort": e})
@@ -958,6 +1115,12 @@ class OpencodeSession(Session):
     def start(self, resume=None, force=False):
         if self.target != "local":
             raise ValueError("opencode runs on this Spark only")
+        if not resume and self.fork and self.fork.get("from"):  # 分叉：opencode 自己复制（到某条消息之前）
+            pt = self.fork.get("point") or {}
+            r = oc_req("POST", f"/api/session/{self.fork['from']}/fork", {"before": pt["before"]} if pt.get("before") else {})
+            resume = (r.get("data") or r).get("id")
+            if not resume:
+                raise ValueError("opencode could not fork the conversation")
         if resume:
             self.native_id = resume
             info = (oc_req("GET", f"/api/session/{resume}").get("data") or {})
@@ -1032,11 +1195,13 @@ class OpencodeSession(Session):
                 self.emit({"type": "spark_permission_resolved", "request_id": rid, "decision": d.get("decision") or d.get("reply")})
                 self.set_status("waiting" if self.pending else "running")
 
-    def send(self, text):
+    def send(self, text, images=None):
         if not self.title:
             self.title = " ".join(text.split())[:120]
-        self.emit({"type": "spark_user", "text": text, "time": time.time()})
-        oc_req("POST", f"/api/session/{self.native_id}/prompt", {"text": text}, timeout=60)
+        files = [{"uri": "file://" + urllib.parse.quote(p), "name": os.path.basename(p)} for p in images or []]
+        self.emit({"type": "spark_user", "text": text, "time": time.time(), **({"images": list(images)} if images else {})})
+        oc_req("POST", f"/api/session/{self.native_id}/prompt", {"text": text, **({"files": files} if files else {}),
+                                                                  "delivery": "steer"}, timeout=60)
         self.set_status("waiting" if self.pending else "running")
 
     def btw_answer(self, q):
@@ -1907,6 +2072,14 @@ class AgySession(Session):
         self.conn = AcpConn(self.target, self.cwd, self.acct, self.on_notify, self.on_request, self.on_exit)
         cwd = self.abs_cwd()
         try:
+            if not resume and self.fork and self.fork.get("from"):  # 分叉整段对话：临时连接里 fork，再像恢复一样加载（带历史）
+                tmp = AcpConn(self.target, self.cwd, self.acct)
+                try:
+                    resume = tmp.request("session/fork", {"sessionId": self.fork["from"], "cwd": cwd, "mcpServers": []}, timeout=180).get("sessionId")
+                finally:
+                    tmp.close()
+                if not resume:
+                    raise RuntimeError("Antigravity could not fork the conversation")
             if resume:
                 self.native_id, self.loading = resume, True
                 try:
@@ -1993,12 +2166,16 @@ class AgySession(Session):
         self.pending.clear()
         self.set_status("disconnected", why)
 
-    def send(self, text, blocks=None):
+    def send(self, text, images=None, blocks=None):
         if not self.conn or self.conn.dead:
             raise ValueError("disconnected")
         if not self.title:
             self.title = " ".join(text.split())[:120]
-        self.emit({"type": "spark_user", "text": text, "time": time.time()})
+        caps = ((self.conn.init or {}).get("agentCapabilities") or {}).get("promptCapabilities") or {}
+        parts = image_parts(self.target, images) if images and caps.get("image") else []
+        if parts and not blocks:
+            blocks = [{"type": "text", "text": text}] + [{"type": "image", "mimeType": mime, "data": data} for _, mime, data in parts]
+        self.emit({"type": "spark_user", "text": text, "time": time.time(), **({"images": [p for p, _, _ in parts]} if parts else {})})
         self.turn += 1
         n = self.turn
         self.set_status("running")
@@ -2256,7 +2433,7 @@ def new_session(body):
     if model and not re.fullmatch(r"[\w.:\[\]/-]{1,80}", model):
         raise ValueError("invalid model")
     effort = (body.get("effort") or "").strip() or None
-    if effort and effort not in EFFORTS and not (engine in ("opencode", "antigravity") and re.fullmatch(r"[\w-]{1,30}", effort)):
+    if effort and not effort_ok(effort):
         raise ValueError("invalid effort")
     resume = body.get("resume") or None
     if resume and not re.fullmatch(r"[\w-]{8,80}", resume):
@@ -2300,6 +2477,114 @@ def new_session(body):
             pass
     threading.Thread(target=boot, daemon=True).start()
     return s.summary()
+
+
+def fork_point(s, at):
+    """分叉点 at = {"index": 第几条用户消息, "text": 它的原文} -> 各引擎需要的信息；None = 整段复制。"""
+    if not at:
+        return None
+    idx, text = int(at.get("index") or 0), at.get("text") or ""
+    want = " ".join(text.split())[:300]
+    if s.engine == "claude":
+        return hist_json(s.target, "forkpoint", s.native_id, str(idx), input=text, acct=s.acct)
+    if s.engine == "codex":
+        th = (s.srv.request("thread/read", {"threadId": s.native_id, "includeTurns": True}, timeout=120).get("thread") or {})
+        users = []  # (轮次序号, 文本)
+        turns = th.get("turns") or []
+        for ti, turn in enumerate(turns):
+            for it in turn.get("items") or []:
+                if it.get("type") == "userMessage":
+                    users.append((ti, "\n".join(x.get("text") or "" for x in it.get("content") or [])))
+        hits = [i for i, u in enumerate(users) if want and " ".join(u[1].split())[:300].startswith(want[:200])]
+        i = min(hits, key=lambda k: abs(k - idx)) if hits else idx
+        if not 0 <= i < len(users):
+            raise ValueError("could not find that message in the conversation")
+        ti = users[i][0]
+        return {"lastTurnId": turns[ti - 1].get("id") if ti > 0 else None}
+    if s.engine == "opencode":
+        msgs, cursor = [], None
+        for _ in range(40):
+            q = f"?cursor={urllib.parse.quote(cursor)}" if cursor else "?order=asc&limit=200"
+            r = oc_req("GET", f"/api/session/{s.native_id}/message{q}", timeout=60)
+            msgs += r.get("data") or []
+            cursor = (r.get("cursor") or {}).get("next")
+            if not cursor or not r.get("data"):
+                break
+        users = [m for m in msgs if (m.get("role") or m.get("type")) == "user"]
+        def mtext(m):
+            return " ".join(" ".join(str(x.get("text") or "") for x in (m.get("parts") or m.get("content") or []) if isinstance(x, dict)).split()) or \
+                " ".join(str(m.get("text") or "").split())
+        hits = [i for i, m in enumerate(users) if want and mtext(m)[:300].startswith(want[:200])]
+        i = min(hits, key=lambda k: abs(k - idx)) if hits else idx
+        if not 0 <= i < len(users):
+            raise ValueError("could not find that message in the conversation")
+        return {"before": users[i].get("id")}
+    raise ValueError(f"{s.engine} can only fork the whole conversation")
+
+
+def fork_session(s, body):
+    """从 s 分叉出一个新对话（原对话不变）。body.at：从哪条用户消息之前分叉（不给 = 整段复制）；
+    body.text / images：分叉后马上发出的消息（编辑后重发）；body.restore_files：Claude 先把文件恢复到那条消息之前。"""
+    if not s.native_id:
+        raise ValueError("the conversation has not started yet")
+    at = body.get("at") or None
+    if at and s.engine == "antigravity":
+        raise ValueError("Antigravity can only fork the whole conversation")
+    if s.status in ("disconnected", "error"):
+        s.revive()
+    point = fork_point(s, at)
+    files = None
+    if body.get("restore_files"):
+        if s.engine != "claude":
+            raise ValueError("only Claude Code can restore files")
+        files = s.rewind_files(at or {})
+    text, images = (body.get("text") or "").strip(), [x for x in body.get("images") or [] if isinstance(x, str)]
+    title = " ".join((body.get("title") or (s.title or "Chat") + " · branch").split())[:120]
+    s2 = ENGINES[s.engine](s.engine, s.target, s.cwd, s.model, s.mode, title, s.effort)
+    s2.acct = s.acct
+    s2.home = getattr(s, "home", None)
+    s2.fork = {"from": s.native_id, "at": at, "point": point}
+    with slock:
+        sessions[s2.id] = s2
+
+    def boot():
+        try:
+            s2.start(None)
+            if text:
+                s2.send(text, images=images)
+            for _ in range(600):  # Claude 的新会话 id 在第一条消息后才有：有了就把名字记下来
+                if s2.native_id or s2.closed:
+                    break
+                time.sleep(0.5)
+            if s2.native_id:
+                try:
+                    s2.rename(title)
+                except Exception:
+                    pass
+        except Exception as e:
+            s2.set_status("error", str(e))
+        try:
+            save_index()
+        except Exception:
+            pass
+    threading.Thread(target=boot, daemon=True).start()
+    return {**s2.summary(), **({"files": files} if files else {})}
+
+
+_files_cache = {}  # (机器, 目录) -> (时间, 结果)
+
+
+def list_files(target, cwd):
+    """@ 引用的补全：目录下的文件（git 仓库按 git ls-files，含未跟踪的）；缓存 60 秒。"""
+    if not re.fullmatch(r"~?/?[\w./ +@-]{0,300}", cwd or "~"):
+        raise ValueError("invalid folder")
+    k = (target, cwd or "~")
+    hit = _files_cache.get(k)
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
+    d = hist_json(target, "files", cwd or "~", timeout=60)
+    _files_cache[k] = (time.time(), d)
+    return d
 
 
 def run_launcher(target, *args, timeout=60, acct=""):
@@ -4885,7 +5170,7 @@ def start_chat(target, engine, acct_dir, cwd, model, title, text, keep_open=Fals
     ok = ENGINE_MODES[engine]
     if not mode or (ok is not None and mode not in ok) or not re.fullmatch(r"[\w-]{1,40}", mode):
         mode = DEFAULT_MODE[engine]
-    s = ENGINES[engine](engine, target, cwd, model, mode, title, effort if effort in EFFORTS or engine in ("opencode", "antigravity") else None)
+    s = ENGINES[engine](engine, target, cwd, model, mode, title, effort if effort_ok(effort) else None)
     s.acct = acct_dir
     with slock:
         sessions[s.id] = s
@@ -6368,6 +6653,8 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/agents/api/accounts/login":
                 j = LoginJob.jobs.get(q.get("id", ""))
                 self._json(j.summary() if j else {"error": "no such sign-in"}, 200 if j else 404)
+            elif p == "/agents/api/files":
+                self._json(list_files(q.get("target", "local"), q.get("cwd", "~")))
             elif p == "/agents/api/dirs":
                 self._json(list_dirs(q.get("target", "local"), q.get("path", "~")))
             elif p == "/agents/api/account":
@@ -6521,7 +6808,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(acct_update(body))
             if p == "/agents/api/accounts/add":
                 return self._json(acct_add(body))
-            m = re.fullmatch(r"/agents/api/sessions/(\w+)/(send|control|close|revive|keep)", p)
+            m = re.fullmatch(r"/agents/api/sessions/(\w+)/(send|control|close|revive|keep|fork|unqueue)", p)
             if not m or m.group(1) not in sessions:
                 return self._json({"error": "no such session"}, 404)
             s = sessions[m.group(1)]
@@ -6532,24 +6819,34 @@ class Handler(BaseHTTPRequestHandler):
                     if s.engine == "codex" and "active writer" in str(e):
                         return self._json({"locked": True, "message": str(e), "holders": codex_lock_holders(s.target, s.native_id, s.acct)})
                     raise ValueError(str(e))
+            elif m.group(2) == "fork":
+                return self._json({"ok": True, "session": fork_session(s, body)})
+            elif m.group(2) == "unqueue":  # 取回排队的消息（页面把文字放回输入框）
+                hit = s.unqueue(body.get("id") or "")
+                return self._json({"ok": True, "item": hit})
             elif m.group(2) == "send":
                 text = (body.get("text") or "").strip()
+                images = [x for x in body.get("images") or [] if isinstance(x, str) and x.startswith(("/", "~"))][:10]
                 if not text:
                     raise ValueError("empty message")
+                if body.get("queue") and s.status in ("running", "waiting"):  # 排队：这一轮结束后再发
+                    return self._json({"ok": True, "queued": s.enqueue(text, images), "session": s.summary()})
                 _wait_idle(s, 180)  # 还在后台启动：等它好了再发
                 if s.status in ("disconnected", "error") and s.native_id:
                     s.revive()  # 断开了：先自动重连再发
                 if s.status in ("disconnected", "error"):
                     raise ValueError(s.error or "this session could not be started")
                 try:
-                    s.send(text)
+                    s.send(text, images=images)
                 except ValueError as e:  # 发送时才发现进程已断开：重连一次再发
                     if "disconnected" not in str(e):
                         raise
                     s.revive()
-                    s.send(text)
+                    s.send(text, images=images)
             elif m.group(2) == "control":
-                s.control(body)
+                res = s.control(body)
+                if isinstance(res, dict):
+                    return self._json({"ok": True, "result": res, "session": s.summary()})
             elif m.group(2) == "keep":  # 临时提问改成普通对话：留在项目里
                 s.ephemeral = False
                 save_index()

@@ -15,6 +15,10 @@
   agent_hist.py report-read <项目目录>     读 Spark 生成的报告：{"path", "text", "mtime"}，没有时 path 为 null
   agent_hist.py context-write <项目目录> <名字>   stdin -> <项目>/.spark/context/<名字>.md（拆分合并时给助手的上下文；不覆盖已有文件）
   agent_hist.py track-read                 stdin {"probe": {...}} 或 {"items": [...]}：后台任务追踪读日志 / 进程（见 track_read）
+  agent_hist.py b64 <文件>                 图片等小文件的内容：{"mime", "data"(base64)}（最大 15 MB）
+  agent_hist.py files <目录>               目录下的文件（@ 引用的补全用）：{"root", "files", "truncated"}
+  agent_hist.py forkpoint <id> <序号>      stdin 是那条用户消息的原文：从它之前分叉要用的 {"parent", "uuid", "index"}
+  agent_hist.py read <id> [--upto <uuid>]  同 read，只读到这条用户消息之前（分叉出来的对话显示的历史）
 """
 import glob, hashlib, json, os, re, shutil, subprocess, sys, time
 
@@ -631,6 +635,98 @@ def track_read(req):
     return {"items": res}
 
 
+MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+        ".bmp": "image/bmp", ".pdf": "application/pdf"}
+
+
+def b64_file(path):
+    import base64
+    path = os.path.expanduser(path)
+    st = os.stat(path)
+    if st.st_size > 15 * 1024 * 1024:
+        return {"error": "file is larger than 15 MB"}
+    with open(path, "rb") as f:
+        data = f.read()
+    return {"mime": MIME.get(os.path.splitext(path)[1].lower(), "application/octet-stream"), "data": base64.b64encode(data).decode()}
+
+
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", ".cache", "dist", "build",
+             ".next", ".tox", "target", ".idea", ".gradle", ".DS_Store"}
+
+
+def list_files(root, cap=20000):
+    """仓库里用 git ls-files（含未跟踪、不含忽略的）；否则遍历目录（跳过依赖 / 构建目录）。路径相对 root。"""
+    root = os.path.abspath(os.path.expanduser(root))
+    out, truncated = [], False
+    try:
+        r = subprocess.run(["git", "-C", root, "ls-files", "-co", "--exclude-standard", "-z"], capture_output=True, timeout=20)
+        if r.returncode == 0:
+            out = [x for x in r.stdout.decode(errors="replace").split("\0") if x]
+            truncated = len(out) > cap
+            dirs = sorted({os.path.dirname(x) for x in out[:cap] if os.path.dirname(x)})
+            return {"root": root, "files": out[:cap], "dirs": dirs[:5000], "truncated": truncated, "git": True}
+    except (OSError, subprocess.SubprocessError):
+        pass
+    dirs = []
+    for d, ds, fs in os.walk(root):
+        ds[:] = sorted(x for x in ds if x not in SKIP_DIRS and not x.startswith("."))
+        rel = os.path.relpath(d, root)
+        if rel != ".":
+            dirs.append(rel)
+        for f in sorted(fs):
+            out.append(f if rel == "." else os.path.join(rel, f))
+        if len(out) > cap:
+            truncated = True
+            break
+    return {"root": root, "files": out[:cap], "dirs": dirs[:5000], "truncated": truncated, "git": False}
+
+
+def _norm_text(t):
+    return " ".join(str(t or "").split())[:300]
+
+
+def user_prompts(path):
+    """对话里用户发的消息（和页面里的用户气泡一一对应）：[(uuid, parentUuid, 文本)]。"""
+    out = []
+    with open(path, errors="replace") as f:
+        for line in f:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("type") != "user" or d.get("isSidechain") or d.get("isMeta"):
+                continue
+            c = (d.get("message") or {}).get("content")
+            if isinstance(c, str):
+                if not real_prompt(c):
+                    continue
+                text = c
+            elif isinstance(c, list):
+                if any(isinstance(x, dict) and x.get("type") == "tool_result" for x in c):
+                    continue
+                text = "\n".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
+                if not text.strip():
+                    continue
+            else:
+                continue
+            out.append((d.get("uuid"), d.get("parentUuid"), text))
+    return out
+
+
+def fork_point(path, index, text):
+    """第 index 条用户消息（原文 text，优先按原文找，找不到按序号）：从它之前分叉。parent 为 None = 从头开始。"""
+    ps = user_prompts(path)
+    want = _norm_text(text)
+    hits = [i for i, p in enumerate(ps) if want and (_norm_text(p[2]) == want or _norm_text(p[2]).startswith(want[:200]))]
+    if hits:
+        i = min(hits, key=lambda k: abs(k - index))
+    elif 0 <= index < len(ps):
+        i = index
+    else:
+        return {"error": "could not find that message in the conversation"}
+    return {"uuid": ps[i][0], "parent": ps[i][1] if i > 0 else None, "index": i}
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
     files = glob.glob(os.path.join(ROOT, "*", "*.jsonl"))
@@ -718,8 +814,22 @@ def main():
             if os.path.basename(p) == sid + ".jsonl":
                 os.remove(p)
                 print("deleted")
+    elif cmd == "b64":
+        try:
+            print(json.dumps(b64_file(sys.argv[2])))
+        except OSError as e:
+            print(json.dumps({"error": str(e)}))
+    elif cmd == "files":
+        try:
+            print(json.dumps(list_files(sys.argv[2])))
+        except OSError as e:
+            print(json.dumps({"error": str(e)}))
+    elif cmd == "forkpoint":
+        path = next((p for p in files if os.path.basename(p) == sys.argv[2] + ".jsonl"), None)
+        print(json.dumps(fork_point(path, int(sys.argv[3]), sys.stdin.read()) if path else {"error": "conversation not found"}))
     elif cmd == "read":
         sid = sys.argv[2]
+        upto = sys.argv[4] if len(sys.argv) > 4 and sys.argv[3] == "--upto" else None
         path = next((p for p in files if os.path.basename(p) == sid + ".jsonl"), None)
         if not path:
             sys.exit("not found")
@@ -729,6 +839,8 @@ def main():
                     d = json.loads(line)
                 except ValueError:
                     continue
+                if upto and d.get("uuid") == upto:
+                    break
                 if d.get("type") in ("user", "assistant") and not d.get("isSidechain") and not d.get("isMeta"):
                     if d["type"] == "user" and isinstance(d.get("message", {}).get("content"), str) \
                             and not real_prompt(d["message"]["content"]):
