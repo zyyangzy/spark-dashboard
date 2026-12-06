@@ -2028,6 +2028,8 @@ function applyI18n() {
 // =============== 工具 ===============
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// 内联 on*="f('…')" 里的字符串参数：先按 JS 单引号字符串转义（' \ 换行），再做 HTML 属性转义
+const jsa = s => esc(String(s ?? "").replace(/[\\'\n\r\u2028\u2029]/g, c => ({ "\\": "\\\\", "'": "\\'", "\n": "\\n", "\r": "\\r", "\u2028": "\\u2028", "\u2029": "\\u2029" }[c])));
 const gib = b => b == null ? "–" : (b / 2 ** 30).toFixed(1) + " GB";
 const size = b => b == null ? "–" : b >= 2 ** 30 ? gib(b) : b >= 2 ** 20 ? (b / 2 ** 20).toFixed(0) + " MB" : (b / 1024).toFixed(0) + " KB";
 const rate = b => b >= 2 ** 20 ? (b / 2 ** 20).toFixed(1) + " MB/s" : (b / 1024).toFixed(0) + " KB/s";
@@ -2127,7 +2129,7 @@ async function loadShares(useCache) {
       x.perms.map(p => `<span class="chip">${t("perm_" + p)}</span>`).join("") + (x.password ? `<span class="chip">🔒 ${t("sharePwShort")}</span>` : `<span class="chip">${t("shareNoPw")}</span>`) +
       `<span class="grow"></span>` + (live ? (shareEdit?.id === x.id ? "" : `<button class="b sm" onclick="shareStartEdit('${x.id}')">${t("shareEdit")}</button>`) +
         `<button class="b sm danger" onclick="shareRevoke('${x.id}')">${t("shareRevoke")}</button>` : `<button class="b sm ghost" onclick="shareRevoke('${x.id}',true)">${t("remove")}</button>`) + `</div>` +
-      (x.url ? `<div class="url"><input class="mono" readonly value="${esc(x.url)}" onclick="this.select()"><button class="b sm" onclick="navigator.clipboard.writeText('${esc(x.url)}');toast(t('copied'))">${t("copy")}</button></div>` : "") +
+      (x.url ? `<div class="url"><input class="mono" readonly value="${esc(x.url)}" onclick="this.select()"><button class="b sm" onclick="navigator.clipboard.writeText('${jsa(x.url)}');toast(t('copied'))">${t("copy")}</button></div>` : "") +
       `<div class="note" style="margin:4px 0 0">${live ? t("shareExpiresIn", fmtLeft(x.expires - now)) : ""} · ${t("shareVisits", x.visits)}${x.ips.length ? " · " + esc(x.ips.join(", ")) : ""}</div>` +
       (shareEdit?.id === x.id && live ? shareEditHtml() : "") + `</div>`;
   }).join("") : `<div class="note">${t("shareNone")}</div>`);
@@ -2306,7 +2308,7 @@ function showTab(tab) {
   navPeek(false);
   if (tab === "agents") agentsShow();
   if (tab === "terminal") termShow();
-  if (tab === "overview") redrawCharts();
+  if (tab === "overview") rerender();  // 不在总览时 rerender 跳过了总览部分：切回来先补一次（含图表）
   try { localStorage.setItem("spark-tab", tab); } catch {}
   history.replaceState(null, "", "#" + tab);
 }
@@ -2407,10 +2409,20 @@ async function tick() {
 function rerender() {
   const s = stats; if (!s || !s.time) return;
   const g = s.gpu, m = s.mem, n = s.net || {};
-  $("hostname").textContent = s.hostname ?? "";
-  $("meta").textContent = s.uptime ? `${t("uptime")} ${uptime(s.uptime)}` + (s.updates ? ` · ${s.updates} ${t("updates")}` : "") : "";
+  const setText = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };  // 没变就不写：免得每秒触发一次 DOM 变更
+  setText("hostname", s.hostname ?? "");
+  setText("meta", s.uptime ? `${t("uptime")} ${uptime(s.uptime)}` + (s.updates ? ` · ${s.updates} ${t("updates")}` : "") : "");
   push("gpu", g?.util); push("cpu", s.cpu.util); push("mem", 100 * m.used / m.total);
   push("disk", s.disk.read + s.disk.write); push("net", n.rx + n.tx);
+  const inet = n.internet;
+  if (s.services) {  // 侧边栏：Ollama / Docker 异常时在对应标签上显示红点（所有页面都要）
+    const svcOk = Object.fromEntries(s.services.map(v => [v.tab || v.open, v.ok]));
+    document.querySelectorAll("#tabs button[data-tab]").forEach(b => b.classList.toggle("alert", svcOk[b.dataset.tab] === false));
+    lastServices = s.services;
+  }
+  if ($("page-network").classList.contains("on")) renderLocalNet(n, inet);
+  // 下面都是总览页的内容：不在总览（或页面在后台）时不重建 DOM / 画布，切回总览时 showTab 会再调一次补上
+  if (!$("page-overview").classList.contains("on") || document.hidden) return;
 
   // GPU
   $("gpu-util").innerHTML = pct(g?.util);
@@ -2431,7 +2443,7 @@ function rerender() {
   $("disk-pct").textContent = dp.toFixed(0) + "%";
   put("disk-kv", kv([[t("read"), rate(s.disk.read)], [t("write"), rate(s.disk.write)], [t("free"), gib(s.disk.total - s.disk.used)]]));
   // 网络
-  const inet = n.internet, w = n.wifi, link = (n.links || []).find(l => l.name === n.dev);
+  const w = n.wifi, link = (n.links || []).find(l => l.name === n.dev);
   put("net-status", inet ? `<span class="pill ${inet.ok ? "ok" : "bad"}"><i class="dot ${inet.ok ? "on" : "bad"}"></i>${inet.ok ? t("online") : t("offline")}</span>` : "");
   const sig = w ? `${w.signal}%` + (w.dbm != null ? ` <span class="faint">(${w.dbm} dBm)</span>` : "") : null;
   $("net-rx").textContent = rate(n.rx || 0); $("net-tx").textContent = rate(n.tx || 0);
@@ -2444,14 +2456,13 @@ function rerender() {
   ]));
   redrawCharts();
   renderTsQuick(s.tailscale);
-  if ($("page-network").classList.contains("on")) renderLocalNet(n, inet);
 
   // GPU 进程
   put("gpu-apps", rowsOr((g?.apps ?? []).map(a => {
     const ctr = a.container && (s.containers || []).find(c => c.id === a.container);
-    const btn = a.container ? `<button class="b sm danger" title="${t("stopCtr")}" onclick="killGpu('${a.pid}', '${esc(ctr ? ctr.name : a.container)}', true)">${t("stop")}</button>`
+    const btn = a.container ? `<button class="b sm danger" title="${t("stopCtr")}" onclick="killGpu('${a.pid}', '${jsa(ctr ? ctr.name : a.container)}', true)">${t("stop")}</button>`
       : a.user === "ollama" ? `<button class="b sm danger" onclick="stopOllamaRunner('${a.pid}')">${t("stopOllama")}</button>`
-      : a.own && (a.type || "").includes("C") ? `<button class="b sm danger" onclick="killGpu('${a.pid}', '${esc(a.name)}')">${t("endProc")}</button>` : "";
+      : a.own && (a.type || "").includes("C") ? `<button class="b sm danger" onclick="killGpu('${a.pid}', '${jsa(a.name)}')">${t("endProc")}</button>` : "";
     const mem = a.mem_mib != null ? (a.mem_mib >= 1024 ? (a.mem_mib / 1024).toFixed(1) + " GB" : a.mem_mib + " MB") : "";
     return `<li><span class="proc" title="${ctr ? esc(ctr.name) + " · " : ""}${esc(a.name)} · PID ${a.pid}${a.user ? " · " + esc(a.user) : ""}${mem ? " · " + mem : ""}"><b>${esc(ctr ? ctr.name : a.name)}</b>` +
       `<small class="muted">${[a.type === "G" && "Graphics", !ctr && a.user && !a.own && esc(a.user), mem].filter(Boolean).join(" · ")}</small></span>${btn}</li>`;
@@ -2470,10 +2481,6 @@ function rerender() {
       `<span class="ticon" style="--c:${c}">${icon(ic)}<i class="badge ${off ? "bad" : ""}" aria-hidden="true"></i></span><span>${label}</span>` +
       `<small>${off ? (v.installed === false ? t("notInstalled") : t("notRunning")) : t("running")}</small></a>`;
   }).join(""));
-  // 侧边栏：Ollama / Docker 异常时在对应标签上显示红点
-  const svcOk = Object.fromEntries(s.services.map(v => [v.tab || v.open, v.ok]));
-  document.querySelectorAll("#tabs button[data-tab]").forEach(b => b.classList.toggle("alert", svcOk[b.dataset.tab] === false));
-  lastServices = s.services;
 
   // 快捷操作
   const d = s.desktop || {}, ctl = d.control, sc = s.screen || {}, bo = s.boost || {};
@@ -2583,10 +2590,10 @@ async function loadOllama() {
     `<td class="muted mono small hide-lg">${esc(m.quant)}</td><td class="r">${size(m.size)}</td>` +
     `<td>${m.loaded ? `<span class="pill ok"><i class="dot on"></i>${t("loaded")}</span>` : `<span class="muted">${t("notLoaded")}</span>`}</td>` +
     `<td><div class="acts">` +
-    (m.loaded ? `<button class="b sm" onclick="modelAct('unload','${esc(m.name)}')">${t("unload")}</button>`
-              : `<button class="b sm" onclick="modelAct('load','${esc(m.name)}')">${t("loadBtn")}</button>`) +
+    (m.loaded ? `<button class="b sm" onclick="modelAct('unload','${jsa(m.name)}')">${t("unload")}</button>`
+              : `<button class="b sm" onclick="modelAct('load','${jsa(m.name)}')">${t("loadBtn")}</button>`) +
     `<a class="b sm" href="${WEBUI}?model=${encodeURIComponent(m.name)}" target="_blank">${t("chat")} ${icon("ext")}</a>` +
-    `<button class="b sm danger" onclick="modelAct('delete','${esc(m.name)}')">${t("del")}</button></div></td></tr>`), t("noOllama"), 6));
+    `<button class="b sm danger" onclick="modelAct('delete','${jsa(m.name)}')">${t("del")}</button></div></td></tr>`), t("noOllama"), 6));
   document.querySelectorAll("[data-ollama-tag]").forEach(b => { if (installed.has(b.dataset.ollamaTag)) markInstalled(b); });
 }
 function markInstalled(b) { b.outerHTML = `<span class="pill ok">${t("installed")}</span>`; }
@@ -2613,12 +2620,12 @@ async function ollamaSearch(more) {
   const html = d.results.map(r => {
     const sizes = r.sizes.map(sz => {
       const tag = `${r.name}:${sz}`;
-      return installed.has(tag) ? `<span class="chip a">${esc(sz)} ✓</span>` : `<button class="chip" title="${t("download")} ${esc(tag)}" onclick="pullOllama('${esc(tag)}')">${icon("down")} ${esc(sz)}</button>`;
+      return installed.has(tag) ? `<span class="chip a">${esc(sz)} ✓</span>` : `<button class="chip" title="${t("download")} ${esc(tag)}" onclick="pullOllama('${jsa(tag)}')">${icon("down")} ${esc(sz)}</button>`;
     }).join("");
     return `<div class="result" id="os-${esc(r.name)}">
       <div><a class="name" href="https://ollama.com/library/${esc(r.name)}" target="_blank">${esc(r.name)}</a>
         ${r.caps.map(c => `<span class="chip a">${esc(c)}</span>`).join("")}</div>
-      <div class="side"><button class="b sm" onclick="ollamaTags('${esc(r.name)}', this)">${t("versions")} ▾</button></div>
+      <div class="side"><button class="b sm" onclick="ollamaTags('${jsa(r.name)}', this)">${t("versions")} ▾</button></div>
       <div class="desc">${esc(r.desc)}</div>
       <div class="foot">${sizes ? `<span>${sizes}</span>` : ""}
         <span>${icon("down")} ${compact(r.downloads)}</span>${r.tags ? `<span class="hide-md">${r.tags} ${t("tagsCount")}</span>` : ""}
@@ -2636,8 +2643,8 @@ async function ollamaTags(name, btn) {
   catch (e) { box.querySelector(".tags").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
   box.querySelector(".tags").innerHTML = `<table>${tags.map(x => `<tr><td class="mono"><b>${esc(x.tag)}</b></td><td class="muted">${esc(x.size)}</td>` +
     `<td class="muted">${esc(x.ctx)} ${t("context")}</td><td class="muted">${esc(x.inputs)}</td><td class="r">` +
-    `<button class="b sm needs-srv" onclick="openRemote('ollama','${esc(x.tag)}')">${t("onServer")}</button> ` +
-    (installed.has(x.tag) ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm primary" data-ollama-tag="${esc(x.tag)}" onclick="pullOllama('${esc(x.tag)}')">${t("download")}</button>`) +
+    `<button class="b sm needs-srv" onclick="openRemote('ollama','${jsa(x.tag)}')">${t("onServer")}</button> ` +
+    (installed.has(x.tag) ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm primary" data-ollama-tag="${esc(x.tag)}" onclick="pullOllama('${jsa(x.tag)}')">${t("download")}</button>`) +
     `</td></tr>`).join("") || `<tr><td class="empty">${t("noResults")}</td></tr>`}</table>`;
 }
 $("os-q").addEventListener("input", debounce(() => ollamaSearch(), 350));
@@ -2726,20 +2733,20 @@ function renderVllm() {
     const local = hfLocal.has(c.model);
     let btns = "";
     if (d?.active) {
-      btns = (c.id ? `<button class="b sm" onclick="showLogs('${c.id}','${esc(c.name)}')">${t("logs")}</button>` : "") +
-        `<button class="b sm danger" onclick="depCancel('${esc(c.name)}', true)">${t("depCancel")}</button>`;
+      btns = (c.id ? `<button class="b sm" onclick="showLogs('${c.id}','${jsa(c.name)}')">${t("logs")}</button>` : "") +
+        `<button class="b sm danger" onclick="depCancel('${jsa(c.name)}', true)">${t("depCancel")}</button>`;
     } else if (d?.step === "failed" || (d?.step === "cancelled" && !c.id)) {
-      btns = (d.error ? `<button class="b sm" onclick="showDepLog('${esc(c.name)}')">${t("depDetails")}</button>` : "") +
-        (local ? `<button class="b sm primary" onclick="openDeploy('${esc(c.model)}'${c.id && on ? `,'${c.id}'` : ""})">${t("depEdit")}</button>` : "") +
-        `<button class="b sm" onclick="depCancel('${esc(c.name)}')">${t("depDismiss")}</button>` +
-        (c.id && !on ? `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${esc(c.name)}',loadVllm)">${t("remove")}</button>` : "");
+      btns = (d.error ? `<button class="b sm" onclick="showDepLog('${jsa(c.name)}')">${t("depDetails")}</button>` : "") +
+        (local ? `<button class="b sm primary" onclick="openDeploy('${jsa(c.model)}'${c.id && on ? `,'${c.id}'` : ""})">${t("depEdit")}</button>` : "") +
+        `<button class="b sm" onclick="depCancel('${jsa(c.name)}')">${t("depDismiss")}</button>` +
+        (c.id && !on ? `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${jsa(c.name)}',loadVllm)">${t("remove")}</button>` : "");
     } else {
-      const fix = (c.tools_ok === false || p) && local ? `<button class="b sm primary" title="${esc(t("rcRestartTip"))}" onclick="openDeploy('${esc(c.model)}','${c.id}')">${t(p ? "depFixRedeploy" : "rcRestart")}</button>` : "";
-      const edit = !fix && local && !tf && c.id ? `<button class="b sm" title="${esc(t("rcRestartTip"))}" onclick="openDeploy('${esc(c.model)}','${c.id}')">${t("depEdit")}</button>` : "";  // 健康的部署也能直接改配方（端口不变）
+      const fix = (c.tools_ok === false || p) && local ? `<button class="b sm primary" title="${esc(t("rcRestartTip"))}" onclick="openDeploy('${jsa(c.model)}','${c.id}')">${t(p ? "depFixRedeploy" : "rcRestart")}</button>` : "";
+      const edit = !fix && local && !tf && c.id ? `<button class="b sm" title="${esc(t("rcRestartTip"))}" onclick="openDeploy('${jsa(c.model)}','${c.id}')">${t("depEdit")}</button>` : "";  // 健康的部署也能直接改配方（端口不变）
       btns = fix + edit + (on && port && !tf && !fix && c.ready ? `<a class="b sm" href="${viaProxy(port)}docs" target="_blank">${t("apiDocs")} ${icon("ext")}</a>` : "") +
-        `<button class="b sm" onclick="showLogs('${c.id}','${esc(c.name)}')">${t("logs")}</button>` +
+        `<button class="b sm" onclick="showLogs('${c.id}','${jsa(c.name)}')">${t("logs")}</button>` +
         (on ? `<button class="b sm" onclick="ctrAct('${c.id}','stop',null,loadVllm)">${t("stop")}</button>` : `<button class="b sm" onclick="ctrAct('${c.id}','start',null,loadVllm)">${t("start")}</button>`) +
-        `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${esc(c.name)}',loadVllm)">${t("remove")}</button>`;
+        `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${jsa(c.name)}',loadVllm)">${t("remove")}</button>`;
     }
     const box = depBox(c);
     return `<tr class="${box ? "has-dep" : ""}"><td class="fill" title="${esc(c.model)} · ${esc(c.name)}"><div class="cell"><b>${esc(baseName(c.model))}</b>${noTools}</div></td>` +
@@ -2762,11 +2769,11 @@ async function loadVllm() {
              : m.job === "paused" ? `<span class="pill">${t("job_paused")}</span>` : `<span class="pill bad">${t("incomplete")}</span>`;
     return `<tr><td class="fill" title="${esc(m.id)}${m.recipe ? " · " + esc(t("rcCustomChip")) : ""}"><div class="cell"><a class="mono" href="https://huggingface.co/${esc(m.id)}" target="_blank"><b>${esc(m.id)}</b></a>` +
       `${m.recipe ? `<span class="chip rc-mark">${t("rcCustomChip")}</span>` : ""}</div></td><td class="r">${size(m.size)}</td><td>${st}</td><td><div class="acts">` +
-      (m.complete && m.engine === "tensorfold" ? `<button class="b sm primary" onclick="openTfDeploy('${esc(m.id)}')">${t("deployTf")}</button>` : "") +
-      (m.complete && m.engine !== "tensorfold" ? `<button class="b sm" onclick="openRecipe('${esc(m.id)}')" title="${esc(t("rcRecipeTip"))}">${t("rcRecipeBtn")}</button><button class="b sm primary" onclick="openDeploy('${esc(m.id)}')">${t("deploy")}</button>` : "") +
-      (m.engine !== "tensorfold" ? `<button class="b sm needs-srv" onclick="openRemote('vllm','${esc(m.id)}')">${t("onServer")}</button>` : "") +
-      (!m.complete && !m.downloading ? `<button class="b sm" onclick="hfDownload('${esc(m.id)}')">${t("resume")}</button>` : "") +
-      (!m.downloading ? `<button class="b sm danger" onclick="act('/api/hf/delete',{repo:'${esc(m.id)}'},t('deletedDone','${esc(m.id)}'),loadVllm,t('confirmDelHf','${esc(m.id)}'))">${t("del")}</button>` : "") +
+      (m.complete && m.engine === "tensorfold" ? `<button class="b sm primary" onclick="openTfDeploy('${jsa(m.id)}')">${t("deployTf")}</button>` : "") +
+      (m.complete && m.engine !== "tensorfold" ? `<button class="b sm" onclick="openRecipe('${jsa(m.id)}')" title="${esc(t("rcRecipeTip"))}">${t("rcRecipeBtn")}</button><button class="b sm primary" onclick="openDeploy('${jsa(m.id)}')">${t("deploy")}</button>` : "") +
+      (m.engine !== "tensorfold" ? `<button class="b sm needs-srv" onclick="openRemote('vllm','${jsa(m.id)}')">${t("onServer")}</button>` : "") +
+      (!m.complete && !m.downloading ? `<button class="b sm" onclick="hfDownload('${jsa(m.id)}')">${t("resume")}</button>` : "") +
+      (!m.downloading ? `<button class="b sm danger" onclick="act('/api/hf/delete',{repo:'${jsa(m.id)}'},t('deletedDone','${jsa(m.id)}'),loadVllm,t('confirmDelHf','${jsa(m.id)}'))">${t("del")}</button>` : "") +
       `</div></td></tr>`;
   }), t("noHf"), 4));
   try { const tok = await api("/api/hf/token"); $("hf-token-label").textContent = tok.set ? t("tokenSet") : t("tokenNone"); $("hf-token-btn").title = $("hf-token-label").textContent; } catch {}
@@ -2792,7 +2799,7 @@ async function hfSearch() {
       <div><a class="name mono" href="https://huggingface.co/${esc(r.id)}" target="_blank" title="${esc(r.id)}">${esc(r.id)}</a>
         ${params ? `<span class="chip a">${params}</span>` : ""}${r.dtypes.slice(0, 3).map(x => `<span class="chip">${esc(x)}</span>`).join("")}
         ${r.gated ? `<span class="chip" style="color:var(--warn)">${icon("key")} ${t("gated")}</span>` : ""}</div>
-      <div class="side"><button class="b sm needs-srv" onclick="openRemote('vllm','${esc(r.id)}')">${t("onServer")}</button>${have ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm primary" onclick="hfDownload('${esc(r.id)}', this)">${icon("down")} ${t("download")}</button>`}</div>
+      <div class="side"><button class="b sm needs-srv" onclick="openRemote('vllm','${jsa(r.id)}')">${t("onServer")}</button>${have ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm primary" onclick="hfDownload('${jsa(r.id)}', this)">${icon("down")} ${t("download")}</button>`}</div>
       <div class="foot"><span>${icon("down")} ${compact(r.downloads)}</span><span>${icon("heart")} ${compact(r.likes)}</span>
         ${r.task ? `<span class="hide-md">${esc(r.task)}</span>` : ""}${r.library ? `<span class="hide-md">${esc(r.library)}</span>` : ""}
         ${r.updated ? `<span>${icon("clock")} ${date(r.updated)}</span>` : ""}</div></div>`;
@@ -3143,15 +3150,22 @@ async function loadContainers() {
   try { cs = await api("/api/docker/containers"); } catch (e) { put("ctr-list", trOr([], t("dockerErr") + esc(e.message), 5)); return; }
   put("ctr-list", trOr(cs.map(c => {
     const on = c.state === "running";
-    return `<tr><td class="fill" title="${esc(c.name)} · ${c.id} · ${esc(c.status)}"><div class="cell"><i class="dot ${on ? "on" : c.state === "exited" ? "bad" : ""}"></i><b>${esc(c.name)}</b></div></td>` +
+    return `<tr><td class="fill" title="${esc(c.name)} · ${c.id} · ${esc(c.status)}"><div class="cell"><i class="dot ${on ? "on" : ctrBad(c) ? "bad" : ""}"></i><b>${esc(c.name)}</b></div></td>` +
       `<td class="mono small hide-xl" title="${esc(c.image)}">${esc(shortImg(c.image))}</td>` +
       `<td class="muted hide-md">${esc(c.status)}</td>` +
       `<td>${on ? portLinks(c.ports) : c.ports.join(", ")}</td><td><div class="acts">` +
       (on ? `<button class="b sm" onclick="ctrAct('${c.id}','stop')">${t("stop")}</button><button class="b sm" onclick="ctrAct('${c.id}','restart')">${t("restart")}</button>`
           : `<button class="b sm" onclick="ctrAct('${c.id}','start')">${t("start")}</button>`) +
-      `<button class="b sm" onclick="showLogs('${c.id}','${esc(c.name)}')">${t("logs")}</button>` +
-      `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${esc(c.name)}')">${t("remove")}</button></div></td></tr>`;
+      `<button class="b sm" onclick="showLogs('${c.id}','${jsa(c.name)}')">${t("logs")}</button>` +
+      `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${jsa(c.name)}')">${t("remove")}</button></div></td></tr>`;
   }), t("noContainers"), 5));
+}
+// 状态点：异常（dead / 重启循环 / 非正常退出码）才标红；正常退出（0）与 docker stop 的 SIGKILL / SIGTERM（137 / 143）为灰点
+function ctrBad(c) {
+  if (c.state === "dead" || c.state === "restarting") return true;
+  if (c.state !== "exited") return false;
+  const m = /Exited \((\d+)\)/.exec(c.status || "");
+  return !!m && ![0, 137, 143].includes(+m[1]);
 }
 function ctrAct(id, action, name, reload = loadContainers) {
   const words = { start: t("startedMsg"), stop: t("stoppedMsg"), restart: t("restarted"), remove: t("removed") };
@@ -3176,8 +3190,8 @@ async function loadImages() {
     const tag = i.tags[0] || "<none>";
     return `<tr><td class="fill mono small" title="${esc(i.tags.join("\n") || "<none>")}"><div class="cell"><b>${esc(tag)}</b>${i.tags.length > 1 ? `<span class="chip">+${i.tags.length - 1}</span>` : ""}${i.used ? `<span class="chip a">${t("inUse")}</span>` : ""}</div></td>` +
       `<td class="mono faint small hide-lg">${i.id}</td><td class="r">${size(i.size)}</td><td class="muted hide-md">${date(i.created)}</td><td><div class="acts">` +
-      (i.tags[0] ? `<button class="b sm" onclick="useImage('${esc(tag)}')">${t("run")}</button>` : "") +
-      `<button class="b sm danger" onclick="act('/api/docker/image-remove',{id:'${i.id}'},t('imageDeleted'),loadImages,t('confirmDelImage','${esc(tag)}'))">${t("del")}</button></div></td></tr>`;
+      (i.tags[0] ? `<button class="b sm" onclick="useImage('${jsa(tag)}')">${t("run")}</button>` : "") +
+      `<button class="b sm danger" onclick="act('/api/docker/image-remove',{id:'${i.id}'},t('imageDeleted'),loadImages,t('confirmDelImage','${jsa(tag)}'))">${t("del")}</button></div></td></tr>`;
   }), t("noImages"), 5));
 }
 function useImage(tag) { $("run-image").value = tag; showSec("run"); $("run-name").focus(); }
@@ -3200,7 +3214,7 @@ async function loadVolumes() {
   let vs;
   try { vs = await api("/api/docker/volumes"); } catch (e) { put("vol-list", trOr([], t("dockerErr") + esc(e.message), 2)); return; }
   put("vol-list", trOr(vs.map(v => `<tr><td class="fill mono" title="${esc(v.name)}\n${esc(v.mount)}"><div class="cell"><b>${esc(v.name)}</b></div></td>` +
-    `<td><div class="acts"><button class="b sm danger" onclick="act('/api/docker/volume-remove',{name:'${esc(v.name)}'},t('volDeleted'),loadVolumes,t('confirmDelVol','${esc(v.name)}'))">${t("del")}</button></div></td></tr>`),
+    `<td><div class="acts"><button class="b sm danger" onclick="act('/api/docker/volume-remove',{name:'${jsa(v.name)}'},t('volDeleted'),loadVolumes,t('confirmDelVol','${jsa(v.name)}'))">${t("del")}</button></div></td></tr>`),
     t("noVolumes"), 2));
 }
 async function runContainer() {
@@ -3280,9 +3294,9 @@ async function loadTf() {
     const stp = !on ? `<span class="pill">${t("stopped")}</span>` : c.ready ? `<span class="pill ok"><i class="dot on"></i>${t("ready")}</span>` : `<span class="pill warn"><i class="dot warn"></i>${t("loadingState")}</span>`;
     return `<tr><td class="fill" title="${esc(c.model)} · ${esc(c.name)}"><div class="cell"><b>${esc(baseName(c.model))}</b></div></td>` +
       `<td class="mono small hide-lg">${port ? `http://127.0.0.1:${port}/v1` : "–"}</td><td>${stp}</td><td><div class="acts">` +
-      `<button class="b sm" onclick="showLogs('${c.id}','${esc(c.name)}')">${t("logs")}</button>` +
+      `<button class="b sm" onclick="showLogs('${c.id}','${jsa(c.name)}')">${t("logs")}</button>` +
       (on ? `<button class="b sm" onclick="ctrAct('${c.id}','stop',null,loadTf)">${t("stop")}</button>` : `<button class="b sm" onclick="ctrAct('${c.id}','start',null,loadTf)">${t("start")}</button>`) +
-      `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${esc(c.name)}',loadTf)">${t("remove")}</button></div></td></tr>`;
+      `<button class="b sm danger" onclick="ctrAct('${c.id}','remove','${jsa(c.name)}',loadTf)">${t("remove")}</button></div></td></tr>`;
   }), t("tfNoDeploys"), 4));
   // 已完成的兼容检查点，以及正在下载的同类仓库（名字含 Flash-Next）
   const rows = local.filter(m => m.engine === "tensorfold" || (!m.complete && /flash-next/i.test(m.id)));
@@ -3291,9 +3305,9 @@ async function loadTf() {
              : m.job === "paused" ? `<span class="pill">${t("job_paused")}</span>` : `<span class="pill bad">${t("incomplete")}</span>`;
     const rec = m.id === st.recommended ? `<span class="chip a">${t("tfRecommended")}</span>` : "";
     return `<tr><td class="fill" title="${esc(m.id)}"><div class="cell"><a class="mono" href="https://huggingface.co/${esc(m.id)}" target="_blank"><b>${esc(m.id)}</b></a>${rec}</div></td><td class="r">${size(m.size)}</td><td>${stl}</td><td><div class="acts">` +
-      (m.complete ? `<button class="b sm primary" onclick="openTfDeploy('${esc(m.id)}')">${t("deploy")}</button>` : "") +
-      (!m.complete && !m.downloading ? `<button class="b sm" onclick="hfDownload('${esc(m.id)}')">${t("resume")}</button>` : "") +
-      (!m.downloading ? `<button class="b sm danger" onclick="act('/api/hf/delete',{repo:'${esc(m.id)}'},t('deletedDone','${esc(m.id)}'),loadTf,t('confirmDelHf','${esc(m.id)}'))">${t("del")}</button>` : "") +
+      (m.complete ? `<button class="b sm primary" onclick="openTfDeploy('${jsa(m.id)}')">${t("deploy")}</button>` : "") +
+      (!m.complete && !m.downloading ? `<button class="b sm" onclick="hfDownload('${jsa(m.id)}')">${t("resume")}</button>` : "") +
+      (!m.downloading ? `<button class="b sm danger" onclick="act('/api/hf/delete',{repo:'${jsa(m.id)}'},t('deletedDone','${jsa(m.id)}'),loadTf,t('confirmDelHf','${jsa(m.id)}'))">${t("del")}</button>` : "") +
       `</div></td></tr>`;
   }), t("tfNoLocal"), 4));
 }
@@ -3313,7 +3327,7 @@ async function tfSearch() {
       <div><a class="name mono" href="https://huggingface.co/${esc(r.id)}" target="_blank" title="${esc(r.id)}">${esc(r.id)}</a>
         ${r.recommended ? `<span class="chip a">${t("tfRecommended")}</span>` : `<span class="chip">${t("tfUntestedChip")}</span>`}
         ${params ? `<span class="chip">${params}</span>` : ""}${r.gated ? `<span class="chip" style="color:var(--warn)">${icon("key")} ${t("gated")}</span>` : ""}</div>
-      <div class="side">${have ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm ${r.recommended ? "primary" : ""}" onclick="hfDownload('${esc(r.id)}', this)">${icon("down")} ${t("download")}</button>`}</div>
+      <div class="side">${have ? `<span class="pill ok">${t("installed")}</span>` : `<button class="b sm ${r.recommended ? "primary" : ""}" onclick="hfDownload('${jsa(r.id)}', this)">${icon("down")} ${t("download")}</button>`}</div>
       <div class="foot"><span>${icon("down")} ${compact(r.downloads)}</span><span>${icon("heart")} ${compact(r.likes)}</span>
         ${r.library ? `<span class="hide-md">${esc(r.library)}</span>` : ""}${r.updated ? `<span>${icon("clock")} ${date(r.updated)}</span>` : ""}</div></div>`;
   }).join("") || `<div class="empty">${t("noResults")}</div>`;
@@ -3385,7 +3399,7 @@ async function loadTs() {
       `${p.exit_node ? `<span class="chip a">${t("tsExitChip")}</span>` : p.exit_option ? `<span class="chip">exit node</span>` : ""}${p.os ? `<span class="faint small hide-lg">${esc(p.os)}</span>` : ""}</div></td>` +
       `<td class="mono small hide-md">${(p.ips || []).slice(0, 1).map(esc).join("")}</td><td>${seen}</td><td class="hide-lg">${conn}</td>` +
       `<td class="r small muted hide-xl">${p.rx || p.tx ? `↓${size(p.rx || 0)} ↑${size(p.tx || 0)}` : ""}</td>` +
-      `<td><div class="acts"><span class="small muted" id="ping-${esc(p.id)}"></span>${p.online ? `<button class="b sm" onclick="tsPing('${esc(p.ips[0])}','${esc(p.id)}')">Ping</button>` : ""}</div></td></tr>`;
+      `<td><div class="acts"><span class="small muted" id="ping-${esc(p.id)}"></span>${p.online ? `<button class="b sm" onclick="tsPing('${jsa(p.ips[0])}','${jsa(p.id)}')">Ping</button>` : ""}</div></td></tr>`;
   }), login ? t("tsLoginFirst") : t("tsNoPeers"), 6));
 
   // 分享到 tailnet
@@ -3501,12 +3515,12 @@ function renderServersPage() {
         `<td style="min-width:160px"><div class="small">${(g.mem_used / 1024).toFixed(1)} / ${(g.mem_total / 1024).toFixed(0)} GB</div><div class="bar"><i style="width:${p}%"></i></div></td>` +
         `<td class="r hide-md">${Math.round(g.util)}%</td><td class="r hide-md">${g.temp ?? "–"}°C</td><td><span class="pill ${cls}">${label}</span></td>` +
         `<td class="small fill">${g.procs.map(x => `<div class="cell" style="margin:2px 0" title="${esc(x.user)} · ${esc(x.cmd || "")} · PID ${x.pid} · ${((x.mem_mib || 0) / 1024).toFixed(1)} GB"><span class="${x.user === sv.user ? "" : "muted"}" style="${x.user === sv.user ? "color:var(--mine);font-weight:600" : ""}">${esc(x.user)}</span><span class="faint mono pcmd">${esc(x.cmd || "")} · ${((x.mem_mib || 0) / 1024).toFixed(1)} GB</span>` +
-          (x.user === sv.user ? `<button class="b sm danger" style="height:22px;padding:0 7px" onclick="killRemote('${esc(sv.name)}','${x.pid}','${esc(x.cmd || "")}')">${t("endProc")}</button>` : "") + `</div>`).join("") || (g.status === "busy" ? `<span class="faint">${t("gpuHidden")}</span>` : "")}</td></tr>`;
+          (x.user === sv.user ? `<button class="b sm danger" style="height:22px;padding:0 7px" onclick="killRemote('${jsa(sv.name)}','${x.pid}','${jsa(x.cmd || "")}')">${t("endProc")}</button>` : "") + `</div>`).join("") || (g.status === "busy" ? `<span class="faint">${t("gpuHidden")}</span>` : "")}</td></tr>`;
     }).join("");
     return `<div class="card" style="margin-bottom:16px">` + srvHeader(sv,
-        (sv.online ? `<button class="b sm primary" title="${t("deployToServer")}" onclick="openRemote(null, '', '${esc(sv.name)}')">${t("deployShort")}</button>` : "") +
-        `<button class="b sm ghost" onclick="refreshServer('${esc(sv.name)}')">${t("refresh")}</button>` +
-        `<button class="b sm danger" onclick="act('/api/servers/remove',{name:'${esc(sv.name)}'},t('removed'),loadServers,t('srvConfirmRemove','${esc(sv.name)}'))">${t("remove")}</button>`) +
+        (sv.online ? `<button class="b sm primary" title="${t("deployToServer")}" onclick="openRemote(null, '', '${jsa(sv.name)}')">${t("deployShort")}</button>` : "") +
+        `<button class="b sm ghost" onclick="refreshServer('${jsa(sv.name)}')">${t("refresh")}</button>` +
+        `<button class="b sm danger" onclick="act('/api/servers/remove',{name:'${jsa(sv.name)}'},t('removed'),loadServers,t('srvConfirmRemove','${jsa(sv.name)}'))">${t("remove")}</button>`) +
       (meta ? `<div class="muted small one" style="margin-bottom:10px" title="${esc(metaFull)}">${meta}</div>` : "") +
       (sv.error && !sv.online ? `<div class="msg err">${esc(sv.error)}</div>` : "") +
       (rows ? `<div class="scroll"><table><thead><tr><th>GPU</th><th>${t("memory")}</th><th class="r hide-md">${t("util")}</th><th class="r hide-md">°C</th><th>${t("status")}</th><th class="fill">${t("srvProcs")}</th></tr></thead><tbody>${rows}</tbody></table></div>` : "") +
@@ -3583,7 +3597,7 @@ function termRender() {
     const pane = document.createElement("div"); pane.className = "term-pane"; pane.dataset.k = k;
     const q = [x.target, "shell", x.sess, "~"].map(a => "arg=" + encodeURIComponent(a)).join("&");
     pane.innerHTML = `<div class="ph"><b>${esc(termName(x))}</b><span class="grow"></span>` +
-      `<button data-i18n="termHide" onclick="termHide('${esc(k)}')">${t("termHide")}</button><button class="danger" data-i18n="termEnd" onclick="termEnd('${esc(k)}')">${t("termEnd")}</button></div>` +
+      `<button data-i18n="termHide" onclick="termHide('${jsa(k)}')">${t("termHide")}</button><button class="danger" data-i18n="termEnd" onclick="termEnd('${jsa(k)}')">${t("termEnd")}</button></div>` +
       `<iframe src="/term/?${q}" allow="clipboard-read; clipboard-write"></iframe>`;
     pane.addEventListener("mousedown", () => { if (term.active !== k) { term.active = k; termSave(); termRender(); } });
     grid.appendChild(pane);
@@ -3601,15 +3615,15 @@ function termRender() {
   });
   $("term-empty").style.display = term.open.length ? "none" : "";
   grid.style.display = term.open.length ? "" : "none";
-  $("term-tabs").innerHTML = term.open.map(x => { const k = termKey(x); return `<button class="term-tab ${visible.has(k) ? "on" : ""}" onclick="termOpen('${esc(x.target)}','${esc(x.sess)}')">` +
-    `${esc(termName(x))}<span class="x" onclick="event.stopPropagation();termHide('${esc(k)}')">✕</span></button>`; }).join("");
+  $("term-tabs").innerHTML = term.open.map(x => { const k = termKey(x); return `<button class="term-tab ${visible.has(k) ? "on" : ""}" onclick="termOpen('${jsa(x.target)}','${jsa(x.sess)}')">` +
+    `${esc(termName(x))}<span class="x" onclick="event.stopPropagation();termHide('${jsa(k)}')">✕</span></button>`; }).join("");
   document.querySelectorAll("#term-layout button").forEach(b => b.classList.toggle("on", +b.dataset.l === term.layout));
   // 后台还在运行、但没在这里打开的终端
   const openKeys = new Set(keys);
   const bg = (agData || []).flatMap(a => (a.sessions || []).filter(s => s.name.startsWith("ag-shell-")).map(s => ({ target: a.target, sess: s.name.slice(3) })))
     .filter(x => !openKeys.has(termKey(x)));
-  put("term-bg", bg.length ? `<span>${t("termBg")}</span>` + bg.map(x => `<button class="b sm" onclick="termOpen('${esc(x.target)}','${esc(x.sess)}')">${esc(termName(x))}</button>` +
-    `<button class="b sm ghost" title="${t("termEnd")}" aria-label="${t("termEnd")}" onclick="termEnd('${esc(termKey(x))}')">✕</button>`).join("") : "");
+  put("term-bg", bg.length ? `<span>${t("termBg")}</span>` + bg.map(x => `<button class="b sm" onclick="termOpen('${jsa(x.target)}','${jsa(x.sess)}')">${esc(termName(x))}</button>` +
+    `<button class="b sm ghost" title="${t("termEnd")}" aria-label="${t("termEnd")}" onclick="termEnd('${jsa(termKey(x))}')">✕</button>`).join("") : "");
 }
 document.querySelectorAll("#term-layout button").forEach(b => b.onclick = () => { term.layout = +b.dataset.l; termSave(); termRender(); });
 
@@ -3711,9 +3725,9 @@ function remoteRows(engine) {
     const on = r.state !== "stopped";
     return `<tr><td class="fill" title="${esc(r.model)} @ ${esc(r.server)} · GPU ${r.gpus.join(",")}\n${esc(r.dir)}"><div class="cell"><b>${esc(baseName(r.model))}</b><span class="chip" style="color:var(--mine)">@ ${esc(r.server)}</span></div></td>` +
       `<td class="mono small hide-lg" title="${esc(r.server)}:${r.rport}">http://127.0.0.1:${r.lport}/v1</td><td>${remoteState(r)}</td><td><div class="acts">` +
-      `<button class="b sm" onclick="remoteLogs('${esc(r.id)}')">${t("logs")}</button>` +
-      (on ? `<button class="b sm" onclick="remoteAct('${esc(r.id)}','stop')">${t("stop")}</button>` : `<button class="b sm" onclick="remoteAct('${esc(r.id)}','start')">${t("start")}</button>`) +
-      `<button class="b sm danger" onclick="remoteAct('${esc(r.id)}','remove',t('rdConfirmRemove'))">${t("remove")}</button></div></td></tr>`;
+      `<button class="b sm" onclick="remoteLogs('${jsa(r.id)}')">${t("logs")}</button>` +
+      (on ? `<button class="b sm" onclick="remoteAct('${jsa(r.id)}','stop')">${t("stop")}</button>` : `<button class="b sm" onclick="remoteAct('${jsa(r.id)}','start')">${t("start")}</button>`) +
+      `<button class="b sm danger" onclick="remoteAct('${jsa(r.id)}','remove',t('rdConfirmRemove'))">${t("remove")}</button></div></td></tr>`;
   });
 }
 async function remoteAct(id, action, confirmText) { await act("/api/remote/action", { id, action }, t("working"), () => { loadRemote(); loadVllm(); }, confirmText); }
@@ -3813,7 +3827,8 @@ try { startTab = localStorage.getItem("spark-tab") || startTab; } catch {}
 const hashTab = location.hash.slice(1);
 if (["ollama", "vllm", "tensorfold"].includes(hashTab)) { showModelSec.cur = hashTab; showTab("models"); }
 else showTab(["overview", "models", "docker", "network", "servers", "agents", "terminal"].includes(hashTab) ? hashTab : startTab);
-tick(); setInterval(() => { const h = window.__hud; if (!busy() && !document.documentElement.classList.contains("dbg-nolive")) { if (h) h.ticks++; tick(); } else if (h) h.skip++; }, 1000);
+tick(); setInterval(() => { const h = window.__hud; if (document.hidden) return; if (!busy() && !document.documentElement.classList.contains("dbg-nolive")) { if (h) h.ticks++; tick(); } else if (h) h.skip++; }, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });  // 后台时暂停统计轮询，回到前台马上刷新一次
 loadServers(); loadRemote();
 pollJobs(); setInterval(idle(pollJobs), 1500);
 setInterval(() => {
@@ -3935,24 +3950,32 @@ window.LG = [
     const on = box.querySelector(":scope > .on, :scope > [aria-selected=\"true\"]");
     let th = box.querySelector(":scope > .sthumb");
     if (!on || !box.offsetParent) { if (th) th.style.opacity = "0"; box._segOn = null; return; }
-    box.classList.add("has-thumb");
+    // 只在缺少时才加类：classList.add 即使类已存在也会产生一条 class 变更记录，会让下面的 MutationObserver 再调 segSync，形成每帧空转
+    if (!box.classList.contains("has-thumb")) box.classList.add("has-thumb");
     if (!box._segRO) { box._segRO = new ResizeObserver(() => { segPend.add(box); segKick(); }); box._segRO.observe(box); }
     const fresh = !th;
     if (!th) { th = document.createElement("i"); th.className = "sthumb"; th.setAttribute("aria-hidden", "true"); box.prepend(th); }
-    th.style.opacity = ""; th.style.borderRadius = getComputedStyle(on).borderRadius;
+    if (th.style.opacity) th.style.opacity = "";
+    const rad = getComputedStyle(on).borderRadius;
+    if (th.style.borderRadius !== rad) th.style.borderRadius = rad;
     const from = box._segR;
-    if (box._segOn === on && !fresh && from) { const r = segRect(box, on); if (r.x === from.x && r.w === from.w && r.y === from.y && r.h === from.h) return; }
+    if (box._segOn === on && !fresh && from) {
+      if (box._segAnim) return;  // 同一个选中项的补间还在跑：它每帧都重新量目标，不用重启（重启会一直追不到终点）
+      const r = segRect(box, on); if (r.x === from.x && r.w === from.w && r.y === from.y && r.h === from.h) return;
+    }
     box._segOn = on;
-    cancelAnimationFrame(box._segRaf);
+    cancelAnimationFrame(box._segRaf); box._segAnim = false;
     if (!from || segReduce.matches) { const r = segRect(box, on); segPut(th, r); box._segR = r; return; }
     const t0 = performance.now(), D = 440;
     const step = now => {  // 每帧重新量目标（标签展开 / 收起时目标宽度也在变）
       const t = Math.min(1, (now - t0) / D), k = segEase(t), to = segRect(box, on);
       const r = { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, w: from.w + (to.w - from.w) * Math.min(1, k), h: from.h + (to.h - from.h) * Math.min(1, k) };
       segPut(th, r); box._segR = t < 1 ? r : to;
+      box._segAnim = t < 1;
       if (t < 1) box._segRaf = requestAnimationFrame(step);
     };
     if (fresh) segPut(th, from);
+    box._segAnim = true;
     box._segRaf = requestAnimationFrame(step);
   }
   let segPend = new Set(), segQ = 0;
@@ -3994,7 +4017,8 @@ window.GLASS_CFG = {
       最外一圈很窄的侧面有一点折射，顶面边缘一条细亮线（左上 / 右下两个对角更亮），往里一点一条极淡的底面边线，
       很软的环境投影。
    网页内容（文字、按钮）仍是普通 DOM，放在玻璃板上面；玻璃板元素本身变成透明（html.glass-gl .gl-on）。
-   只在布局 / 主题变化时重画（每帧只比较几十个矩形）；页面隐藏时停。
+   事件驱动：只在滚动 / 窗口或玻璃板尺寸变化 / DOM 变化 / 主题变化 / 过渡与动画进行中时排帧（每帧只比较几十个矩形，
+   变了才重画），静止时不跑 requestAnimationFrame；页面隐藏时停。
    没有 WebGL、减弱透明度、增强对比时不启用，回到 CSS 玻璃。
    每页在引入前设置 window.GLASS_CFG = { panes: [{ sel, tint, kind }], clipTop(): 数字 }。 */
 (() => {
@@ -4019,7 +4043,7 @@ window.GLASS_CFG = {
     cv.style.cssText = "position:absolute;left:0;top:0;width:100%;pointer-events:none;";
     wrap.appendChild(cv);
   } else cv.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;";
-  const gl = cv.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false, powerPreference: "high-performance" });
+  const gl = cv.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false });
   if (!gl) return;
   const MAXP = 24;
 
@@ -4152,6 +4176,8 @@ void main(){
     }
     return out;
   }
+  // 玻璃板元素的尺寸变化（ResizeObserver）也要排帧；位置变化由滚动 / DOM 变化 / 过渡事件覆盖
+  const ro = new ResizeObserver(() => poke(100)), watched = new WeakSet();
   function frame() {
     raf = 0;
     if (document.hidden) return;
@@ -4167,7 +4193,10 @@ void main(){
     }
     const dy = SCROLL ? sy - Y0 : 0;   // 视口坐标 → 画布坐标
     const key = ps.map(p => `${(p.r.left)|0},${(p.r.top + dy)|0},${p.r.width|0},${p.r.height|0},${p.rad}`).join(";") + `|${dark}|${(clip + dy)|0}|${innerWidth}x${ch}|${dpr}|${off}|${view}|${Y0}`;
+    for (const p of ps) if (!watched.has(p.el)) { watched.add(p.el); ro.observe(p.el); }
     if (key !== last || dirty) {
+      // 有东西在动：之后 500ms 继续每帧检查（跟住还没结束的过渡 / 补间），停下来后自然不再排帧
+      if (key !== last) until = Math.max(until, performance.now() + 500);
       last = key; dirty = false;
       const W = Math.round(innerWidth * dpr), H = Math.round(ch * dpr);
       if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
@@ -4186,12 +4215,42 @@ void main(){
       marked = now;
       CFG.after?.(ps, clip);
     }
-    raf = requestAnimationFrame(frame);
+    if (performance.now() < until) raf = requestAnimationFrame(frame);
   }
-  const kick = () => { dirty = true; if (!raf) raf = requestAnimationFrame(frame); };
+  // poke(ms)：至少再画一帧，并在接下来 ms 毫秒内每帧检查；kick()：强制重画（主题 / 恢复显示）
+  let until = 0, lost = false;
+  const poke = (ms = 0) => {
+    if (lost) return;
+    until = Math.max(until, performance.now() + ms);
+    if (!raf && !document.hidden) raf = requestAnimationFrame(frame);
+  };
+  const kick = () => { dirty = true; poke(500); };
+  addEventListener("scroll", () => poke(100), { passive: true, capture: true });
+  addEventListener("resize", () => poke(300), { passive: true });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
+  addEventListener("load", kick);
+  document.fonts?.ready.then(kick);
   new MutationObserver(kick).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  cv.addEventListener("webglcontextlost", e => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; document.documentElement.classList.remove("glass-gl"); marked.forEach(el => el.classList.remove("gl-on")); });
+  // DOM 变化（换页、展开抽屉、列表重画……）：先看一帧，矩形真的变了才继续跟（见 frame 里的 until）
+  new MutationObserver(() => poke(0)).observe(document.body, { subtree: true, childList: true, attributes: true,
+    attributeFilter: ["class", "style", "hidden", "open"] });
+  // CSS 过渡 / 动画：玻璃板本身或它的祖先在动（抽屉滑出、悬停放大……），或里面的内容在改变尺寸 → 跟到它结束
+  const LAYOUT = /^(width|height|max-|min-|margin|padding|top|bottom|left|right|inset|transform|translate|scale|flex|grid|font-size|all)/;
+  const durMs = (el, anim) => {
+    const cs = getComputedStyle(el), sec = v => v.split(",").map(x => parseFloat(x) * (x.trim().endsWith("ms") ? 1 : 1000) || 0);
+    const d = sec(anim ? cs.animationDuration : cs.transitionDuration), w = sec(anim ? cs.animationDelay : cs.transitionDelay);
+    return Math.min(2000, Math.max(0, ...d.map((x, i) => x + (w[i % w.length] || 0))));
+  };
+  const motion = anim => e => {
+    const t = e.target;
+    if (!(t instanceof Element) || t === cv) return;
+    const moves = [...marked].some(p => t.contains(p)) || ((anim || LAYOUT.test(e.propertyName || "")) && [...marked].some(p => p.contains(t)));
+    if (moves) poke(durMs(t, anim) + 100);
+  };
+  document.addEventListener("transitionrun", motion(false), true);
+  document.addEventListener("animationstart", motion(true), true);
+  if (host) try { window.parent.addEventListener("scroll", () => poke(100), { passive: true, capture: true }); window.parent.addEventListener("resize", () => poke(300)); } catch {}
+  cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); raf = 0; document.documentElement.classList.remove("glass-gl"); marked.forEach(el => el.classList.remove("gl-on")); });
   kick();
 })();
 /* GLASS-GL END */

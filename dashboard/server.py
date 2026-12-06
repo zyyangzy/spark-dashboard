@@ -88,7 +88,7 @@ jobs = {}  # 内存任务 id -> {kind, name, status, completed, total, error, st
 
 
 def new_job(kind, name):
-    for j in jobs.values():
+    for j in list(jobs.values()):
         if j["kind"] == kind and j["name"] == name and j["status"] == "running":
             raise RuntimeError("already downloading")
     jid = uuid.uuid4().hex[:8]
@@ -104,7 +104,7 @@ def finish(job, error=None):
 
 
 def prune_jobs():
-    for jid in [k for k, j in jobs.items() if j.get("finished") and time.time() - j["finished"] > 600]:
+    for jid in [k for k, j in list(jobs.items()) if j.get("finished") and time.time() - j["finished"] > 600]:
         del jobs[jid]
 
 
@@ -128,10 +128,20 @@ def _read_json(path, default=None):
 
 
 def _write_json(path, data):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w") as f:
-        json.dump(data, f)
-    os.replace(path + ".tmp", path)
+    d = os.path.dirname(path)
+    os.makedirs(d, exist_ok=True)
+    # 每次写用独立的临时文件：并发写同一个文件时不会互相覆盖出半截 JSON
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=os.path.basename(path) + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _unit(jid):
@@ -175,7 +185,7 @@ def job_view(j):
 
 
 def list_jobs():
-    out = [{k: v for k, v in j.items() if k != "proc"} for j in jobs.values()]
+    out = [{k: v for k, v in j.items() if k != "proc"} for j in list(jobs.values())]
     for j in disk_jobs():
         j["alive"] = _unit_alive(j["id"]) if j["kind"] == "hf" else j["id"] in ollama_threads
         out.append(job_view(j))
@@ -351,6 +361,7 @@ def image_worker(jid, image):
                                   completed=sum(c for c, _ in layers.values()), total=sum(t for _, t in layers.values()))
                         _write_json(state_path, st)
                         last_write = time.time()
+                images_dirty()
                 if image == TF_PREBUILT:
                     repo, _, tg = TF_IMAGE.rpartition(":")
                     docker("POST", f"/images/{quote(TF_PREBUILT, safe='')}/tag?repo={quote(repo)}&tag={quote(tg)}")
@@ -515,13 +526,21 @@ class DockerConn(http.client.HTTPConnection):
         self.sock.settimeout(self.timeout)
         self.sock.connect("/var/run/docker.sock")
 
+    def request(self, method, url, *a, **kw):
+        if method != "GET" and url.startswith(("/images", "/build")):
+            images_dirty()  # 拉取 / 删除 / 清理 / 打标签：镜像列表缓存作废
+        return super().request(method, url, *a, **kw)
+
 
 def docker(method, path, body=None, timeout=30, raw=False):
     conn = DockerConn(timeout)
-    conn.request(method, path, body=json.dumps(body) if body is not None else None,
-                 headers={"Content-Type": "application/json"})
-    resp = conn.getresponse()
-    data = resp.read()
+    try:
+        conn.request(method, path, body=json.dumps(body) if body is not None else None,
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        data = resp.read()
+    finally:
+        conn.close()
     if resp.status >= 400:
         try:
             msg = json.loads(data).get("message", data.decode())
@@ -613,12 +632,36 @@ def containers():
     return out
 
 
+_images_cache = {"t": 0.0, "gen": 0, "val": None}
+_images_lock = threading.Lock()
+IMAGES_TTL = 3
+
+
+def images_dirty():
+    """镜像有变化（拉取 / 删除 / 清理）：下次 docker_images() 重新查询。"""
+    with _images_lock:
+        _images_cache.update(t=0.0, val=None, gen=_images_cache["gen"] + 1)
+
+
+def docker_images():
+    """GET /images/json 的 3 秒短缓存（这个查询要几百毫秒，一次面板刷新会用到好几次）。"""
+    with _images_lock:
+        if _images_cache["val"] is not None and time.monotonic() - _images_cache["t"] < IMAGES_TTL:
+            return _images_cache["val"]
+        gen = _images_cache["gen"]
+    val = docker("GET", "/images/json", timeout=10)
+    with _images_lock:
+        if _images_cache["gen"] == gen:  # 查询期间有写操作：不缓存可能过时的结果
+            _images_cache.update(t=time.monotonic(), val=val)
+    return val
+
+
 def images():
     used = {c["ImageID"] for c in docker("GET", "/containers/json?all=1", timeout=5)}
     return [{"id": i["Id"].split(":")[1][:12], "full_id": i["Id"],
              "tags": [t for t in (i.get("RepoTags") or []) if t != "<none>:<none>"],
              "size": i["Size"], "created": i["Created"], "used": i["Id"] in used}
-            for i in docker("GET", "/images/json", timeout=10)]
+            for i in docker_images()]
 
 
 def volumes():
@@ -709,7 +752,7 @@ def is_vllm_ref(ref):
 def vllm_images():
     """本地 vLLM 镜像，新的在前：[{ref, tags, id, created, ngc}]。"""
     out = []
-    for i in docker("GET", "/images/json", timeout=10):
+    for i in docker_images():
         tags = [t for t in (i.get("RepoTags") or []) if is_vllm_ref(t)]
         if tags:
             out.append({"ref": tags[0], "tags": tags, "id": i["Id"], "created": i.get("Created") or 0,
@@ -717,12 +760,14 @@ def vllm_images():
     return sorted(out, key=lambda x: -x["created"])
 
 
-def vllm_image():
-    """默认的 vLLM 镜像（最新的本地 NGC 镜像，没有 NGC 就用最新的 vLLM 镜像）；本地一个都没有返回默认 NGC 版本。"""
-    try:
-        imgs = vllm_images()
-    except Exception:
-        imgs = []
+def vllm_image(imgs=None):
+    """默认的 vLLM 镜像（最新的本地 NGC 镜像，没有 NGC 就用最新的 vLLM 镜像）；本地一个都没有返回默认 NGC 版本。
+    imgs：调用方已经查过的 vllm_images()，避免重复查询。"""
+    if imgs is None:
+        try:
+            imgs = vllm_images()
+        except Exception:
+            imgs = []
     ngc = [i for i in imgs if i["ngc"]]
     best = (ngc or imgs or [None])[0]
     return (best["ref"], True) if best else (VLLM_IMAGE + ":" + VLLM_DEFAULT_TAG, False)
@@ -851,13 +896,14 @@ def caps_sets(caps):
     return set(c.get("args") or []), set(c.get("archs") or []), set(c.get("tool") or []), set(c.get("reasoning") or [])
 
 
-def images_view():
+def images_view(imgs=None):
     """面板「引擎」卡片：本地 vLLM 镜像与能力探测状态（顺便为还没有能力缓存的镜像启动探测）。"""
     out = []
-    try:
-        imgs = vllm_images()
-    except Exception:
-        return out
+    if imgs is None:
+        try:
+            imgs = vllm_images()
+        except Exception:
+            return out
     for im in imgs:
         caps = caps_cached(im["id"])
         if not caps or caps.get("partial") or (caps.get("error") and time.time() - caps.get("generated", 0) > 86400):
@@ -2597,7 +2643,7 @@ def _ensure_image(st, ref):
     arch = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64"}.get(os.uname().machine, os.uname().machine)
     if plats and f"linux/{arch}" not in plats:
         raise DeployError("pull", f"{ref} has no linux/{arch} build (only {', '.join(plats)})")
-    job = next((j for j in jobs.values() if j["kind"] == "image" and j["name"] == ref and j["status"] == "running"), None)
+    job = next((j for j in list(jobs.values()) if j["kind"] == "image" and j["name"] == ref and j["status"] == "running"), None)
     if job:  # 已经在拉（比如从「引擎」卡片点的）：等它
         _dset(st, job=job["id"])
         while job["status"] == "running":
@@ -3016,18 +3062,28 @@ def vllm_deployments():
             _deploys.pop(name, None)
         states = dict(_deploys)
     hidden = {(st.get("replace") or {}).get("old_name") for st in states.values() if st.get("step") in DEPLOY_ACTIVE}
-    for c in containers():
-        if not is_model_container(c) or c["name"] in hidden:
-            continue
+    ctrs = [c for c in containers() if is_model_container(c) and c["name"] not in hidden]
+
+    def probe(c):  # 各部署的端口并行探测（每个最多 1 秒）
+        port = model_port(c)
+        if c["state"] != "running" or not port:
+            return False
+        try:
+            path = "/health" if (c["labels"].get("spark.engine") or "vllm") == "tensorfold" else "/v1/models"
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=1):
+                return True
+        except Exception:
+            return False
+
+    if len(ctrs) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(8, len(ctrs))) as ex:
+            readiness = list(ex.map(probe, ctrs))
+    else:
+        readiness = [probe(c) for c in ctrs]
+    for c, ready in zip(ctrs, readiness):
         engine = c["labels"].get("spark.engine") or "vllm"
-        port, ready = model_port(c), False
-        if c["state"] == "running" and port:
-            try:
-                path = "/health" if engine == "tensorfold" else "/v1/models"
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=1):
-                    ready = True
-            except Exception:
-                pass
+        port = model_port(c)
         model = c["labels"].get("spark.model")
         tools_ok, tools_why = None, ""
         if engine == "vllm":  # 没开工具调用的聊天模型：Open WebUI 的工具 / opencode 用不了
@@ -3073,6 +3129,7 @@ def vllm_image_pull(job, cancel=None):
                 layers[ev["id"]] = (d.get("current", 0), d["total"])
                 job["completed"] = sum(c for c, _ in layers.values())
                 job["total"] = sum(t for _, t in layers.values())
+        images_dirty()
         finish(job)
         for im in vllm_images() if is_vllm_ref(job["name"]) else []:  # 新镜像：后台生成能力缓存
             if job["name"] in im["tags"]:
@@ -3722,6 +3779,7 @@ def agent_upload(h, q, length):
             out, err = p.communicate(timeout=120)
         except (OSError, subprocess.TimeoutExpired) as e:
             p.kill()
+            p.wait()
             return h._json({"error": f"upload to {target} failed: {e}"}, 502)
         if p.returncode or not out.strip():
             return h._json({"error": f"upload to {target} failed: " + err.decode(errors="replace").strip()[-200:]}, 502)
@@ -4733,11 +4791,27 @@ def boost_state():
             "resets": st.get("resets"), "action": st.get("action"), "error": st.get("error")}
 
 
+_ctl_cache = {"t": None, "ok": False}
+
+
+def can_control(fresh=False):
+    """能否免密 sudo 执行 spark-ctl：只是能力探测，结果缓存 10 分钟（不用每 3 秒跑一次 sudo -n -l）。
+    fresh：真正要执行操作时，缓存为“不能”就重新探测一次。"""
+    now = time.monotonic()
+    if _ctl_cache["t"] is None or now - _ctl_cache["t"] > 600 or (fresh and not _ctl_cache["ok"]):
+        try:
+            ok = os.path.exists(SPARK_CTL) and subprocess.run(
+                ["sudo", "-n", "-l", SPARK_CTL], capture_output=True, timeout=5).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            ok = False
+        _ctl_cache.update(t=now, ok=ok)
+    return _ctl_cache["ok"]
+
+
 def desktop_state():
     return {"active": run("systemctl", "is-active", "display-manager").strip() == "active",
             "default": run("systemctl", "get-default").strip(),
-            "control": os.path.exists(SPARK_CTL) and subprocess.run(
-                ["sudo", "-n", "-l", SPARK_CTL], capture_output=True).returncode == 0}
+            "control": can_control()}
 
 
 def network():
@@ -4751,7 +4825,7 @@ def network():
                       "ipv4": v4, "ipv6": v6})
     route = (json.loads(run("ip", "-j", "route", "show", "default") or "[]") or [{}])[0]
     wifi = None
-    for line in run("nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL,FREQ,SECURITY", "dev", "wifi").splitlines():
+    for line in run("nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL,FREQ,SECURITY", "dev", "wifi", "list", "--rescan", "no").splitlines():
         parts = re.split(r"(?<!\\):", line)
         if parts[0] == "yes":
             wifi = {"ssid": parts[1].replace("\\:", ":"), "signal": int(parts[2] or 0),
@@ -4811,7 +4885,7 @@ def ollama_force_stop(pid):
         if not os.path.exists(f"/proc/{pid}"):
             return {"ok": True, "how": "unloaded"}
         time.sleep(0.5)
-    if not desktop_state()["control"]:
+    if not can_control(fresh=True):
         raise RuntimeError("NO_CONTROL")
     subprocess.run(["sudo", "-n", SPARK_CTL, "restart-ollama"], capture_output=True, timeout=60)
     return {"ok": True, "how": "restarted"}
@@ -4857,6 +4931,8 @@ def gpu_kill(pid):
 class Sampler:
     """后台每秒采样一次，请求直接读缓存。"""
 
+    _logged = {}
+
     def __init__(self):
         self.data, self.slow, self.updates, self.internet = {}, {}, None, None
         self._cpu = self._net = self._disk = None
@@ -4874,12 +4950,25 @@ class Sampler:
         return pct[0], pct[1:]
 
     def _rate(self, attr, rx, tx):
-        now, prev = time.time(), getattr(self, attr)
+        now, prev = time.monotonic(), getattr(self, attr)  # 单调时钟：NTP 校时不会让 dt 变负
         setattr(self, attr, (now, rx, tx))
         if not prev:
             return 0, 0
         dt = now - prev[0]
+        if dt <= 0:
+            return 0, 0
         return max(rx - prev[1], 0) / dt, max(tx - prev[2], 0) / dt
+
+    @staticmethod
+    def _guard(name, fn):
+        """后台循环的一轮：出错只记日志，线程继续跑（否则 /api/stats 会永远停在旧数据上）。"""
+        try:
+            fn()
+        except Exception as e:
+            now = time.monotonic()
+            if now - Sampler._logged.get(name, -1e9) > 300:  # 同一个循环 5 分钟内只记一次
+                Sampler._logged[name] = now
+                print(f"sampler {name}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
 
     def _net_rate(self):
         rx = tx = 0
@@ -4943,17 +5032,20 @@ class Sampler:
 
     def _loop(self):
         while True:
-            cpu, cores = self._cpu_pct()
-            rx, tx = self._net_rate()
-            rd, wr = self._disk_rate()
-            disk = shutil.disk_usage("/")
-            self.data = {"time": time.time(), "gpu": self._gpu(), "mem": self._mem(),
-                         "cpu": {"util": cpu, "cores": cores, "temp": self._temp(), "load": os.getloadavg(),
-                                 "count": os.cpu_count()},
-                         "disk": {"total": disk.total, "used": disk.used, "read": rd, "write": wr},
-                         "net": {"rx": rx, "tx": tx, "internet": self.internet, **self.slow.get("net", {})},
-                         **{k: v for k, v in self.slow.items() if k != "net"}, "updates": self.updates}
+            self._guard("stats", self._tick)
             time.sleep(1)
+
+    def _tick(self):
+        cpu, cores = self._cpu_pct()
+        rx, tx = self._net_rate()
+        rd, wr = self._disk_rate()
+        disk = shutil.disk_usage("/")
+        self.data = {"time": time.time(), "gpu": self._gpu(), "mem": self._mem(),
+                     "cpu": {"util": cpu, "cores": cores, "temp": self._temp(), "load": os.getloadavg(),
+                             "count": os.cpu_count()},
+                     "disk": {"total": disk.total, "used": disk.used, "read": rd, "write": wr},
+                     "net": {"rx": rx, "tx": tx, "internet": self.internet, **self.slow.get("net", {})},
+                     **{k: v for k, v in self.slow.items() if k != "net"}, "updates": self.updates}
 
     @staticmethod
     def _http_ok(url):
@@ -4965,62 +5057,70 @@ class Sampler:
 
     def _slow_loop(self):
         while True:
-            ps = try_ollama("/api/ps") or {}
-            tags = try_ollama("/api/tags")
+            self._guard("slow", self._slow_tick)
+            time.sleep(3)
+
+    def _slow_tick(self):
+        ps = try_ollama("/api/ps") or {}
+        tags = try_ollama("/api/tags")
+        try:
+            ctrs, docker_ok = containers(), True
+        except Exception:
+            ctrs, docker_ok = [], False
+        try:
+            net = network()
+        except Exception:
+            net = {}
+        self.slow = {
+            "services": [
+                {"name": "Ollama", "ok": tags is not None, "tab": "models"},
+                {"name": "Docker", "ok": docker_ok, "tab": "docker"},
+                {"name": "Open WebUI", "ok": self._http_ok("http://127.0.0.1:8080/health"), "open": "webui"},
+                {"name": "JupyterLab", "ok": self._http_ok("http://127.0.0.1:11001/jupyter/api"), "open": "jupyter"},
+                {"name": "VS Code", "ok": port_open(11002), "open": "code"},
+                {"name": "opencode", "ok": port_open(OPENCODE_PORT), "open": "opencode"},
+            ],
+            "containers": [{k: v for k, v in c.items() if k != "labels"} for c in ctrs],
+            "models_loaded": [{"name": m["name"], "size": m.get("size_vram") or m.get("size")}
+                              for m in ps.get("models", [])],
+            "vllm": [{"name": c["name"], "model": c["labels"].get("spark.model"),
+                      "engine": c["labels"].get("spark.engine") or "vllm",
+                      "ports": [model_port(c)] if model_port(c) else []}
+                     for c in ctrs if is_model_container(c) and c["state"] == "running"],
+            "desktop": desktop_state(),
+            "screen": screen_state(),
+            "boost": boost_state(),
+            "tailscale": ts_brief(),
+            "net": net,
+            "hostname": os.uname().nodename,
+            "uptime": _uptime(),
+        }
+        prune_jobs()
+        try:
+            reconcile_jobs()
+        except Exception:
+            pass
+        self._oc_tick = getattr(self, "_oc_tick", 0) + 1
+        if self._oc_tick % 5 == 1:
             try:
-                ctrs, docker_ok = containers(), True
-            except Exception:
-                ctrs, docker_ok = [], False
-            try:
-                net = network()
-            except Exception:
-                net = {}
-            self.slow = {
-                "services": [
-                    {"name": "Ollama", "ok": tags is not None, "tab": "models"},
-                    {"name": "Docker", "ok": docker_ok, "tab": "docker"},
-                    {"name": "Open WebUI", "ok": self._http_ok("http://127.0.0.1:8080/health"), "open": "webui"},
-                    {"name": "JupyterLab", "ok": self._http_ok("http://127.0.0.1:11001/jupyter/api"), "open": "jupyter"},
-                    {"name": "VS Code", "ok": port_open(11002), "open": "code"},
-                    {"name": "opencode", "ok": port_open(OPENCODE_PORT), "open": "opencode"},
-                ],
-                "containers": [{k: v for k, v in c.items() if k != "labels"} for c in ctrs],
-                "models_loaded": [{"name": m["name"], "size": m.get("size_vram") or m.get("size")}
-                                  for m in ps.get("models", [])],
-                "vllm": [{"name": c["name"], "model": c["labels"].get("spark.model"),
-                          "engine": c["labels"].get("spark.engine") or "vllm",
-                          "ports": [model_port(c)] if model_port(c) else []}
-                         for c in ctrs if is_model_container(c) and c["state"] == "running"],
-                "desktop": desktop_state(),
-                "screen": screen_state(),
-                "boost": boost_state(),
-                "tailscale": ts_brief(),
-                "net": net,
-                "hostname": os.uname().nodename,
-                "uptime": float(open("/proc/uptime").read().split()[0]),
-            }
-            prune_jobs()
-            try:
-                reconcile_jobs()
+                opencode_sync()
             except Exception:
                 pass
-            self._oc_tick = getattr(self, "_oc_tick", 0) + 1
-            if self._oc_tick % 5 == 1:
-                try:
-                    opencode_sync()
-                except Exception:
-                    pass
-            time.sleep(3)
 
     def _updates_loop(self):
         while True:
-            self.updates = len(run("checkupdates", timeout=120).splitlines())
+            self._guard("updates", lambda: setattr(self, "updates", len(run("checkupdates", timeout=120).splitlines())))
             time.sleep(1800)
 
     def _internet_loop(self):
         while True:
-            self.internet = internet_check()
+            self._guard("internet", lambda: setattr(self, "internet", internet_check()))
             time.sleep(15)
+
+
+def _uptime():
+    with open("/proc/uptime") as f:
+        return float(f.read().split()[0])
 
 
 sampler = None  # 作为服务运行时才启动后台采样 / 轮询（import 本文件做测试时不产生副作用）
@@ -5029,6 +5129,8 @@ sampler = None  # 作为服务运行时才启动后台采样 / 轮询（import �
 # ---------- HTTP ----------
 
 class Handler(BaseHTTPRequestHandler):
+    disable_nagle_algorithm = True  # 响应头和 body 分两次写：不关 Nagle 会碰上 40ms 的延迟确认
+
     def log_message(self, *a):
         pass
 
@@ -5127,8 +5229,12 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/api/vllm/recommend":
                 self._json(vllm_recommend(q["model"]))
             elif p == "/api/vllm/status":
-                image, present = vllm_image()
-                self._json({"image": image, "present": present, "images": images_view(),
+                try:
+                    imgs = vllm_images()  # 只查一次 /images/json，两处共用
+                except Exception:
+                    imgs = None
+                image, present = vllm_image(imgs or [])
+                self._json({"image": image, "present": present, "images": images_view(imgs) if imgs is not None else [],
                             "deployments": vllm_deployments()})
             elif p == "/api/docker/containers":
                 self._json([{k: v for k, v in c.items() if k != "labels"} for c in containers()])
@@ -5137,7 +5243,13 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/api/docker/volumes":
                 self._json(volumes())
             elif p == "/api/docker/logs":
-                cid, tail = q["id"], int(q.get("tail", "300"))
+                cid = q["id"]
+                try:
+                    tail = int(q.get("tail", "300"))
+                except ValueError:
+                    return self._json({"error": "tail must be an integer"}, 400)
+                if not 1 <= tail <= 5000:
+                    return self._json({"error": "tail must be between 1 and 5000"}, 400)
                 data = docker("GET", f"/containers/{quote(cid)}/logs?stdout=1&stderr=1&timestamps=0&tail={tail}",
                               raw=True)
                 self._json({"logs": demux_logs(data)})
@@ -5180,6 +5292,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             else:
                 self.send_error(404)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # 客户端已断开：没法再回 500
         except Exception as e:
             self._json({"error": str(e)}, 500)
 
@@ -5195,6 +5309,8 @@ class Handler(BaseHTTPRequestHandler):
         if urlparse(self.path).path == "/api/agents/upload":  # 原始文件字节，不是 JSON
             try:
                 return agent_upload(self, {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}, length)
+            except (BrokenPipeError, ConnectionResetError):
+                return
             except Exception as e:
                 return self._json({"error": str(e)}, 500)
         body = json.loads(self.rfile.read(length) or b"{}")
@@ -5297,7 +5413,7 @@ class Handler(BaseHTTPRequestHandler):
                 action = body.get("action")
                 if action not in ("desktop-on", "desktop-off", "reboot", "poweroff"):
                     return self._json({"error": "unknown action"}, 400)
-                if not desktop_state()["control"]:
+                if not can_control(fresh=True):
                     return self._json({"error": "NO_CONTROL"}, 403)
                 subprocess.Popen(["sudo", "-n", SPARK_CTL, action], start_new_session=True)
             elif path == "/api/docker/action":
@@ -5324,6 +5440,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.send_error(404)
             self._json({"ok": True})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
         except Exception as e:
             self._json({"error": str(e)}, 500)
 
@@ -5347,9 +5465,18 @@ class Handler(BaseHTTPRequestHandler):
                 done = sum(c for c, _ in layers.values())
                 total = sum(t for _, t in layers.values())
                 self._stream_line({"status": ev.get("status"), "completed": done, "total": total})
+            images_dirty()
             self._stream_line({"status": "success"})
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # 浏览器已断开
         except Exception as e:
-            self._stream_line({"error": str(e)})
+            try:
+                self._stream_line({"error": str(e)})
+            except OSError:
+                pass
+        finally:
+            conn.close()
+            images_dirty()
 
 
 if __name__ == "__main__":

@@ -2498,7 +2498,7 @@ function askHtml(b, qs, engine) {
     const on = o => multi ? (b.sel[key] || []).includes(o.label) : b.sel[key] === o.label;
     return `<div class="ask-q">${q.header ? `<div class="hd">${esc(q.header)}</div>` : ""}<b>${esc(q.question)}</b>${multi ? `<small class="ask-m">${esc(L("Choose any", "可多选"))}</small>` : ""}<div class="ask-opts">` +
       opts.map(o => `<button data-ask="${esc(b.rid)}" data-q="${esc(key)}" data-o="${esc(o.label)}" ${multi ? 'data-m="1"' : ""} aria-pressed="${on(o)}" class="${on(o) ? "on" : ""}">${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ""}</button>`).join("") +
-      `</div>${!opts.length || q.isOther ? `<input class="ask-other" data-ask-in="${esc(b.rid)}" data-q="${esc(key)}" type="${q.isSecret ? "password" : "text"}" placeholder="${esc(t("yourAnswer"))}" value="${esc(b.other[key] || "")}">` : ""}</div>`;
+      `</div>${!opts.length || q.isOther || engine === "claude" ? `<input class="ask-other" data-ask-in="${esc(b.rid)}" data-q="${esc(key)}" type="${q.isSecret ? "password" : "text"}" placeholder="${esc(t("yourAnswer"))}" value="${esc(b.other[key] || "")}">` : ""}</div>`;
   }).join("");
   return `<div class="perm"><h5>${ic("i-bot")}${esc(t("askTitle", ENG[engine]))}</h5>${qh}<div class="acts">` +
     `<button class="b primary" data-ask-send="${esc(b.rid)}">${t("submit")}</button><button class="b danger" data-perm="${esc(b.rid)}" data-d="${engine === "codex" ? "cancel" : "deny"}">${t("skip")}</button></div></div>`;
@@ -4469,6 +4469,7 @@ function qaConnect() {
   const c = QA.c; if (!c || QA.es) return;
   const es = new EventSource(`/agents/api/sessions/${c.s.id}/events?since=${c.events}`);
   QA.es = es;
+  es.onopen = () => { QA.delay = 0; };
   es.addEventListener("hello", ev => { const d = JSON.parse(ev.data); delete d.n; delete d.since; Object.assign(c.s, d); if (["disconnected", "error"].includes(d.status) && d.native_id) api(`/sessions/${c.s.id}/revive`, {}).catch(() => {}); qaPaint(); });
   es.addEventListener("ping", ev => { const d = JSON.parse(ev.data); if (d.status && d.status !== c.s.status) { c.s.status = d.status; qaPaint(); } });
   es.onmessage = ev => {
@@ -4478,7 +4479,10 @@ function qaConnect() {
     try { const x = JSON.parse(ev.data); onEvent(c, x); if (x.type === "spark_status" && !c.s.native_id) qaSync(c); } catch (err) { console.error(err); }
     qaPaint();
   };
-  es.onerror = () => { es.close(); if (QA.es === es) { QA.es = null; setTimeout(() => QA.c === c && qaConnect(), 1500); } };
+  es.onerror = () => {
+    es.close();
+    if (QA.es === es) { QA.es = null; const d = QA.delay || 1500; QA.delay = Math.min(d * 2, 30000); setTimeout(() => QA.c === c && qaConnect(), d); }
+  };
 }
 async function qaSync(c) {  // 原生 id 在第一轮开始后才有（"保留"要用）
   try { const s = (await api("/sessions?all=1")).find(x => x.id === c.s.id); if (s?.native_id) { c.s.native_id = s.native_id; qaPaint(); } } catch {}
@@ -4916,11 +4920,13 @@ setInterval(() => document.querySelectorAll(".el[data-t0]").forEach(el => { el.t
 let raf = 0;
 function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderTop(); renderView(); renderAbove(); if (S.panelDirty) { S.panelDirty = false; renderPanel(); } }); }
 function drop(id) { if (streams[id]) { streams[id].close(); delete streams[id]; } }
+const sseDelay = {};  // 会话 id -> 下次重连前等多久（毫秒）
 function connect(id) {
   if (streams[id]) return;
   const c = S.conv[id];
   const es = new EventSource(`/agents/api/sessions/${id}/events?since=${c.events}`);
   streams[id] = es; es.seen = Date.now();
+  es.onopen = () => { delete sseDelay[id]; };
   es.addEventListener("hello", ev => {
     es.seen = Date.now();
     const d = JSON.parse(ev.data), n = d.n; delete d.n; delete d.since;
@@ -4961,7 +4967,9 @@ function connect(id) {
   };
   es.onerror = () => {
     drop(id); c.catchTo = 0;
-    setTimeout(() => { if (S.conv[id] && S.cur === id && S.sessions.some(x => x.id === id)) connect(id); }, 1500);
+    // 指数退避：1.5 秒起每次翻倍，最多 30 秒，连上后归零；页面在后台时不重连（回到前台由 checkStream 接上）
+    const d = sseDelay[id] || 1500; sseDelay[id] = Math.min(d * 2, 30000);
+    setTimeout(() => { if (!document.hidden && !streams[id] && S.conv[id] && S.cur === id && S.sessions.some(x => x.id === id)) connect(id); }, d);
   };
 }
 // 看门狗：服务器每 15 秒发 ping；40 秒没收到任何东西就认为连接已悄悄断开（如端口转发 / 网络切换），重连
@@ -4996,7 +5004,13 @@ async function loadTargets() {
 }
 async function loadSessions() {
   try { S.sessions = await api("/sessions"); } catch { return; }
-  S.sessions.forEach(s => { const c = S.conv[s.id]; if (c) Object.assign(c.s, { status: c.s.status, title: s.title || c.s.title }); });
+  // 用轮询到的状态纠正可能失步的本地状态（SSE 漏掉 / 断开时）
+  S.sessions.forEach(s => {
+    const c = S.conv[s.id]; if (!c) return;
+    const changed = s.status && s.status !== c.s.status;
+    Object.assign(c.s, { status: s.status || c.s.status, title: s.title || c.s.title });
+    if (changed && S.cur === s.id) schedule();
+  });
   renderSide();
 }
 async function loadSidebar(refresh, tg = S.target, eng = S.engine) {
@@ -5721,7 +5735,7 @@ function openById(eng, id) {
   if (mc && ENGINES.includes(mc[1])) { S.engine = mc[1]; saveDraft(); }
   loadSidebar().then(() => { if (mc) openById(mc[1], mc[2]); }); loadModels(S.target, S.engine); loadAccounts(S.target);
   setInterval(() => loadAccounts(S.target), 120000);
-  setInterval(() => { loadSessions(); if (!document.hidden) loadSidebar(); }, 5000);
+  setInterval(() => { if (!document.hidden) { loadSessions(); loadSidebar(); } }, 5000);  // 后台时暂停；回到前台由 visibilitychange 立即刷新
   setInterval(loadTargets, 30000);
   qaRestore();
   loadTrackers(); setInterval(() => { if (!document.hidden) loadTrackers(); }, 8000);
@@ -5843,24 +5857,32 @@ window.LG = [
     const on = box.querySelector(":scope > .on, :scope > [aria-selected=\"true\"]");
     let th = box.querySelector(":scope > .sthumb");
     if (!on || !box.offsetParent) { if (th) th.style.opacity = "0"; box._segOn = null; return; }
-    box.classList.add("has-thumb");
+    // 只在缺少时才加类：classList.add 即使类已存在也会产生一条 class 变更记录，会让下面的 MutationObserver 再调 segSync，形成每帧空转
+    if (!box.classList.contains("has-thumb")) box.classList.add("has-thumb");
     if (!box._segRO) { box._segRO = new ResizeObserver(() => { segPend.add(box); segKick(); }); box._segRO.observe(box); }
     const fresh = !th;
     if (!th) { th = document.createElement("i"); th.className = "sthumb"; th.setAttribute("aria-hidden", "true"); box.prepend(th); }
-    th.style.opacity = ""; th.style.borderRadius = getComputedStyle(on).borderRadius;
+    if (th.style.opacity) th.style.opacity = "";
+    const rad = getComputedStyle(on).borderRadius;
+    if (th.style.borderRadius !== rad) th.style.borderRadius = rad;
     const from = box._segR;
-    if (box._segOn === on && !fresh && from) { const r = segRect(box, on); if (r.x === from.x && r.w === from.w && r.y === from.y && r.h === from.h) return; }
+    if (box._segOn === on && !fresh && from) {
+      if (box._segAnim) return;  // 同一个选中项的补间还在跑：它每帧都重新量目标，不用重启（重启会一直追不到终点）
+      const r = segRect(box, on); if (r.x === from.x && r.w === from.w && r.y === from.y && r.h === from.h) return;
+    }
     box._segOn = on;
-    cancelAnimationFrame(box._segRaf);
+    cancelAnimationFrame(box._segRaf); box._segAnim = false;
     if (!from || segReduce.matches) { const r = segRect(box, on); segPut(th, r); box._segR = r; return; }
     const t0 = performance.now(), D = 440;
     const step = now => {  // 每帧重新量目标（标签展开 / 收起时目标宽度也在变）
       const t = Math.min(1, (now - t0) / D), k = segEase(t), to = segRect(box, on);
       const r = { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, w: from.w + (to.w - from.w) * Math.min(1, k), h: from.h + (to.h - from.h) * Math.min(1, k) };
       segPut(th, r); box._segR = t < 1 ? r : to;
+      box._segAnim = t < 1;
       if (t < 1) box._segRaf = requestAnimationFrame(step);
     };
     if (fresh) segPut(th, from);
+    box._segAnim = true;
     box._segRaf = requestAnimationFrame(step);
   }
   let segPend = new Set(), segQ = 0;
@@ -5891,7 +5913,8 @@ window.GLASS_CFG = { panes: [{ sel: ".side", tint: .3 }, { sel: ".main", tint: .
       最外一圈很窄的侧面有一点折射，顶面边缘一条细亮线（左上 / 右下两个对角更亮），往里一点一条极淡的底面边线，
       很软的环境投影。
    网页内容（文字、按钮）仍是普通 DOM，放在玻璃板上面；玻璃板元素本身变成透明（html.glass-gl .gl-on）。
-   只在布局 / 主题变化时重画（每帧只比较几十个矩形）；页面隐藏时停。
+   事件驱动：只在滚动 / 窗口或玻璃板尺寸变化 / DOM 变化 / 主题变化 / 过渡与动画进行中时排帧（每帧只比较几十个矩形，
+   变了才重画），静止时不跑 requestAnimationFrame；页面隐藏时停。
    没有 WebGL、减弱透明度、增强对比时不启用，回到 CSS 玻璃。
    每页在引入前设置 window.GLASS_CFG = { panes: [{ sel, tint, kind }], clipTop(): 数字 }。 */
 (() => {
@@ -5916,7 +5939,7 @@ window.GLASS_CFG = { panes: [{ sel: ".side", tint: .3 }, { sel: ".main", tint: .
     cv.style.cssText = "position:absolute;left:0;top:0;width:100%;pointer-events:none;";
     wrap.appendChild(cv);
   } else cv.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;";
-  const gl = cv.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false, powerPreference: "high-performance" });
+  const gl = cv.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false });
   if (!gl) return;
   const MAXP = 24;
 
@@ -6049,6 +6072,8 @@ void main(){
     }
     return out;
   }
+  // 玻璃板元素的尺寸变化（ResizeObserver）也要排帧；位置变化由滚动 / DOM 变化 / 过渡事件覆盖
+  const ro = new ResizeObserver(() => poke(100)), watched = new WeakSet();
   function frame() {
     raf = 0;
     if (document.hidden) return;
@@ -6064,7 +6089,10 @@ void main(){
     }
     const dy = SCROLL ? sy - Y0 : 0;   // 视口坐标 → 画布坐标
     const key = ps.map(p => `${(p.r.left)|0},${(p.r.top + dy)|0},${p.r.width|0},${p.r.height|0},${p.rad}`).join(";") + `|${dark}|${(clip + dy)|0}|${innerWidth}x${ch}|${dpr}|${off}|${view}|${Y0}`;
+    for (const p of ps) if (!watched.has(p.el)) { watched.add(p.el); ro.observe(p.el); }
     if (key !== last || dirty) {
+      // 有东西在动：之后 500ms 继续每帧检查（跟住还没结束的过渡 / 补间），停下来后自然不再排帧
+      if (key !== last) until = Math.max(until, performance.now() + 500);
       last = key; dirty = false;
       const W = Math.round(innerWidth * dpr), H = Math.round(ch * dpr);
       if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
@@ -6083,12 +6111,42 @@ void main(){
       marked = now;
       CFG.after?.(ps, clip);
     }
-    raf = requestAnimationFrame(frame);
+    if (performance.now() < until) raf = requestAnimationFrame(frame);
   }
-  const kick = () => { dirty = true; if (!raf) raf = requestAnimationFrame(frame); };
+  // poke(ms)：至少再画一帧，并在接下来 ms 毫秒内每帧检查；kick()：强制重画（主题 / 恢复显示）
+  let until = 0, lost = false;
+  const poke = (ms = 0) => {
+    if (lost) return;
+    until = Math.max(until, performance.now() + ms);
+    if (!raf && !document.hidden) raf = requestAnimationFrame(frame);
+  };
+  const kick = () => { dirty = true; poke(500); };
+  addEventListener("scroll", () => poke(100), { passive: true, capture: true });
+  addEventListener("resize", () => poke(300), { passive: true });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
+  addEventListener("load", kick);
+  document.fonts?.ready.then(kick);
   new MutationObserver(kick).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  cv.addEventListener("webglcontextlost", e => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; document.documentElement.classList.remove("glass-gl"); marked.forEach(el => el.classList.remove("gl-on")); });
+  // DOM 变化（换页、展开抽屉、列表重画……）：先看一帧，矩形真的变了才继续跟（见 frame 里的 until）
+  new MutationObserver(() => poke(0)).observe(document.body, { subtree: true, childList: true, attributes: true,
+    attributeFilter: ["class", "style", "hidden", "open"] });
+  // CSS 过渡 / 动画：玻璃板本身或它的祖先在动（抽屉滑出、悬停放大……），或里面的内容在改变尺寸 → 跟到它结束
+  const LAYOUT = /^(width|height|max-|min-|margin|padding|top|bottom|left|right|inset|transform|translate|scale|flex|grid|font-size|all)/;
+  const durMs = (el, anim) => {
+    const cs = getComputedStyle(el), sec = v => v.split(",").map(x => parseFloat(x) * (x.trim().endsWith("ms") ? 1 : 1000) || 0);
+    const d = sec(anim ? cs.animationDuration : cs.transitionDuration), w = sec(anim ? cs.animationDelay : cs.transitionDelay);
+    return Math.min(2000, Math.max(0, ...d.map((x, i) => x + (w[i % w.length] || 0))));
+  };
+  const motion = anim => e => {
+    const t = e.target;
+    if (!(t instanceof Element) || t === cv) return;
+    const moves = [...marked].some(p => t.contains(p)) || ((anim || LAYOUT.test(e.propertyName || "")) && [...marked].some(p => p.contains(t)));
+    if (moves) poke(durMs(t, anim) + 100);
+  };
+  document.addEventListener("transitionrun", motion(false), true);
+  document.addEventListener("animationstart", motion(true), true);
+  if (host) try { window.parent.addEventListener("scroll", () => poke(100), { passive: true, capture: true }); window.parent.addEventListener("resize", () => poke(300)); } catch {}
+  cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); raf = 0; document.documentElement.classList.remove("glass-gl"); marked.forEach(el => el.classList.remove("gl-on")); });
   kick();
 })();
 /* GLASS-GL END */

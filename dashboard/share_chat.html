@@ -82,11 +82,16 @@ async function send() {
   add("u", `<div>${esc(text)}</div>`);
   history.push({ role: "user", content: text });
   const el = add("a", "…"); let out = "", think = "";
-  busy = true; $("send").textContent = "■"; ctrl = new AbortController();
+  busy = true; $("send").textContent = "■"; const my = ctrl = new AbortController();
   try {
-    const r = await fetch("/_share/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, signal: ctrl.signal,
+    const r = await fetch("/_share/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, signal: my.signal,
       body: JSON.stringify({ model, messages: history, stream: true, max_tokens: 4096 }) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || (await r.text().catch(() => "")) || r.statusText);
+    if (!r.ok) {  // 响应体只能读一次：先取文本，再尝试按 JSON 解析
+      const raw = await r.text().catch(() => "");
+      let msg = "";
+      try { const j = JSON.parse(raw); msg = j.error?.message || (typeof j.error === "string" ? j.error : "") || j.message || ""; } catch {}
+      throw new Error(msg || raw.trim().slice(0, 300) || `${r.status} ${r.statusText}`);
+    }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "";
     while (true) {
       const { done, value } = await rd.read(); if (done) break;
@@ -98,15 +103,17 @@ async function send() {
       }
       el.innerHTML = (think ? `<div class="think">${esc(think)}</div>` : "") + fmt(out || "…"); scroll();
     }
-    history.push({ role: "assistant", content: out });
+    if (ctrl === my) history.push({ role: "assistant", content: out });
   } catch (e) { if (e.name !== "AbortError") { el.className = "a err"; el.textContent = "Error: " + e.message; } }
-  busy = false; $("send").textContent = "↑";
+  if (ctrl === my) { busy = false; ctrl = null; $("send").textContent = "↑"; }  // 已经“新对话”过：不要动新一轮的状态
 }
+function stop() { ctrl?.abort(); ctrl = null; busy = false; $("send").textContent = "↑"; }
 function size() { const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, innerHeight * 0.35) + "px"; }
 $("input").addEventListener("input", size);
-$("input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); } });
+// 回车只负责发送：生成中按回车不做任何事（停止只能点 ■），免得误触中断回答
+$("input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!busy) send(); } });
 $("send").onclick = send;
-$("clear").onclick = () => { history = []; $("conv").innerHTML = `<div class="empty" id="empty"><h1>Chat with Spark</h1><div>Pick a model above and ask anything.</div></div>`; };
+$("clear").onclick = () => { if (busy) stop(); history = []; $("conv").innerHTML = `<div class="empty" id="empty"><h1>Chat with Spark</h1><div>Pick a model above and ask anything.</div></div>`; };
 loadModels();
 </script>
 </body>

@@ -193,6 +193,21 @@ sessions = {}  # id -> Session
 slock = threading.Lock()
 
 
+def live_sessions():
+    """sessions 的快照（在 slock 里拍）：别的线程同时增删会话时遍历不会抛 "dictionary changed size during iteration"。
+    注意：已经持有 slock 时不要调用（Lock 不可重入）。"""
+    with slock:
+        return list(sessions.values())
+
+
+def unregister(s):
+    """从 sessions 里拿掉，并唤醒正在等事件的 SSE 流（它们看到会话没了就结束，不再每 15 秒空等一次）。"""
+    with slock:
+        sessions.pop(s.id, None)
+    with s.cond:
+        s.cond.notify_all()
+
+
 class Session:
     """一个对话。events 是发给浏览器的事件序列（CLI 原始消息 + 少量 spark_* 本地事件），按序号补发。"""
 
@@ -528,6 +543,9 @@ class CodexServer:
             rid = self.next_id
         ev = threading.Event()
         self.waiters[rid] = [ev, None]
+        if self.dead:  # 读线程已经发现进程退出（可能在登记之前就唤醒过一轮）：不再死等
+            self.waiters.pop(rid, None)
+            raise RuntimeError(f"codex {method}: codex app-server exited")
         self._send({"id": rid, "method": method, "params": params})
         if not ev.wait(timeout):
             self.waiters.pop(rid, None)
@@ -567,7 +585,7 @@ class CodexServer:
                 self.pid = m.get("pid")
                 continue
             if m.get("type") == "spark_error":
-                for w in self.waiters.values():
+                for w in list(self.waiters.values()):
                     w[1] = {"error": {"message": m.get("message")}}
                     w[0].set()
                 continue
@@ -588,17 +606,26 @@ class CodexServer:
             elif m.get("method") == "account/rateLimits/updated":
                 for s in list(self.threads.values()):
                     s.emit(m)
-        self.proc.wait()
+        # stdout 关闭 = app-server 退出：先唤醒所有等回包的请求（不然它们要白等 60-120 秒），再收尸
         self.dead = True
+        self._fail_waiters()
+        try:
+            self.proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
         for s in list(self.threads.values()):
             if not s.closed:
                 s.pending.clear()
                 s.old_pid = self.pid  # 远程的旧 app-server 可能还在占着会话锁：重连时自动结束它
                 s.set_status("disconnected", "connection to codex was lost")
         self.threads.clear()
-        for w in self.waiters.values():
-            w[1] = {"error": {"message": "codex app-server exited"}}
-            w[0].set()
+        self._fail_waiters()
+
+    def _fail_waiters(self):
+        for w in list(self.waiters.values()):
+            if not w[0].is_set():
+                w[1] = {"error": {"message": "codex app-server exited"}}
+                w[0].set()
 
 
 class CodexSession(Session):
@@ -785,7 +812,7 @@ class CodexSession(Session):
             return
         if srv.threads.get(self.native_id) is self:
             srv.threads.pop(self.native_id, None)
-        if any(x is not self and x.engine == "codex" and x.native_id == self.native_id and x.target == self.target for x in list(sessions.values())):
+        if any(x is not self and x.engine == "codex" and x.native_id == self.native_id and x.target == self.target for x in live_sessions()):
             return  # 关闭期间又打开了同一个对话：不退订（会把新会话也退掉）
         try:
             srv.request("thread/unsubscribe", {"threadId": self.native_id}, timeout=10)
@@ -1599,7 +1626,7 @@ def logout(body):
     if engine is None:
         d = acct_lookup(aid, None, target)
         engine, target, d = _acct_dirs[aid]
-    busy = [s for s in sessions.values() if s.engine == engine and s.target == target and s.acct == d
+    busy = [s for s in live_sessions() if s.engine == engine and s.target == target and s.acct == d
             and s.status in ("running", "waiting")]
     if busy:
         raise ValueError("a chat is still running with this account; stop it first")
@@ -1624,7 +1651,7 @@ def acct_forget(body):
     engine, target, d = _acct_dirs.get(aid) or (None, None, None)
     if not engine:
         raise ValueError("unknown account; refresh the account list")
-    if any(s.acct == d and s.engine == engine and s.target == target for s in sessions.values()):
+    if any(s.acct == d and s.engine == engine and s.target == target for s in live_sessions()):
         raise ValueError("close the chats that use this account first")
     with acct_lock:
         reg = acct_reg()
@@ -2213,7 +2240,7 @@ def new_session(body):
     if resume and not re.fullmatch(r"[\w-]{8,80}", resume):
         raise ValueError("invalid session id")
     if resume:
-        old = next((x for x in sessions.values() if x.native_id == resume and x.target == target and x.engine == engine), None)
+        old = next((x for x in live_sessions() if x.native_id == resume and x.target == target and x.engine == engine), None)
         if old:  # 已在 Spark Agents 里打开（或断开了）：回到那个对话，必要时重连
             if old.status in ("disconnected", "error"):
                 try:
@@ -2284,7 +2311,7 @@ def codex_takeover(target, tid, acct=""):
     own = srv.pid if srv and srv.proc.poll() is None else None
     hs = run_launcher(target, "codex-lock", tid, acct=acct).get("holders", [])
     if own and any(h["pid"] == own for h in hs):
-        busy = [x for x in sessions.values() if x.engine == "codex" and x.target == target and x.acct == acct
+        busy = [x for x in live_sessions() if x.engine == "codex" and x.target == target and x.acct == acct
                 and x.status not in ("disconnected", "error")]
         if busy:
             raise ValueError("Spark Agents itself still holds this conversation; close the other Codex chats on this machine first")
@@ -2302,7 +2329,7 @@ def save_index():
     """进行中对话的索引（服务重启后显示为可恢复）。"""
     os.makedirs(STATE, exist_ok=True)
     with slock:
-        data = [x.summary() for x in list(sessions.values()) if x.native_id]
+        data = [x.summary() for x in sessions.values() if x.native_id]
     tmp = os.path.join(STATE, f"sessions.json.{threading.get_ident()}.tmp")
     with open(tmp, "w") as f:
         json.dump(data, f)
@@ -2404,7 +2431,7 @@ def _hist_fetch(key, refresh):
 def delete_history(target, engine, hid, acct=""):
     if not re.fullmatch(r"[\w-]{8,80}", hid or ""):
         raise ValueError("invalid id")
-    if any(s.native_id == hid for s in sessions.values()):
+    if any(s.native_id == hid for s in live_sessions()):
         raise ValueError("close this conversation first")
     if engine == "opencode":
         oc_req("DELETE", f"/api/session/{hid}")
@@ -2520,7 +2547,7 @@ def chats_for(target, engine, acct, hist, home, meta, any_acct=False):
     """一个引擎 / 账户的历史 + Spark 里打开的会话 -> 对话列表（按原生 id 合并，新的在前）。
     any_acct：也并入这个引擎其他账户在 Spark 里打开的会话（侧栏用；归档按账户逐个算，不重复）。"""
     now = time.time()
-    live = [x for x in list(sessions.values()) if x.target == target and x.engine == engine and (any_acct or x.acct == acct)]
+    live = [x for x in live_sessions() if x.target == target and x.engine == engine and (any_acct or x.acct == acct)]
     by_nid = {x.native_id: x for x in live if x.native_id}
     rows, seen = [], set(ephemeral_ids(target, engine))   # 临时提问（进行中的和等着删的）不进列表
     live = [x for x in live if not x.ephemeral]
@@ -2666,7 +2693,7 @@ SIDE_TTL = 2.0
 
 
 def sidebar(target, engine, acct, refresh=False):
-    key = (target, engine, acct, _side_gen[0], tuple(sorted((s.id, s.status) for s in list(sessions.values()))))
+    key = (target, engine, acct, _side_gen[0], tuple(sorted((s.id, s.status) for s in live_sessions())))
     hit = _side_cache.get(key)
     if hit and not refresh and time.time() - hit[0] < SIDE_TTL:
         return hit[1]
@@ -2789,7 +2816,7 @@ def archive_set(body):
         raise ValueError("invalid id")
     acct = acct_of(engine, target, body.get("account"))
     on = bool(body.get("archived"))
-    s = next((x for x in sessions.values() if x.native_id == hid and x.target == target and x.engine == engine), None)
+    s = next((x for x in live_sessions() if x.native_id == hid and x.target == target and x.engine == engine), None)
     if on and s and s.status in LIVE:
         raise ValueError("this conversation is running in Spark; close it first")
     key = chat_key(engine, acct_id(engine, target, acct), hid)
@@ -2819,15 +2846,14 @@ def archive_delete(body):
         if not c:
             skipped.append({"id": hid, "engine": engine, "account": aid, "reason": "not in the archive (restored or already deleted)"})
             continue
-        s = next((x for x in sessions.values() if x.native_id == hid and x.target == target and x.engine == engine
+        s = next((x for x in live_sessions() if x.native_id == hid and x.target == target and x.engine == engine
                   and acct_id(engine, target, x.acct) == aid), None)
         if s and s.status in LIVE:
             skipped.append({"id": hid, "engine": engine, "account": aid, "reason": "open in Spark"})
             continue
         if s:  # 断开了的旧会话（服务重启后留下的）：先从 Spark 里关掉
             s.close()
-            with slock:
-                sessions.pop(s.id, None)
+            unregister(s)
             save_index()
         try:
             delete_history(target, engine, hid, c["_acct"])
@@ -2846,7 +2872,7 @@ def chat_rename(body):
         raise ValueError("invalid id")
     acct = acct_of(engine, target, body.get("account"))
     title = " ".join((body.get("title") or "").split())[:120]
-    s = next((x for x in sessions.values() if x.native_id == hid and x.target == target and x.engine == engine), None)
+    s = next((x for x in live_sessions() if x.native_id == hid and x.target == target and x.engine == engine), None)
     if s and title:
         s.rename(title)  # 也会写进 chats.json
     else:
@@ -3437,7 +3463,7 @@ _turns_cache = {}  # (机器, 引擎, 账户目录, 对话 id) -> (修改时间,
 
 def chat_stamp(target, engine, acct, hid):
     """对话的最后修改时间（Spark 里打开着的用会话的更新时间，否则用已缓存的历史列表）；不知道返回 None（不用缓存）。"""
-    s = next((x for x in list(sessions.values()) if x.native_id == hid and x.engine == engine and x.target == target), None)
+    s = next((x for x in live_sessions() if x.native_id == hid and x.engine == engine and x.target == target), None)
     if s:
         return ("live", s.updated, len(s.events))
     hit = _hist_cache.get((target, engine, acct))
@@ -4763,7 +4789,7 @@ eph_lock = threading.Lock()
 
 
 def ephemeral_ids(target, engine):
-    out = {x.native_id for x in list(sessions.values()) if x.ephemeral and x.native_id and x.target == target and x.engine == engine}
+    out = {x.native_id for x in live_sessions() if x.ephemeral and x.native_id and x.target == target and x.engine == engine}
     with eph_lock:
         out |= {d["id"] for d in read_json(EPH_FILE, []) if d.get("target") == target and d.get("engine") == engine}
     return out
@@ -4812,15 +4838,14 @@ def ephemeral_reaper():
         time.sleep(60)
         try:
             for x in read_json(EPH_FILE, []):   # 之前没删掉的
-                if x.get("id") and not any(y.native_id == x["id"] for y in list(sessions.values())):
+                if x.get("id") and not any(y.native_id == x["id"] for y in live_sessions()):
                     _eph_delete(x)
             now = time.time()
-            for s in [x for x in list(sessions.values()) if x.ephemeral]:
+            for s in [x for x in live_sessions() if x.ephemeral]:
                 # 没人看：空闲 / 等授权 20 分钟后删（等授权没人能批，留着没用）；还在跑的，最后一个人离开 1 小时后中断并删除
                 idle = now - (s.seen if s.status == "running" else max(s.seen, s.updated))
                 if s.watch <= 0 and idle > (3 * EPH_IDLE if s.status == "running" else EPH_IDLE):
-                    with slock:
-                        sessions.pop(s.id, None)
+                    unregister(s)
                     ephemeral_drop(s)
         except Exception:
             pass
@@ -4830,8 +4855,7 @@ def close_session(s):
     try:
         s.close()
     finally:
-        with slock:
-            sessions.pop(s.id, None)
+        unregister(s)
         save_index()
 
 def start_chat(target, engine, acct_dir, cwd, model, title, text, keep_open=False, timeout=900, mode=None, effort=None, need_turn=True):
@@ -5490,7 +5514,7 @@ def run_merge(job):
         for m in c.get("members") or [c]:
             if m.get("archived_done"):
                 continue
-            if any(x.native_id == m["id"] and x.target == target and x.status in LIVE for x in list(sessions.values())):
+            if any(x.native_id == m["id"] and x.target == target and x.status in LIVE for x in live_sessions()):
                 # 还开着的原对话（例如拆分正在用的这个对话）：不归档，只记下拆到了哪里
                 store_edit(META_FILE, target, m["key"], {"merged_into": into[c["key"]]})
                 d.setdefault("kept_open", []).append(m["key"])
@@ -5783,7 +5807,7 @@ def thread_send(body):
     home = target_home(target)
     skey = chat_key(src_engine, acct_id(src_engine, target, src_acct), hid)
     meta = read_json(META_FILE, {}).get(target) or {}
-    s = next((x for x in sessions.values() if x.native_id == hid and x.engine == src_engine and x.target == target), None)
+    s = next((x for x in live_sessions() if x.native_id == hid and x.engine == src_engine and x.target == target), None)
     h = None
     if not ((meta.get(skey) or {}).get("cwd") or s):
         h = next((x for x in history(target, src_engine, False, src_acct) if x.get("id") == hid), None)
@@ -5852,7 +5876,7 @@ def run_thread_send(job):
         job.check()
         job.step("send", "running")
         e, a, did = key_acct(target, dkey)
-        live = next((x for x in sessions.values() if x.native_id == did and x.engine == e and x.target == target
+        live = next((x for x in live_sessions() if x.native_id == did and x.engine == e and x.target == target
                      and acct_id(e, target, x.acct) == dkey.split(":")[1]), None)
         if live and live.status in ("disconnected", "error"):
             live.revive()
@@ -5936,7 +5960,7 @@ def handoff_start(body):
         raise ValueError("invalid model")
     home = target_home(target)
     h = next((x for x in history(target, src_engine, False, src_acct) if x.get("id") == hid), None)
-    s = next((x for x in sessions.values() if x.native_id == hid and x.engine == src_engine and x.target == target), None)
+    s = next((x for x in live_sessions() if x.native_id == hid and x.engine == src_engine and x.target == target), None)
     meta = read_json(META_FILE, {}).get(target) or {}
     skey = chat_key(src_engine, acct_id(src_engine, target, src_acct), hid)
     cwd = norm_path((meta.get(skey) or {}).get("cwd") or (h or {}).get("cwd") or (s.cwd if s else ""), home)
@@ -5978,7 +6002,7 @@ def run_handoff(job):
         delta = turns[done:]
         job.step("prepare", "done", f"{len(delta)} new turn(s)")
         job.step("open", "running")
-        live = next((x for x in sessions.values() if x.native_id == did and x.engine == to["engine"] and x.target == target), None)
+        live = next((x for x in live_sessions() if x.native_id == did and x.engine == to["engine"] and x.target == target), None)
         if live and live.status in ("disconnected", "error"):
             live.revive()
         if not live:
@@ -6051,7 +6075,7 @@ def chat_move(body):
     key = chat_key(engine, aid, hid)
     home = target_home(target)
     meta = read_json(META_FILE, {}).get(target) or {}
-    s = next((x for x in sessions.values() if x.native_id == hid and x.engine == engine and x.target == target), None)
+    s = next((x for x in live_sessions() if x.native_id == hid and x.engine == engine and x.target == target), None)
     if s and s.status in ("running", "waiting", "starting"):
         raise ValueError("wait for the current turn to finish (or stop it) first")
     h = next((x for x in history(target, engine, True, acct) if x.get("id") == hid), None)
@@ -6244,6 +6268,7 @@ def compact_replay(events, start, engine):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True  # keep-alive 下响应头和 body 分两次写：不关 Nagle 每个请求多等 40ms（延迟确认）
 
     def log_message(self, *a):
         pass
@@ -6280,7 +6305,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
             elif p == "/agents/api/sessions":
-                self._json(sorted((s.summary() for s in sessions.values() if q.get("all") == "1" or not s.ephemeral), key=lambda x: -x["updated"]))
+                self._json(sorted((s.summary() for s in live_sessions() if q.get("all") == "1" or not s.ephemeral), key=lambda x: -x["updated"]))
             elif p == "/agents/api/history":
                 t, e = q.get("target", "local"), q.get("engine", "claude")
                 self._json(history(t, e, q.get("refresh") == "1", self._acct(q, e, t)))
@@ -6351,9 +6376,12 @@ class Handler(BaseHTTPRequestHandler):
         s = sessions.get(sid)
         if not s:
             return self._json({"error": "no such session"}, 404)
+        # 流没有 Content-Length / chunked：结束时必须关连接，不能当 keep-alive 复用
+        self.close_connection = True
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store, no-transform")
+        self.send_header("Connection", "close")
         gz = zlib.compressobj(6, zlib.DEFLATED, 31) if "gzip" in (self.headers.get("Accept-Encoding") or "") else None
         # 自己压缩（每次写入 Z_SYNC_FLUSH，事件不会被攒住）；不让 Caddy 再压缩
         self.send_header("Content-Encoding", "gzip" if gz else "identity")
@@ -6370,8 +6398,8 @@ class Handler(BaseHTTPRequestHandler):
         with s.cond:
             n = len(s.events)
             backlog = s.events[since:n]
+            s.watch += 1
         i = max(0, min(since, n))
-        s.watch += 1
         try:
             send(f"event: hello\ndata: {json.dumps({**s.summary(), 'n': n, 'since': i})}\n\n")
             if backlog:  # 历史一次发完：跳过可由完整消息重建的流式增量，超长输出截断
@@ -6386,9 +6414,11 @@ class Handler(BaseHTTPRequestHandler):
                 i = n
             while True:
                 with s.cond:
-                    if i >= len(s.events):
+                    if i >= len(s.events) and not self._gone(sid, s):
                         s.cond.wait(15)
                     batch = s.events[i:]
+                if not batch and self._gone(sid, s):  # 会话已关闭 / 移除：结束这条流，释放线程
+                    break
                 if not batch:  # 保活：用具名事件，浏览器能据此判断连接是否还活着
                     send(f"event: ping\ndata: {json.dumps({'status': s.status, 'n': len(s.events)})}\n\n")
                 else:
@@ -6398,8 +6428,13 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         finally:
-            s.watch -= 1
+            with s.cond:
+                s.watch -= 1
             s.seen = time.time()
+
+    @staticmethod
+    def _gone(sid, s):
+        return sessions.get(sid) is not s or getattr(s, "closed", False)
 
     def do_POST(self):
         if not self._host_ok():
@@ -6495,8 +6530,7 @@ class Handler(BaseHTTPRequestHandler):
                 s.ephemeral = False
                 save_index()
             else:  # 关闭：马上从列表里拿掉并回答，结束进程 / 退订在后台做（Codex 退订最长等 10 秒）
-                with slock:
-                    sessions.pop(s.id, None)
+                unregister(s)
                 if s.ephemeral:
                     ephemeral_drop(s)
                 else:

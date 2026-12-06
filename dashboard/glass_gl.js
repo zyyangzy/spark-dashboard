@@ -5,7 +5,8 @@
       最外一圈很窄的侧面有一点折射，顶面边缘一条细亮线（左上 / 右下两个对角更亮），往里一点一条极淡的底面边线，
       很软的环境投影。
    网页内容（文字、按钮）仍是普通 DOM，放在玻璃板上面；玻璃板元素本身变成透明（html.glass-gl .gl-on）。
-   只在布局 / 主题变化时重画（每帧只比较几十个矩形）；页面隐藏时停。
+   事件驱动：只在滚动 / 窗口或玻璃板尺寸变化 / DOM 变化 / 主题变化 / 过渡与动画进行中时排帧（每帧只比较几十个矩形，
+   变了才重画），静止时不跑 requestAnimationFrame；页面隐藏时停。
    没有 WebGL、减弱透明度、增强对比时不启用，回到 CSS 玻璃。
    每页在引入前设置 window.GLASS_CFG = { panes: [{ sel, tint, kind }], clipTop(): 数字 }。 */
 (() => {
@@ -30,7 +31,7 @@
     cv.style.cssText = "position:absolute;left:0;top:0;width:100%;pointer-events:none;";
     wrap.appendChild(cv);
   } else cv.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;";
-  const gl = cv.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false, powerPreference: "high-performance" });
+  const gl = cv.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false });
   if (!gl) return;
   const MAXP = 24;
 
@@ -163,6 +164,8 @@ void main(){
     }
     return out;
   }
+  // 玻璃板元素的尺寸变化（ResizeObserver）也要排帧；位置变化由滚动 / DOM 变化 / 过渡事件覆盖
+  const ro = new ResizeObserver(() => poke(100)), watched = new WeakSet();
   function frame() {
     raf = 0;
     if (document.hidden) return;
@@ -178,7 +181,10 @@ void main(){
     }
     const dy = SCROLL ? sy - Y0 : 0;   // 视口坐标 → 画布坐标
     const key = ps.map(p => `${(p.r.left)|0},${(p.r.top + dy)|0},${p.r.width|0},${p.r.height|0},${p.rad}`).join(";") + `|${dark}|${(clip + dy)|0}|${innerWidth}x${ch}|${dpr}|${off}|${view}|${Y0}`;
+    for (const p of ps) if (!watched.has(p.el)) { watched.add(p.el); ro.observe(p.el); }
     if (key !== last || dirty) {
+      // 有东西在动：之后 500ms 继续每帧检查（跟住还没结束的过渡 / 补间），停下来后自然不再排帧
+      if (key !== last) until = Math.max(until, performance.now() + 500);
       last = key; dirty = false;
       const W = Math.round(innerWidth * dpr), H = Math.round(ch * dpr);
       if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
@@ -197,11 +203,41 @@ void main(){
       marked = now;
       CFG.after?.(ps, clip);
     }
-    raf = requestAnimationFrame(frame);
+    if (performance.now() < until) raf = requestAnimationFrame(frame);
   }
-  const kick = () => { dirty = true; if (!raf) raf = requestAnimationFrame(frame); };
+  // poke(ms)：至少再画一帧，并在接下来 ms 毫秒内每帧检查；kick()：强制重画（主题 / 恢复显示）
+  let until = 0, lost = false;
+  const poke = (ms = 0) => {
+    if (lost) return;
+    until = Math.max(until, performance.now() + ms);
+    if (!raf && !document.hidden) raf = requestAnimationFrame(frame);
+  };
+  const kick = () => { dirty = true; poke(500); };
+  addEventListener("scroll", () => poke(100), { passive: true, capture: true });
+  addEventListener("resize", () => poke(300), { passive: true });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
+  addEventListener("load", kick);
+  document.fonts?.ready.then(kick);
   new MutationObserver(kick).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  cv.addEventListener("webglcontextlost", e => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; document.documentElement.classList.remove("glass-gl"); marked.forEach(el => el.classList.remove("gl-on")); });
+  // DOM 变化（换页、展开抽屉、列表重画……）：先看一帧，矩形真的变了才继续跟（见 frame 里的 until）
+  new MutationObserver(() => poke(0)).observe(document.body, { subtree: true, childList: true, attributes: true,
+    attributeFilter: ["class", "style", "hidden", "open"] });
+  // CSS 过渡 / 动画：玻璃板本身或它的祖先在动（抽屉滑出、悬停放大……），或里面的内容在改变尺寸 → 跟到它结束
+  const LAYOUT = /^(width|height|max-|min-|margin|padding|top|bottom|left|right|inset|transform|translate|scale|flex|grid|font-size|all)/;
+  const durMs = (el, anim) => {
+    const cs = getComputedStyle(el), sec = v => v.split(",").map(x => parseFloat(x) * (x.trim().endsWith("ms") ? 1 : 1000) || 0);
+    const d = sec(anim ? cs.animationDuration : cs.transitionDuration), w = sec(anim ? cs.animationDelay : cs.transitionDelay);
+    return Math.min(2000, Math.max(0, ...d.map((x, i) => x + (w[i % w.length] || 0))));
+  };
+  const motion = anim => e => {
+    const t = e.target;
+    if (!(t instanceof Element) || t === cv) return;
+    const moves = [...marked].some(p => t.contains(p)) || ((anim || LAYOUT.test(e.propertyName || "")) && [...marked].some(p => p.contains(t)));
+    if (moves) poke(durMs(t, anim) + 100);
+  };
+  document.addEventListener("transitionrun", motion(false), true);
+  document.addEventListener("animationstart", motion(true), true);
+  if (host) try { window.parent.addEventListener("scroll", () => poke(100), { passive: true, capture: true }); window.parent.addEventListener("resize", () => poke(300)); } catch {}
+  cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); raf = 0; document.documentElement.classList.remove("glass-gl"); marked.forEach(el => el.classList.remove("gl-on")); });
   kick();
 })();
