@@ -370,7 +370,7 @@ struct AgentsComposer: View {
                 ForEach(store.attachments) { a in
                     HStack(spacing: 6) {
                         if let img = a.thumb {
-                            Image(nsImage: img).resizable().scaledToFill().frame(width: 22, height: 22).clipShape(.rect(cornerRadius: 4))
+                            Image(platformImage: img).resizable().scaledToFill().frame(width: 22, height: 22).clipShape(.rect(cornerRadius: 4))
                         } else {
                             Image(systemName: "doc").foregroundStyle(.secondary)
                         }
@@ -437,76 +437,6 @@ struct AgentsComposer: View {
             return store.escapeInComposer()
         default:
             return false
-        }
-    }
-}
-
-extension View {
-    /// 输入栏底部的小菜单按钮（无边框，像 Xcode 编码助手的选项）
-    func agentsBarMenu() -> some View {
-        self
-            // 和网页一样：图标 + 文字 + 小箭头，没有底框；字号 14（网页这一排是 15px）
-            .menuStyle(.button)
-            .buttonStyle(.borderless)
-            .menuIndicator(.visible)
-            .controlSize(.large)
-            .font(.system(size: 14))
-            .padding(.horizontal, 6)
-            .fixedSize()
-    }
-}
-
-struct AgentsCommandPopup: View {
-    let items: [Agents.SlashCommand]
-    let selected: Int
-    let onPick: (Int) -> Void
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { i, x in
-                        Button { onPick(i) } label: {
-                            HStack(spacing: 8) {
-                                Text("/" + x.name).font(.callout.weight(.medium).monospaced())
-                                if !x.arg.isEmpty { Text(x.arg).font(.caption.monospaced()).foregroundStyle(.secondary) }
-                                Text(x.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                                Spacer(minLength: 8)
-                                Text(x.tag).font(.caption2.weight(.medium)).foregroundStyle(.tertiary)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(i == selected ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Radius.inner))
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .id(i)
-                    }
-                }
-                .padding(6)
-            }
-            .frame(maxHeight: 260)
-            .fixedSize(horizontal: false, vertical: true)
-            .onChange(of: selected) { proxy.scrollTo(selected, anchor: nil) }
-        }
-        .glassEffect(.regular, in: .rect(cornerRadius: Radius.pop))
-    }
-}
-
-/// 菜单项：标题 + 说明（macOS 菜单把第二段文字显示为副标题）
-struct AgentsMenuRow: View {
-    let title: String
-    var subtitle = ""
-    var symbol: String?
-    var body: some View {
-        if let symbol {
-            Label {
-                Text(title)
-                if !subtitle.isEmpty { Text(subtitle) }
-            } icon: { Image(systemName: symbol) }
-        } else {
-            Text(title)
-            if !subtitle.isEmpty { Text(subtitle) }
         }
     }
 }

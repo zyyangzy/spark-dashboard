@@ -561,8 +561,7 @@ struct AgentsAccountsSheet: View {
                     Button("Sign In Again…") { store.sheet = .signIn(Agents.SignInRequest(engine: a.engine, target: a.target, account: a.id)) }
                 }
                 Button("Copy Folder Path") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(a.path, forType: .string)
+                    Clipboard.copy(a.path)
                 }
                 Divider()
                 if a.loggedIn { Button("Sign Out…") { signingOut = a } }

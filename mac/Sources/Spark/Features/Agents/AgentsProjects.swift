@@ -185,8 +185,6 @@ extension Agents {
         c.hid != nil && members(of: c).allSatisfy { $0.movable && $0.engine != .antigravity }
     }
 
-    /// 行首的助手图标：同一话题的多个助手叠在一起（起点在前）
-    static func engineList(_ c: Chat) -> [Engine] { c.engines.isEmpty ? [c.engine] : c.engines }
 }
 
 // MARK: - 操作
@@ -347,24 +345,6 @@ extension AgentsStore {
 }
 
 // MARK: - 侧栏用的小视图
-
-/// 叠在一起的助手图标（共享话题里接力的几个助手，起点在前、后加入的叠在上面）
-struct AgentsEngineStack: View {
-    let engines: [Agents.Engine]
-    var size: CGFloat = 16
-    var body: some View {
-        HStack(spacing: -size * 0.4) {
-            ForEach(Array(engines.enumerated()), id: \.offset) { i, e in
-                AgentsEngineIcon(engine: e, size: size)
-                    .overlay(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous).strokeBorder(.background, lineWidth: engines.count > 1 ? 1 : 0))
-                    .zIndex(Double(i))
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(engines.map(\.title).joined(separator: " + "))
-        .help(engines.map(\.title).joined(separator: " + "))
-    }
-}
 
 /// 项目标题上的进度圆圈：拆分合并在跑（点一下看进度）
 struct AgentsMergeRing: View {

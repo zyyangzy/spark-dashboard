@@ -253,6 +253,14 @@ func perform(_ success: String?, _ work: @escaping () async throws -> Void) {
 
 // MARK: - 跨平台小工具（Mac 和 iPhone 共用这个文件）
 
+#if os(macOS)
+typealias PlatformImage = NSImage
+extension Image { init(platformImage: NSImage) { self.init(nsImage: platformImage) } }
+#else
+typealias PlatformImage = UIImage
+extension Image { init(platformImage: UIImage) { self.init(uiImage: platformImage) } }
+#endif
+
 enum Clipboard {
     @MainActor static func copy(_ s: String) {
         #if os(macOS)
@@ -276,6 +284,10 @@ extension ButtonStyle where Self == PlainLinkButtonStyle {
 }
 extension ToggleStyle where Self == SwitchToggleStyle {
     static var checkbox: SwitchToggleStyle { .switch }
+}
+extension View {
+    /// Mac 的 Esc（onExitCommand）：iPhone 上没有对应的按键，什么都不做
+    func onExitCommand(perform action: (() -> Void)?) -> some View { self }
 }
 #endif
 

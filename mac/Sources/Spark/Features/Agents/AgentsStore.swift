@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 import UniformTypeIdentifiers
 
 // MARK: - HTTP
@@ -213,7 +215,7 @@ extension Agents {
         var target: String
         var path: String?
         var err: String?
-        var thumb: NSImage?
+        var thumb: PlatformImage?
         /// 本机上的源文件（上传失败时"重试"用）
         var source: URL?
     }
@@ -1173,8 +1175,7 @@ final class AgentsStore {
                 guard let c = needConv() else { return .handled }
                 let r = c.lastReply
                 if r.isEmpty { Toasts.shared.show("No reply to copy yet"); return .handled }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(Agents.cleanCmdTags(r), forType: .string)
+                Clipboard.copy(Agents.cleanCmdTags(r))
                 Toasts.shared.show("Copied the last reply")
             case "track":
                 guard let c = needConv() else { return .handled }

@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 
 // MARK: - Markdown（块级自己解析；行内交给 AttributedString(markdown:)；代码块单独渲染）
 
@@ -183,6 +185,12 @@ extension Agents {
 
         // MARK: 行内
 
+        #if os(macOS)
+        static let monoSize = NSFont.systemFontSize - 1
+        #else
+        static let monoSize = UIFont.preferredFont(forTextStyle: .body).pointSize - 2
+        #endif
+
         static func inline(_ s: String) -> AttributedString {
             let opts = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                                failurePolicy: .returnPartiallyParsedIfPossible)
@@ -191,7 +199,7 @@ extension Agents {
             for run in a.runs {
                 let r = run.range
                 if let intent = run.inlinePresentationIntent, intent.contains(.code) {
-                    a[r].font = .system(size: NSFont.systemFontSize - 1, design: .monospaced)
+                    a[r].font = .system(size: Self.monoSize, design: .monospaced)
                     a[r].backgroundColor = Color.secondary.opacity(0.12)
                     let text = String(a[r].characters)
                     if run.link == nil, looksLikePath(text, strict: true) { a[r].link = fileURL(text) }
@@ -363,8 +371,7 @@ struct AgentsCodeBlock: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(code, forType: .string)
+                    Clipboard.copy(code)
                     copied = true
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                 } label: {

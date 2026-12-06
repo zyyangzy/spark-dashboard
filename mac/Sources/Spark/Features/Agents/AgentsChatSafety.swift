@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 import UniformTypeIdentifiers
 
 // MARK: - 对话安全（和网页版 132c825 / cefbc2d 一致）
@@ -72,7 +74,7 @@ extension AgentsStore {
             var a = Agents.Attachment(name: url.lastPathComponent, size: size, target: t)
             a.source = url
             if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image), size < 20_000_000 {
-                a.thumb = NSImage(contentsOf: url)
+                a.thumb = PlatformImage(contentsOfFile: url.path)
             }
             attachments.append(a)
             upload(a.id)
@@ -151,14 +153,21 @@ extension AgentsStore {
             default: break
             }
         }
+        let base = (c.s.title.isEmpty ? "chat" : c.s.title).replacingOccurrences(of: #"[\\/:*?"<>|\s]+"#, with: "_", options: .regularExpression)
+        #if os(macOS)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
-        let base = (c.s.title.isEmpty ? "chat" : c.s.title).replacingOccurrences(of: #"[\\/:*?"<>|\s]+"#, with: "_", options: .regularExpression)
         panel.nameFieldStringValue = String(base.prefix(60)) + ".md"
         if panel.runModal() == .OK, let url = panel.url {
             do { try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8); Toasts.shared.show("Saved \(url.lastPathComponent)") }
             catch { Toasts.shared.error(error) }
         }
+        #else
+        // iPhone：写到临时目录，交给系统分享面板（存到"文件"、AirDrop …）
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(String(base.prefix(60)) + ".md")
+        do { try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8); AgentsExport.share(url) }
+        catch { Toasts.shared.error(error) }
+        #endif
     }
 
     // MARK: 审批的键盘规则（和网页一致）

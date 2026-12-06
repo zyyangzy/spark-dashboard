@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 
 // MARK: - 登录（POST accounts/login → 打开链接 → Codex 输入一次性代码 / Claude、Antigravity 粘贴授权码 → 轮询直到完成）
 
@@ -277,13 +279,16 @@ struct AgentsSignInSheet: View {
     }
 
     private func open(_ url: URL) {
+        #if os(macOS)
         NSWorkspace.shared.open(url)
+        #else
+        UIApplication.shared.open(url)
+        #endif
         opened = true
     }
 
     private func copy(_ s: String, _ what: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(s, forType: .string)
+        Clipboard.copy(s)
         copied = what
     }
 }

@@ -20,3 +20,17 @@ Features/Docker/DockerSheets.swift
 Core/AppState.swift
 Features/Models/ModelsComponents.swift
 Features/Docker/DockerTables.swift
+Features/Agents/AgentsJSON.swift
+Features/Agents/AgentsModel.swift
+Features/Agents/AgentsStore.swift
+Features/Agents/AgentsMarkdown.swift
+Features/Agents/AgentsBlocks.swift
+Features/Agents/AgentsChatSafety.swift
+Features/Agents/AgentsSessionPanels.swift
+Features/Agents/AgentsUsage.swift
+Features/Agents/AgentsAside.swift
+Features/Agents/AgentsAccounts.swift
+Features/Agents/AgentsSignIn.swift
+Features/Agents/AgentsCommon.swift
+Features/Agents/AgentsFolderPicker.swift
+Features/Agents/AgentsArchive.swift
