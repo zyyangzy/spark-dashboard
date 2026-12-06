@@ -427,6 +427,11 @@ extension Agents {
         var title: String?
         var diffs: [FileChange] = []
         @ObservationIgnored var tracked = false
+        /// 子代理（Task / Agent）里一步步调用的工具，和它最近说的话
+        var sub: [Tool] = []
+        var subText = ""
+        /// 工具产出的图片（Claude 读图、Codex 查看 / 生成的图）
+        var images: [ImageRef] = []
 
         init(id: String, name: String, status: ToolStatus) {
             self.id = id
@@ -457,7 +462,20 @@ extension Agents {
         var rows: [DiffRow] = []
     }
 
-    enum BlockKind: Equatable { case user, text, think, tools, perm, err, sys, end, btw, note }
+    enum BlockKind: Equatable { case user, text, think, tools, perm, err, sys, end, btw, note, imgs }
+
+    /// 助手产出的一张图：内嵌数据（base64 解出来的）或会话所在机器上的路径（经 /api/agents/file 读）
+    enum ImageRef: Hashable {
+        case data(Data)
+        case path(String)
+        case url(String)
+
+        /// Claude / ACP 的 base64 图片块
+        static func base64(_ s: String?) -> ImageRef? {
+            guard let s, let d = Data(base64Encoded: s, options: .ignoreUnknownCharacters) else { return nil }
+            return .data(d)
+        }
+    }
 
     /// 权限请求 / 提问
     struct Perm {
@@ -509,6 +527,8 @@ extension Agents {
         var nImages = 0
         /// 正在编辑后分叉重发
         var editing = false
+        /// .imgs：助手直接发来的图片（Antigravity）
+        var outImages: [ImageRef] = []
 
         init(id: Int, kind: BlockKind) {
             self.id = id
@@ -762,6 +782,7 @@ extension Agents {
             let ty = e["type"].str ?? ""
             let sub = e["subtype"].str
             if ty == "spark_user" { addUser(e); return }
+            if let pid = e["parent_tool_use_id"].str, ["assistant", "user", "stream_event"].contains(ty) { claudeSub(pid, e); return }
             if ty == "system" && sub == "init" {
 
                 model = e["model"].str ?? model
@@ -873,6 +894,8 @@ extension Agents {
                             let isErr = x["is_error"].bool == true
                             tl.status = isErr ? .err : .done
                             tl.output = Agents.textOf(x["content"])
+                            let imgs = x["content"].array.filter { $0["type"].str == "image" }.compactMap { ImageRef.base64($0["source"]["data"].str) }
+                            if !imgs.isEmpty { tl.images = imgs }
                             if !isErr, ["Edit", "Write", "MultiEdit", "NotebookEdit"].contains(tl.name) { trackClaudeFile(tl) }
                         }
                     } else if x["type"].str == "text", e["spark_history"].truthy, let t = x["text"].str,
@@ -909,6 +932,36 @@ extension Agents {
                 else if e["is_error"].bool == true, let r = e["result"].str, !r.isEmpty { addBlock(.err, text: r) }
                 addBlock(.end) { b in b.dur = e["duration_ms"].double }
                 return
+            }
+        }
+
+        /// 子代理里的消息：不铺在主对话里，收进那一行 Task / Agent 工具（展开能看到它一步步做了什么）
+        private func claudeSub(_ pid: String, _ e: AgentsJSON) {
+            guard e["type"].str != "stream_event", let p = tools[pid] else { return }
+            let hist = e["spark_history"].truthy
+            if e["type"].str == "assistant" {
+                for cb in e["message"]["content"].array {
+                    switch cb["type"].str {
+                    case "tool_use", "server_tool_use":
+                        let id = cb["id"].str ?? UUID().uuidString
+                        let input = cb["input"].isNull ? AgentsJSON.obj([:]) : cb["input"]
+                        if let x = p.sub.first(where: { $0.id == id }) { x.input = input } else {
+                            let t = Tool(id: id, name: cb["name"].str ?? "tool", status: hist ? .done : .run)
+                            t.input = input
+                            p.sub.append(t)
+                        }
+                    case "text":
+                        if let t = cb["text"].str, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { p.subText = t }
+                    default: break
+                    }
+                }
+            } else {
+                for x in e["message"]["content"].array where x["type"].str == "tool_result" {
+                    if let st = p.sub.first(where: { $0.id == x["tool_use_id"].str }) {
+                        st.status = x["is_error"].bool == true ? .err : .done
+                        st.output = Agents.textOf(x["content"])
+                    }
+                }
             }
         }
 
@@ -1007,6 +1060,17 @@ extension Agents {
                     tl.output = t.isEmpty ? it["result"].serialized() : t
                 }
                 tl.status = st == "inProgress" ? .run : !it["error"].isNull ? .err : .done
+            case "imageView":
+                tl.name = "imageView"
+                tl.input = .obj(["path": it["path"]])
+                tl.images = it["path"].str.map { [.path($0)] } ?? []
+                tl.status = done ? .done : .run
+            case "imageGeneration":
+                tl.name = "imageGen"
+                tl.input = .obj(["prompt": it["revisedPrompt"]])
+                tl.images = it["savedPath"].str.map { [.path($0)] } ?? []
+                if !it["failure"].isNull { tl.status = .err; tl.output = it["failure"].str ?? it["failure"].serialized() }
+                else { tl.status = st == "completed" || done ? .done : .run }
             case "webSearch":
                 tl.name = "web"
                 tl.input = .obj(["query": it["query"].or(it["action"]["query"])])
@@ -1309,6 +1373,11 @@ extension Agents {
                 appendChunk(.user, text, hist: hist)
             case "agent_message_chunk":
                 acpIgnoreUser = false
+                if u["content"]["type"].str == "image", let img = ImageRef.base64(u["content"]["data"].str) {
+                    closeChunk()
+                    addBlock(.imgs) { $0.outImages = [img] }
+                    return
+                }
                 appendChunk(.text, text, hist: hist)
             case "agent_thought_chunk":
                 acpIgnoreUser = false

@@ -3,37 +3,26 @@ import SwiftUI
 // MARK: - Mac 版 AgentsExtras 的 iPhone 版本
 //
 // 共享的 AgentsStore 通过 AgentsExtras 把旁问（/btw、/status …）交给旁问卡片；
-// 后台任务追踪（Jobs）和临时提问（Quick Question）在手机上先不做，这里给最小实现。
+// 后台任务追踪（Jobs）和项目（拆分合并、移动）用 Mac 的共享代码；临时提问见 PhoneQuickQuestion.swift。
 
 enum AgentsExtras {
-    @MainActor static func hello(_ sid: String, _ n: Int) {}
+    @MainActor static func hello(_ sid: String, _ n: Int) { AgentsJobs.shared.hello(sid, n) }
 
     @MainActor static func willApply(_ c: Agents.Conversation, _ e: AgentsJSON) -> Bool {
+        let live = AgentsJobs.shared.isLive(c, e)
         if e["type"].str == "spark_btw" {
-            AgentsSideNotes.shared.btw(c, e, live: true)
+            AgentsSideNotes.shared.btw(c, e, live: live)
             return true
         }
         return false
     }
 
-    @MainActor static func didApply(_ c: Agents.Conversation) {}
+    @MainActor static func didApply(_ c: Agents.Conversation) { AgentsJobs.shared.scan(c) }
 
     @MainActor static func note(_ c: Agents.Conversation, _ head: String, _ text: String) { AgentsSideNotes.shared.note(c, head, text) }
 }
 
-@MainActor
-final class AgentsQuickQuestion {
-    static let shared = AgentsQuickQuestion()
-    var conv: Agents.Conversation? { nil }
-}
 
-@MainActor
-final class AgentsJobs {
-    static let shared = AgentsJobs()
-    func slash(_ c: Agents.Conversation, _ arg: String) async {
-        Toasts.shared.show("Jobs are available in Spark for Mac and the web.")
-    }
-}
 
 @MainActor @Observable
 final class AgentsDropState {

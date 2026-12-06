@@ -32,6 +32,8 @@ struct PhoneAgentsChat: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
                 AgentsAsideCard(conv: conv)
+                AgentsTrackOffer(conv: conv)
+                AgentsJobsBar(conv: conv)
                 AgentsWorkPanel(conv: conv)
                 PhoneAgentsComposer()
             }
@@ -73,10 +75,23 @@ struct PhoneAgentsChat: View {
         }
         ToolbarItemGroup(placement: .secondaryAction) {
             Button("Session Info", systemImage: "info.circle") { store.showInfo = true }
-            if !Agents.changedFiles(conv).isEmpty {
-                Button("Review Changes", systemImage: "doc.badge.plus") { store.sheet = .review }
-            }
+            Button("Changes", systemImage: "doc.badge.plus") { store.sheet = .review }
             Button("Rename…", systemImage: "pencil") { store.renameCurrent() }
+            Button("Track a Job…", systemImage: "chart.bar.xaxis") { AgentsJobs.shared.askTrack(conv) }
+            if let c = store.convChat, c.hid != nil {
+                Button("Split…", systemImage: "rectangle.split.2x1") { store.openSplit(c) }
+                if Agents.canMove(c) {
+                    Menu("Move To", systemImage: "folder") {
+                        let cur = store.groupKey(c)
+                        ForEach(store.sidebar?.projects.filter { $0.path != cur } ?? []) { p in
+                            Button(p.name) { Task { await store.moveChat(c, to: p.path, undo: nil) } }
+                        }
+                        if cur != Agents.unfiledKey { Button("Unfiled") { Task { await store.moveChat(c, to: "", undo: nil) } } }
+                        Divider()
+                        Button("Other Folder…") { AgentsProjects.shared.moveOther = c }
+                    }
+                }
+            }
             if conv.s.nativeID != nil {
                 Button("Fork", systemImage: "arrow.triangle.branch") { Task { await store.forkChat(conv) } }
             }
@@ -363,6 +378,8 @@ struct PhoneAgentsComposer: View {
                 plusMenu
                 modeMenu
                 modelMenu
+                AgentsWorktreePill(compact: true)
+                if let c = store.conv { AgentsFastPill(conv: c, compact: true) }
                 Spacer(minLength: 4)
                 contextRing
                 queueButton

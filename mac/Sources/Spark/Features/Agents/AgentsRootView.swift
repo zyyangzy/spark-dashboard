@@ -64,6 +64,7 @@ struct AgentsRootView: View {
             case .accounts: AgentsAccountsSheet()
             case .signIn(let r): AgentsSignInSheet(request: r)
             case .review: AgentsReviewSheet()
+            case .schedules: AgentsSchedulesSheet()
             }
         }
         .modifier(AgentsAccountDialogs(signingOut: $store.signingOut, removing: $store.removing))
@@ -168,7 +169,8 @@ struct AgentsRootView: View {
             .divider,
             .init("Session Info", key: "i", modifiers: [.command, .control], disabled: c == nil) { store.showInfo = true },
             .init(store.planOpen ? "Collapse Plan" : "Expand Plan", disabled: c.flatMap(Agents.planSteps) == nil) { store.planOpen.toggle() },
-            .init("Review Changes…", key: "d", modifiers: [.command, .shift], disabled: c.map { Agents.changedFiles($0).isEmpty } ?? true) { store.sheet = .review },
+            .init("Review Changes…", key: "d", modifiers: [.command, .shift], disabled: c == nil) { store.sheet = .review },
+            .init("Scheduled Tasks…") { store.sheet = .schedules },
             .init(store.showList ? "Hide Conversation List" : "Show Conversation List", key: "l", modifiers: [.command, .control]) { withAnimation { store.showList.toggle() } },
             .init(panelOpen ? "Hide Panel" : "Show Panel", key: "p", modifiers: [.command, .control]) { withAnimation(.smooth(duration: 0.25)) { panelOpen.toggle() } },
             .divider,
@@ -241,6 +243,7 @@ struct AgentsListColumn: View {
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
+            scheduledRow
             archiveRow
             Divider().padding(.horizontal, 12)
             AgentsAccountChip()
@@ -403,6 +406,10 @@ struct AgentsListColumn: View {
                 }
             }
             if query.isEmpty && d.unfiled.isEmpty { AgentsUnfiledDropZone() }  // 拖动时才出现
+            if !query.isEmpty {
+                AgentsMessageSearch(query: store.search)
+                    .listRowBackground(Color.clear)
+            }
             if gs.isEmpty && !query.isEmpty {
                 note("No chats match “\(store.search.trimmingCharacters(in: .whitespaces))”.")
             } else if gs.isEmpty && d.projects.isEmpty {
@@ -493,7 +500,28 @@ struct AgentsListColumn: View {
         Text(t).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
-    // MARK: 底部：归档
+    // MARK: 底部：定时任务、归档
+
+    private var scheduledRow: some View {
+        let ws = AgentsWorkspace.shared
+        let n = ws.schedules.filter(\.enabled).count
+        return Button { store.sheet = .schedules } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "clock").foregroundStyle(.secondary).frame(width: 18)
+                Text("Scheduled")
+                Spacer()
+                if n > 0 { Text("\(n)").font(.callout).foregroundStyle(.secondary).monospacedDigit() }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 10)
+        .padding(.top, 6)
+        .help("Prompts that run on \(Agents.targetName(store.target)) on a schedule")
+        .task(id: store.target) { await ws.loadSchedules(store.target) }
+    }
 
     private var archiveRow: some View {
         let n = store.sidebar?.archived ?? 0
@@ -791,8 +819,4 @@ struct AgentsColumnDivider: View {
 }
 
 /// 顶栏图标按钮：细线（regular 字重）、次要颜色，和网页的 .top .ibtn 一致
-struct AgentsTopIcon: ViewModifier {
-    func body(content: Content) -> some View {
-        content.fontWeight(.regular).foregroundStyle(.secondary)
-    }
-}
+// AgentsTopIcon：见 AgentsWorkspace.swift（和 iPhone 共用）

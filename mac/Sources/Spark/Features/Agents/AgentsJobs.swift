@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 
 // MARK: - 后台任务追踪（Jobs）
 //
@@ -431,6 +433,7 @@ struct AgentsJobsToolbarButton: View {
         let n = jobs.liveCount(store.conv)
         Button { jobs.showPopover.toggle() } label: {
             Label { Text("Jobs") } icon: { JobsGlyph() }
+                .labelStyle(.iconOnly)
         }
         .modifier(AgentsTopIcon())
         .badge(n)

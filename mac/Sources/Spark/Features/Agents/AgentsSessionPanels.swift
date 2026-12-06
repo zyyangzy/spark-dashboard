@@ -126,6 +126,13 @@ struct AgentsReviewSheet: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    // 工作区的 git 状态（不是 git 仓库时不显示）：暂存 / 丢弃 / 提交 / 推送，worktree 合并回去
+                    if let c = store.conv {
+                        AgentsGitSection(conv: c)
+                        if !files.isEmpty {
+                            Text("Edits in This Chat").font(.headline).padding(.top, 4)
+                        }
+                    }
                     if files.isEmpty {
                         EmptyNote(text: "No file changes in this conversation yet.")
                     }

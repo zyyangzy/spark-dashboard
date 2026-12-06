@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 import UniformTypeIdentifiers
 
 // MARK: - 项目：新建项目、共享、移动对话（拖动 / Move To）、拆分合并任务的跟踪
@@ -80,7 +82,11 @@ final class AgentsProjects {
         dragWatch?.cancel()
         dragWatch = Task {
             try? await Task.sleep(for: .milliseconds(400))
+            #if os(macOS)
             while !Task.isCancelled && NSEvent.pressedMouseButtons & 1 == 1 { try? await Task.sleep(for: .milliseconds(150)) }
+            #else
+            try? await Task.sleep(for: .seconds(1))
+            #endif
             try? await Task.sleep(for: .milliseconds(300))   // 先让 drop 处理完
             if !Task.isCancelled { dragging = nil }
         }

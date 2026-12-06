@@ -12,7 +12,7 @@ struct AgentsBlockView: View {
         case .user: AgentsUserMessage(block: block, conv: conv)
         case .text: AgentsBlockMarkdown(block: block)
         case .think: AgentsThinkView(block: block)
-        case .tools: AgentsToolGroup(block: block)
+        case .tools: AgentsToolGroup(block: block, conv: conv)
         case .perm: AgentsPermView(block: block, conv: conv, isFirst: isFirstPending)
         case .err: AgentsErrorBox(text: block.text)
         case .sys:
@@ -23,6 +23,7 @@ struct AgentsBlockView: View {
         case .end: AgentsTurnEnd(block: block)
         case .btw: AgentsBtwView(block: block)
         case .note: AgentsNoteView(block: block)
+        case .imgs: AgentsOutputImages(images: block.outImages, conv: conv)
         }
     }
 }
@@ -176,6 +177,8 @@ extension Agents {
         case "cmd": return ("terminal", "Ran", s("command"))
         case "patch": return ("pencil", "Edited", i["changes"].array.map { AgentsFmt.base($0["path"].str) }.joined(separator: ", "))
         case "mcp": return ("wrench.and.screwdriver", "Tool", "\(s("server")).\(s("tool"))")
+        case "imageView": return ("photo", String(localized: "View Image"), s("path"))
+        case "imageGen": return ("photo.badge.plus", String(localized: "Generate Image"), s("prompt"))
         case "acp": return acpSummary(t)
         default:
             var nm = t.name
@@ -212,6 +215,7 @@ extension Agents {
 /// 很长的一组工具调用只显示最后 60 个，上面一个"显示更早的"按钮（和网页一致，长对话保持流畅）
 struct AgentsToolGroup: View {
     let block: Agents.Block
+    let conv: Agents.Conversation
     @State private var showAll = false
     private static let cap = 60
 
@@ -226,13 +230,14 @@ struct AgentsToolGroup: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 4)
             }
-            ForEach(items[hidden...]) { t in AgentsToolRow(tool: t) }
+            ForEach(items[hidden...]) { t in AgentsToolRow(tool: t, conv: conv) }
         }
     }
 }
 
 struct AgentsToolRow: View {
     let tool: Agents.Tool
+    let conv: Agents.Conversation
     @State private var open = false
 
     var body: some View {
@@ -271,11 +276,23 @@ struct AgentsToolRow: View {
                     .padding(.leading, 23)
                     .padding(.bottom, 6)
             }
+            // 工具产出的图片：不用展开也显示
+            if !tool.images.isEmpty {
+                AgentsOutputImages(images: Array(tool.images.prefix(6)), conv: conv)
+                    .padding(.leading, 23)
+                    .padding(.bottom, 4)
+            }
         }
     }
 
     @ViewBuilder private var trailing: some View {
         HStack(spacing: 6) {
+            if !tool.sub.isEmpty {
+                Text(tool.sub.count == 1 ? String(localized: "1 step") : String(localized: "\(tool.sub.count) steps"))
+                    .font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(.fill.tertiary, in: .capsule)
+            }
             if tool.background && tool.status == .run {
                 Text("Background").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
                     .padding(.horizontal, 6).padding(.vertical, 1)
@@ -324,8 +341,14 @@ struct AgentsToolBody: View {
                 AgentsTodoList(todos: i["todos"].array.enumerated().map { k, x in
                     Agents.Todo(id: k, text: x["content"].str ?? "", status: x["status"].str ?? "")
                 })
-            case "Read":
+            case "Read", "imageView":
                 EmptyView()
+            case "Task", "Agent" where !tool.sub.isEmpty || !tool.subText.isEmpty:
+                if let p = i["prompt"].str, !p.isEmpty {
+                    Text("Input").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    AgentsOutputBox(text: p, maxChars: 1500)
+                }
+                AgentsSubSteps(parent: tool)
             case "acp":
                 if !tool.diffs.isEmpty {
                     ForEach(tool.diffs) { d in AgentsDiffView(path: d.path, rows: d.rows) }
@@ -343,6 +366,40 @@ struct AgentsToolBody: View {
             }
             if let e = tool.exit, e != 0 {
                 Text("Exit code \(e)").font(.caption.weight(.medium)).foregroundStyle(.red)
+            }
+        }
+    }
+}
+
+/// 子代理的步骤：每一步一行（图标、动词、参数、状态），左边一条竖线表示嵌套
+struct AgentsSubSteps: View {
+    let parent: Agents.Tool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Subagent Steps").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(parent.sub) { x in
+                    let sum = Agents.toolSummary(x)
+                    let running = x.status == .run && parent.status == .run
+                    HStack(spacing: 6) {
+                        Image(systemName: sum.symbol).font(.caption).foregroundStyle(.secondary).frame(width: 14)
+                        Text(sum.verb).font(.callout.weight(.medium))
+                        Text(String(sum.arg.prefix { $0 != "\n" }.prefix(160)))
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 6)
+                        if running { ProgressView().controlSize(.mini) }
+                        else if x.status == .err { Image(systemName: "xmark").font(.caption2.weight(.semibold)).foregroundStyle(.red) }
+                        else { Image(systemName: "checkmark").font(.caption2.weight(.semibold)).foregroundStyle(.green) }
+                    }
+                }
+            }
+            .padding(.leading, 8)
+            .overlay(alignment: .leading) { Rectangle().fill(.separator).frame(width: 2) }
+            if parent.status == .run && !parent.subText.isEmpty {
+                Text(String(parent.subText.suffix(600))).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -376,6 +433,23 @@ struct AgentsPermView: View {
     let conv: Agents.Conversation
     var isFirst: Bool
     @State private var store = AgentsStore.shared
+    /// 拒绝 / 继续规划时附的话（服务器作为插话发给助手）
+    @State private var note = ""
+    @State private var noteOpen = false
+
+    private var noteExtra: [String: Any] {
+        let t = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? [:] : ["message": t]
+    }
+
+    private func noteField(_ prompt: LocalizedStringKey) -> some View {
+        TextField(prompt, text: $note, axis: .vertical)
+            .lineLimit(1...4)
+            .textFieldStyle(.plain)
+            .font(.callout)
+            .padding(8)
+            .background(.fill.quaternary, in: .rect(cornerRadius: 8))
+    }
 
     var body: some View {
         if let p = block.perm {
@@ -388,8 +462,9 @@ struct AgentsPermView: View {
             } else if p.isPlan {
                 card(symbol: "list.bullet.clipboard", title: "Plan ready for review") {
                     AgentsMarkdownView(nodes: Agents.MD.parse(p.input["plan"].str ?? ""))
+                    noteField("What should change in the plan? (optional — sent with Keep Planning)")
                 } actions: {
-                    Button("Keep Planning") { store.resolvePerm(block, "deny") }
+                    Button("Keep Planning") { store.resolvePerm(block, "deny", extra: noteExtra) }
                     Button("Approve Plan") { store.resolvePerm(block, "allow") }
                         .buttonStyle(.borderedProminent)
                 }
@@ -397,8 +472,13 @@ struct AgentsPermView: View {
                 let (what, why) = describe(p)
                 card(symbol: "checkmark.shield", title: "\(p.engine.title) wants to \(what)", subtitle: why) {
                     permBody(p)
+                    if noteOpen { noteField("Tell it what to do instead (sent with Deny)") }
                 } actions: {
-                    Button("Deny", role: .destructive) { store.resolvePerm(block, "deny") }
+                    if !noteOpen {
+                        Button("Deny with Note…") { withAnimation(.smooth(duration: 0.2)) { noteOpen = true } }
+                            .help("Deny and tell the agent what to do instead")
+                    }
+                    Button("Deny", role: .destructive) { store.resolvePerm(block, "deny", extra: noteExtra) }
                     if p.engine != .claude || !p.suggestions.array.isEmpty {
                         Button("Allow for This Session") { store.resolvePerm(block, "allow_session") }
                     }
@@ -444,12 +524,16 @@ struct AgentsPermView: View {
             } else if !i.object.isEmpty {
                 AgentsOutputBox(text: i.serialized(pretty: true), maxChars: 2500)
             }
+            if noteOpen { noteField("Tell it what to do instead (sent with the reject option)") }
         } actions: {
+            if !noteOpen && opts.contains(where: { ($0["kind"].str ?? "").hasPrefix("reject") }) {
+                Button("Deny with Note…") { withAnimation(.smooth(duration: 0.2)) { noteOpen = true } }
+            }
             ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
                 let kind = o["kind"].str ?? ""
                 let name = o["name"].str ?? o["optionId"].string ?? ""
                 let decision = kind == "allow_once" ? "allow" : kind == "allow_always" ? "allow_session" : "deny"
-                let action = { store.resolvePerm(block, decision, extra: ["option": o["optionId"].any]) }
+                let action = { store.resolvePerm(block, decision, extra: ["option": o["optionId"].any].merging(decision == "deny" ? noteExtra : [:]) { a, _ in a }) }
                 if kind == "allow_once" {
                     Button(name, action: action).buttonStyle(.borderedProminent)
                 } else if kind == "reject_once" {

@@ -24,12 +24,15 @@ struct PhoneAgents: View {
     @State private var store = AgentsStore.shared
     @State private var ui = PhoneAgentsUI.shared
     @State private var export = AgentsExport.shared
+    @State private var jobs = AgentsJobs.shared
+    @State private var qq = AgentsQuickQuestion.shared
     @State private var renameText = ""
 
     var body: some View {
         @Bindable var store = store
         @Bindable var ui = ui
         @Bindable var export = export
+        @Bindable var jobs = jobs
         Group {
             if size == .regular {
                 NavigationSplitView {
@@ -45,12 +48,27 @@ struct PhoneAgents: View {
             }
         }
         .task { await store.start() }
+        .task { await jobs.run() }
+        // 项目：New Project、Split & Merge、报告、Move To › Other Folder（和 Mac 共用）
+        .modifier(AgentsProjectsSheets())
+        .sheet(item: $jobs.sheet) { s in AgentsJobSheet(sheet: s) }
+        .sheet(isPresented: Binding(get: { qq.project != nil }, set: { if !$0 { qq.close() } })) { PhoneQuickQuestionSheet() }
+        .confirmationDialog(jobs.removing.map { ["running", "stalled", "waiting"].contains($0.state) ? "Stop tracking “\($0.title)”?" : "Remove “\($0.title)”?" } ?? "",
+                            isPresented: Binding(get: { jobs.removing != nil }, set: { if !$0 { jobs.removing = nil } }),
+                            presenting: jobs.removing) { t in
+            Button(["running", "stalled", "waiting"].contains(t.state) ? "Stop Tracking" : "Remove", role: .destructive) {
+                Task { await jobs.remove(t) }
+            }
+        } message: { t in
+            Text(t.isLive ? "The job itself keeps running; Spark only stops watching its progress." : "The job's log and output files are not touched.")
+        }
         .sheet(item: $store.sheet) { sheet in
             switch sheet {
             case .usage: AgentsUsageSheet()
             case .accounts: AgentsAccountsSheet()
             case .signIn(let r): AgentsSignInSheet(request: r)
             case .review: NavigationStack { AgentsReviewSheet() }
+            case .schedules: AgentsSchedulesSheet()
             }
         }
         .sheet(item: Binding(get: { export.url.map(ExportItem.init) }, set: { if $0 == nil { export.url = nil } })) { item in
@@ -97,6 +115,11 @@ struct PhoneAgents: View {
         // 调试（截图用）：-agentsOpen <会话 id> 打开一个已在运行的对话（只读：只订阅事件流）；-agentsNew YES 打开新对话页
         .task {
             let d = UserDefaults.standard
+            // -agentsSheet schedules|review|scheduleNew：打开表单（截图用）
+            if let sh = d.string(forKey: "agentsSheet") {
+                try? await Task.sleep(for: .seconds(3))
+                store.sheet = sh == "review" ? .review : .schedules
+            }
             if d.string(forKey: "agentsOpen") != nil || d.bool(forKey: "agentsNew") {
                 try? await Task.sleep(for: .seconds(1.5))
                 if d.bool(forKey: "agentsNew") { store.newChat() }
@@ -157,7 +180,31 @@ struct PhoneAgentsList: View {
                 if store.targets.count > 1 { machineRow.listRowSeparator(.hidden) }
             }
             content
+            if !query.isEmpty {
+                Section {
+                    AgentsMessageSearch(query: store.search) {
+                        store.current = nil
+                        ui.opening = "found"
+                        if size != .regular { ui.showDetail = true }
+                    } onFinished: {
+                        if store.current == nil {
+                            ui.opening = nil
+                            if size != .regular && store.lockPrompt == nil { ui.showDetail = false }
+                        }
+                    }
+                }
+            }
             Section {
+                Button { store.sheet = .schedules } label: {
+                    HStack {
+                        Label("Scheduled", systemImage: "clock")
+                        Spacer()
+                        let n = AgentsWorkspace.shared.schedules.filter(\.enabled).count
+                        if n > 0 { Text("\(n)").foregroundStyle(.secondary).monospacedDigit() }
+                    }
+                }
+                .foregroundStyle(.primary)
+                .task(id: store.target) { await AgentsWorkspace.shared.loadSchedules(store.target) }
                 Button { ui.showArchive = true } label: {
                     HStack {
                         Label("Archive", systemImage: "archivebox")
@@ -178,7 +225,9 @@ struct PhoneAgentsList: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("New Chat", systemImage: "square.and.pencil") { newChat() }
             }
+            ToolbarItem(placement: .primaryAction) { AgentsJobsToolbarButton() }
             ToolbarItemGroup(placement: .secondaryAction) {
+                Button("New Project…", systemImage: "folder.badge.plus") { AgentsProjects.shared.newProject = true }
                 Button("Accounts", systemImage: "person.crop.circle") { store.sheet = .accounts }
                 if store.engine.hasAccounts {
                     Button("Usage", systemImage: "chart.bar") { store.sheet = .usage }
@@ -315,8 +364,12 @@ struct PhoneAgentsList: View {
                         ui.opening = nil
                         if size != .regular { ui.showDetail = true }
                     }
+                    Button("Quick Question", systemImage: "questionmark.bubble") {
+                        AgentsQuickQuestion.shared.ask(.init(path: p.path, name: p.name, target: store.target))
+                    }
                     Button("Rename…", systemImage: "pencil") { store.renameProject(p) }
                     Button("Copy Path", systemImage: "doc.on.doc") { Clipboard.copy(p.path); Toasts.shared.show(String(localized: "Copied")) }
+                    AgentsProjectMenuItems(project: p)
                 } label: {
                     Image(systemName: "ellipsis").frame(width: 30, height: 24).contentShape(.rect)
                 }
@@ -349,6 +402,7 @@ struct PhoneAgentsList: View {
         .contextMenu {
             Button(c.sid != nil ? "Open" : "Resume Conversation", systemImage: "bubble.left") { open(c) }
             if c.hid != nil { Button("Rename…", systemImage: "pencil") { store.renameChat(c) } }
+            AgentsChatMenuItems(chat: c)
             if c.hid != nil && !c.active { Button("Archive", systemImage: "archivebox") { Task { await store.setArchived(c, true) } } }
             if let sid = c.sid { Button("Close Conversation", systemImage: "xmark") { Task { await store.close(sid) } } }
             if c.hid != nil && c.sid == nil {

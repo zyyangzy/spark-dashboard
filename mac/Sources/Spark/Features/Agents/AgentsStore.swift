@@ -181,12 +181,14 @@ extension Agents {
         case accounts
         case signIn(SignInRequest)
         case review
+        case schedules
         var id: String {
             switch self {
             case .usage: "usage"
             case .accounts: "accounts"
             case .signIn: "signIn"
             case .review: "review"
+            case .schedules: "schedules"
             }
         }
     }
@@ -284,6 +286,9 @@ extension Agents {
         .init(name: "resume", aliases: ["history"], arg: "", engines: nil, detail: "Find an earlier conversation"),
         .init(name: "attach", aliases: ["upload"], arg: "", engines: nil, detail: "Attach files"),
         .init(name: "fork", aliases: ["branch", "duplicate"], arg: "", engines: nil, detail: "Copy this chat into a new one and continue there (this one stays as it is)"),
+        .init(name: "fast", aliases: [], arg: "[on|off]", engines: [.claude, .codex], detail: "Toggle fast mode (faster output, uses more of your limits)"),
+        .init(name: "goal", aliases: [], arg: "<objective|clear>", engines: [.claude, .codex, .antigravity], detail: "Keep working until an objective is met (the agent checks it each turn)"),
+        .init(name: "schedule", aliases: ["schedules", "loop"], arg: "", engines: nil, detail: "Run a prompt on a schedule (daily, every N minutes, once)"),
         .init(name: "exit", aliases: ["quit", "close"], arg: "", engines: nil, detail: "Close this chat"),
     ]
 }
@@ -817,7 +822,18 @@ final class AgentsStore {
                 body["model"] = draftModel(e)
                 body["effort"] = draftEffort(e)
                 if let a = activeAccount(e, target) { body["account"] = a.id }
+                // 独立的 worktree：服务器建好 <仓库>.worktrees/<名字>（分支 spark/<名字>），会话开在那里
+                let wt = AgentsWorkspace.shared.worktree && !draft.cwd.isEmpty
+                if wt {
+                    body["worktree"] = true
+                    body["worktree_name"] = AgentsStore.worktreeName(typed)
+                    Toasts.shared.show(String(localized: "Creating the worktree…"))
+                }
                 let s = Agents.Summary(try await AgentsAPI.post("/agents/api/sessions", body))
+                if wt {
+                    AgentsWorkspace.shared.worktree = false
+                    Toasts.shared.show(String(localized: "Working in \(AgentsFmt.tilde(s.cwd, home: home))"), seconds: 5)
+                }
                 open(s)
                 Task { await loadSidebar() }
                 try await waitReady(s.id)
@@ -1237,6 +1253,9 @@ final class AgentsStore {
             case "fork":
                 guard let c = needConv() else { return .handled }
                 await forkChat(c)
+            case "fast", "goal":
+                if let r = await workspaceCommand(cmd.name, arg, raw: text) { return r }
+            case "schedule": sheet = .schedules
             case "exit":
                 guard let c = needConv() else { return .handled }
                 await close(c.s.id)

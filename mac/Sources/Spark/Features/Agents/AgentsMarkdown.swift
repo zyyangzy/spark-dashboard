@@ -22,6 +22,8 @@ extension Agents {
             case table(header: [AttributedString], rows: [[AttributedString]])
             case rule
             case math(String)
+            /// 独占一行的图片 ![说明](网址或路径)
+            case image(alt: String, src: String)
         }
 
         static let fileScheme = "spark-agents-file"
@@ -68,6 +70,28 @@ extension Agents {
                     }
                     out.append(.math(buf.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)))
                     continue
+                }
+                // \[ … \] 公式块
+                if t.hasPrefix("\\[") {
+                    flush()
+                    var buf = [String(t.dropFirst(2))]
+                    if t.hasSuffix("\\]") && t.count >= 4 {
+                        out.append(.math(String(t.dropFirst(2).dropLast(2)))); i += 1; continue
+                    }
+                    i += 1
+                    while i < lines.count {
+                        let x = lines[i].trimmingCharacters(in: .whitespaces)
+                        if x.hasSuffix("\\]") { buf.append(String(x.dropLast(2))); i += 1; break }
+                        buf.append(lines[i]); i += 1
+                    }
+                    out.append(.math(buf.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)))
+                    continue
+                }
+                // 独占一行的图片
+                if t.hasPrefix("!["), let m = imageLine(t) {
+                    flush()
+                    out.append(.image(alt: m.alt, src: m.src))
+                    i += 1; continue
                 }
                 // 标题
                 if l.hasPrefix("#") {
@@ -143,6 +167,14 @@ extension Agents {
             return out
         }
 
+        private static let imageRE = try? NSRegularExpression(pattern: #"^!\[([^\]]*)\]\(<?([^)\s>]+)>?\)$"#)
+
+        private static func imageLine(_ t: String) -> (alt: String, src: String)? {
+            guard let re = imageRE, let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
+                  let a = Range(m.range(at: 1), in: t), let b = Range(m.range(at: 2), in: t) else { return nil }
+            return (String(t[a]), String(t[b]))
+        }
+
         private static func fenceStart(_ t: String) -> String? {
             if t.hasPrefix("```") { return String(t.prefix { $0 == "`" }) }
             if t.hasPrefix("~~~") { return String(t.prefix { $0 == "~" }) }
@@ -192,6 +224,25 @@ extension Agents {
         #endif
 
         static func inline(_ s: String) -> AttributedString {
+            // 行内公式 $…$ / \(…\)：转成 Unicode，用衬线斜体；其余部分照常解析 Markdown
+            let parts = Agents.TeX.splitInline(s)
+            if parts.contains(where: \.math) {
+                var a = AttributedString()
+                for p in parts {
+                    if p.math {
+                        var m = AttributedString(Agents.TeX.render(p.text))
+                        m.font = .system(.body, design: .serif).italic()
+                        a += m
+                    } else {
+                        a += inlineMarkdown(p.text)
+                    }
+                }
+                return a
+            }
+            return inlineMarkdown(s)
+        }
+
+        private static func inlineMarkdown(_ s: String) -> AttributedString {
             let opts = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                                failurePolicy: .returnPartiallyParsedIfPossible)
             var a = (try? AttributedString(markdown: s, options: opts)) ?? AttributedString(s)
@@ -309,9 +360,12 @@ struct AgentsMDNodeView: View {
                 .fixedSize(horizontal: false, vertical: true)
         case .code(let lang, let code):
             AgentsCodeBlock(code: code, lang: lang)
+        case .image(let alt, let src):
+            AgentsMDImage(alt: alt, src: src)
         case .math(let tex):
-            Text(tex)
-                .font(.system(.callout, design: .serif).italic())
+            Text(Agents.TeX.render(tex))
+                .font(.system(.body, design: .serif).italic())
+                .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .textSelection(.enabled)
@@ -497,5 +551,29 @@ struct AgentsDiffView: View {
     }
     private func bg(_ k: Character) -> Color {
         k == "+" ? .green.opacity(0.12) : k == "-" ? .red.opacity(0.10) : k == "@" ? .secondary.opacity(0.06) : .clear
+    }
+}
+
+/// Markdown 里的图片：网址直接加载；文件路径经 /api/agents/file 从会话所在机器读
+struct AgentsMDImage: View {
+    let alt: String
+    let src: String
+    @State private var store = AgentsStore.shared
+
+    var body: some View {
+        if let c = store.conv, let ref = ref {
+            AgentsOutputImages(images: [ref], conv: c)
+                .accessibilityLabel(alt.isEmpty ? "Image" : alt)
+        } else {
+            Text("🖼 " + (alt.isEmpty ? src : alt)).foregroundStyle(.secondary)
+        }
+    }
+
+    private var ref: Agents.ImageRef? {
+        if src.hasPrefix("http://") || src.hasPrefix("https://") { return .url(src) }
+        if src.hasPrefix("data:image/"), let comma = src.firstIndex(of: ",") { return Agents.ImageRef.base64(String(src[src.index(after: comma)...])) }
+        var p = src
+        if p.hasPrefix("file://") { p.removeFirst(7) }
+        return p.range(of: #"\.(png|jpe?g|gif|webp|bmp)$"#, options: [.regularExpression, .caseInsensitive]) != nil ? .path(p) : nil
     }
 }

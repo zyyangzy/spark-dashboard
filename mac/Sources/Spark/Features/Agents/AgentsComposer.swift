@@ -215,6 +215,8 @@ struct AgentsComposer: View {
             HStack(spacing: 6) {
                 modeMenu
                 modelMenu
+                AgentsWorktreePill()
+                if let c = store.conv { AgentsFastPill(conv: c) }
                 Spacer(minLength: 8)
                 contextRing
                 plusMenu

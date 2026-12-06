@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 
 // MARK: - Split & Merge（项目菜单）/ Split（对话菜单）
 //

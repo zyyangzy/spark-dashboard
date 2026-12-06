@@ -35,3 +35,8 @@ Features/Agents/AgentsCommon.swift
 Features/Agents/AgentsFolderPicker.swift
 Features/Agents/AgentsArchive.swift
 Features/Agents/AgentsMessages.swift
+Features/Agents/AgentsWorkspace.swift
+Features/Agents/AgentsTeX.swift
+Features/Agents/AgentsJobs.swift
+Features/Agents/AgentsMerge.swift
+Features/Agents/AgentsProjects.swift
