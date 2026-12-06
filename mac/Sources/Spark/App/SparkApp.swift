@@ -125,7 +125,8 @@ struct ContentView: View {
         .background { AmbientBackground() }
         .buttonBorderShape(.capsule)                // 所有带边框的按钮都是胶囊（统一圆角规则）
         .overlay {
-            if app.drawer { NavDrawer().zIndex(10) }
+            // 整个抽屉（含压暗层）铺满到标题栏：否则顶部 52pt 里的点击会穿过压暗层、点到下面的顶栏按钮
+            if app.drawer { NavDrawer().ignoresSafeArea().zIndex(10) }
         }
         .onAppear {
             DrawerSwipe.shared.install()

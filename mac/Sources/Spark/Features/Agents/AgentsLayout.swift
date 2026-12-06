@@ -71,9 +71,11 @@ struct AgentsHeader: View {
         ZStack {
             HStack(spacing: 10) {
                 AgentsRoundButton(help: app.drawer ? "Hide Navigation" : "Show Navigation") { app.setDrawer(!app.drawer) } icon: { NavGlyph() }
+                    .clickTestFrame("nav")
                 AgentsRoundButton(help: store.showList ? "Hide Sidebar" : "Show Sidebar") {
                     withAnimation(.smooth(duration: 0.25)) { store.showList.toggle() }
                 } icon: { Image(systemName: "sidebar.left") }
+                    .clickTestFrame("side")
                 Text(title)
                     .font(.system(size: 16, weight: .semibold))
                     .lineLimit(1).truncationMode(.tail)
@@ -86,6 +88,7 @@ struct AgentsHeader: View {
                 AgentsRoundButton(help: panelOpen ? "Hide Panel" : "Show Panel", on: panelOpen) {
                     withAnimation(.smooth(duration: 0.25)) { panelOpen.toggle() }
                 } icon: { Image(systemName: "sidebar.right") }
+                    .clickTestFrame("panel")
                     .overlay(alignment: .topTrailing) {
                         // 有正在跑的任务、面板又关着：右上角一个小点（网页 #panel-btn.has-dot）
                         if !panelOpen && jobs.liveCount(store.conv) > 0 {
@@ -122,11 +125,12 @@ struct AgentsSidePanel: View {
                         .frame(width: 30, height: 30).contentShape(.circle)
                 }
                 .buttonStyle(.plain)
+                .clickTestFrame("panelx")
                 .help("Hide Panel")
             }
             .padding(.horizontal, 12)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
+            .padding(.top, 14)       // 标签中线和对话区顶栏按钮的中线对齐（离窗口顶都是 37pt）
+            .padding(.bottom, 10)
             Divider().opacity(0.5)
             ScrollView {
                 content
@@ -137,6 +141,8 @@ struct AgentsSidePanel: View {
             .scrollIndicators(.automatic)
         }
         .task { await jobs.load() }
+        .onAppear { AgentsClickTest.shownTab = tab.rawValue }
+        .onChange(of: tab) { AgentsClickTest.shownTab = tab.rawValue }
     }
 
     private func tabButton(_ t: AgentsPanelTab) -> some View {
@@ -162,6 +168,7 @@ struct AgentsSidePanel: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
+        .clickTestFrame("tab-" + t.rawValue)
         .help(t.title)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -247,6 +254,8 @@ struct AgentsWindowChrome: NSViewRepresentable {
                 DispatchQueue.main.async { [weak self] in if let w = self?.window { self?.apply(w, agents: true) } }
             } else if let w = win {
                 apply(w, agents: false)
+                // 别的页面的工具栏按钮可能复用同一个 viewer：离开时（以及下一轮）都恢复显示
+                DispatchQueue.main.async { [weak self] in self?.apply(w, agents: false) }
             }
         }
         func reapply() { if let w = window { apply(w, agents: true) } }
@@ -256,6 +265,13 @@ struct AgentsWindowChrome: NSViewRepresentable {
             w.titleVisibility = agents ? .hidden : .visible
             // 工具栏留着（空的、透明的）：红绿灯垂直居中在 52pt 高的标题栏里，正好落进侧栏玻璃的左上角
             w.toolbar?.isVisible = true
+            // 占位工具栏项本身不可见，但它的 NSToolbarItemViewer 会吞掉落在它上面的点击（侧栏收起时导航按钮正好在那）——藏掉它，
+            // 标题栏高度不变（工具栏里仍有这一项）
+            if let tb = w.contentView?.superview { setItemViewersHidden(tb, agents) }
+        }
+        private func setItemViewersHidden(_ v: NSView, _ hidden: Bool) {
+            if String(describing: type(of: v)).contains("ToolbarItemViewer") { v.isHidden = hidden; return }
+            v.subviews.forEach { setItemViewersHidden($0, hidden) }
         }
     }
 }

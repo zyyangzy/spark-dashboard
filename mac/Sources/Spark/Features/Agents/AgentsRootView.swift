@@ -42,6 +42,9 @@ struct AgentsRootView: View {
         .padding(Radius.windowInset)
         .ignoresSafeArea(.container, edges: .top)
         .background { AgentsWindowChrome(title: title) }
+        // 标题栏里的标题视图（即使隐藏）会盖住顶栏按钮、吞掉点击（开关一次抽屉后就会出现）——这一页直接把标题从工具栏里拿掉
+        .toolbar(removing: .title)
+        .onAppear { AgentsClickTest.run() }
         // 以前打开 Jobs / ⓘ 弹出框的地方（菜单、快捷键、任务条、斜杠命令）现在都打开右侧面板对应的标签
         .onChange(of: jobs.showPopover) { if jobs.showPopover { openPanel(.jobs); jobs.showPopover = false } }
         .onChange(of: store.showInfo) { if store.showInfo { openPanel(.info); store.showInfo = false } }
@@ -219,6 +222,7 @@ struct AgentsAmbientBackground: View {
 struct AgentsListColumn: View {
     @State private var store = AgentsStore.shared
     @State private var addingProject = false
+    @State private var hoverGroup: String?
     @FocusState private var searchFocused: Bool
 
     private static let shownPerProject = 5
@@ -267,6 +271,7 @@ struct AgentsListColumn: View {
             }
             .buttonStyle(AgentsCardButtonStyle())
             .help("New Chat (⌘N)")
+            .clickTestFrame("newchat")
 
             // 机器标签放不下就换行（和网页一样），不横向滚动、不截断
             ModelsFlow(spacing: 6) {
@@ -367,6 +372,7 @@ struct AgentsListColumn: View {
                             .buttonStyle(.borderless)
                             .help("New Project…")
                             .accessibilityLabel("New Project…")
+                            .padding(.trailing, AgentsChatRow.dotSlot + 6 + 14 - 4)   // 和下面的数字、时间对齐在同一条右边线
                     }
                 }
             }
@@ -424,20 +430,27 @@ struct AgentsListColumn: View {
             }
             Spacer(minLength: 4)
             if let p = g.project { AgentsMergeRing(target: store.target, project: p) }
-            if !g.all.isEmpty {
-                Text("\(g.all.count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            // 右侧一列和对话行对齐：数字和对话行的时间右对齐；⋯ 只在悬停时出现、替换数字（和 Finder / 邮件的侧栏一样）
+            ZStack(alignment: .trailing) {
+                if !g.all.isEmpty {
+                    Text("\(g.all.count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        .opacity(g.project != nil && hoverGroup == g.id ? 0 : 1)
+                }
+                if let p = g.project {
+                    Menu { projectMenu(p) } label: { Image(systemName: "ellipsis").font(.caption.weight(.semibold)) }
+                        .menuStyle(.button)
+                        .buttonStyle(.borderless)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .opacity(hoverGroup == g.id ? 1 : 0)
+                        .help("Project Actions")
+                }
             }
-            if let p = g.project {
-                Menu { projectMenu(p) } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.button)
-                    .buttonStyle(.borderless)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help("Project Actions")
-            } else {
-                Color.clear.frame(width: 20, height: 1)  // 和项目的 ⋯ 对齐
-            }
+            .frame(minWidth: 24, alignment: .trailing)
+            // 分区标题比列表行往右多伸出 14pt（List 的 sidebar 样式），再加上对话行的"间距 + 状态点"一格，数字才和时间对齐
+            Color.clear.frame(width: AgentsChatRow.dotSlot + 6 + 14, height: 1)
         }
+        .onHover { hoverGroup = $0 ? g.id : (hoverGroup == g.id ? nil : hoverGroup) }
         .help(g.project.map { AgentsFmt.tilde($0.path, home: store.home) }
               ?? String(localized: "Chats started without a project folder. Each has its own folder in ~/.spark/chats; unused for 30 days, they move to the archive."))
         .contextMenu { if let p = g.project { projectMenu(p) } }
@@ -492,6 +505,7 @@ struct AgentsListColumn: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .clickTestFrame("archive")
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -539,7 +553,7 @@ struct AgentsEngineIcon: View {
         case .claude: return (dark ? Color(hex: 0xE8916F) : Color(hex: 0xB5532F), Color(hex: dark ? 0xE8916F : 0xD97757).opacity(dark ? 0.16 : 0.14))
         case .codex: return (dark ? Color(hex: 0x9D9BFF) : Color(hex: 0x4A5AE0), Color(hex: dark ? 0x9D9BFF : 0x5E5CE6).opacity(dark ? 0.16 : 0.12))
         case .opencode: return (.primary, Color.primary.opacity(dark ? 0.14 : 0.08))
-        case .antigravity: return (Color(hex: 0x4285F4), Color(hex: 0x4285F4).opacity(0.14))
+        case .antigravity: return (Color(hex: 0x4285F4), Color.primary.opacity(dark ? 0.14 : 0.08))   // 四色标志放在中性底上
         }
     }
 }
@@ -569,13 +583,57 @@ struct AgentsEngineGlyph: View {
                 p.move(to: pt(9, 3.5)); p.addLine(to: pt(9, 20.5))
                 ctx.stroke(p.applying(t), with: .foreground, style: StrokeStyle(lineWidth: w))
             case .antigravity:
-                var p = Path()
-                p.move(to: pt(4, 19.5)); p.addLine(to: pt(10.2, 6.2)); p.addQuadCurve(to: pt(13.8, 6.2), control: pt(12, 3.2)); p.addLine(to: pt(20, 19.5))
-                p.move(to: pt(8.5, 15.5)); p.addLine(to: pt(15.5, 15.5))
-                ctx.stroke(p.applying(t), with: .foreground, style: StrokeStyle(lineWidth: 2.3 * k, lineCap: .round, lineJoin: .round))
+                AgentsEngineGlyph.drawAntigravity(&ctx, size: sz)
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+extension AgentsEngineGlyph {
+    /// 官方 Antigravity 标志（antigravity.google/favicon.svg）重画：拱形轮廓 + 裁在里面的谷歌四色模糊色块
+    /// （上黄、右红、左绿、下蓝），坐标就是官方 SVG 的坐标，取景框 (11.9, 13.2, 88×88)
+    static func drawAntigravity(_ ctx: inout GraphicsContext, size sz: CGSize) {
+        let k = min(sz.width, sz.height) / 88
+        let base = CGAffineTransform(translationX: -11.9, y: -13.2).concatenating(CGAffineTransform(scaleX: k, y: k))
+        func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+        var arch = Path()
+        arch.move(to: P(89.6992, 93.695))
+        arch.addCurve(to: P(94.9492, 88.445), control1: P(94.3659, 97.195), control2: P(101.366, 94.8617))
+        arch.addCurve(to: P(55.8659, 18.445), control1: P(75.6992, 69.7783), control2: P(79.7825, 18.445))
+        arch.addCurve(to: P(16.7825, 88.445), control1: P(31.9492, 18.445), control2: P(36.0325, 69.7783))
+        arch.addCurve(to: P(22.0325, 93.695), control1: P(9.78251, 95.445), control2: P(17.3658, 97.195))
+        arch.addCurve(to: P(55.8659, 59.8617), control1: P(40.1159, 81.445), control2: P(38.9492, 59.8617))
+        arch.addCurve(to: P(89.6992, 93.695), control1: P(72.7825, 59.8617), control2: P(71.6159, 81.445))
+        arch.closeSubpath()
+        let shape = arch.applying(base)
+        // (中心 x, y, 半径 rx, ry, 旋转角, 模糊, 颜色)，按官方的叠放顺序
+        let blobs: [(CGFloat, CGFloat, CGFloat, CGFloat, Double, CGFloat, UInt32)] = [
+            (37, 4, 22.8, 26.8, 96.5, 3.9, 0xFFE432),
+            (96.5, 35.1, 29.5, 30.1, 76.9, 18.8, 0xFC413D),
+            (9.0, 41.7, 30.8, 39.9, 74.1, 16, 0x00B95C),
+            (11.2, 42.9, 30.2, 33.3, 45.6, 16, 0x00B95C),
+            (75.8, 104.8, 29.0, 27.9, 76.9, 15.2, 0x3186FF),
+            (55.2, 1.0, 33.6, 35.4, 114.2, 13.8, 0xFBBC04),
+            (52, 100, 48, 38, -20, 12.3, 0x3186FF),
+            (94.2, 58.9, 21, 11.5, 40.6, 11, 0x749BFF),
+            (92.6, 23.8, 44.2, 27.5, 34.1, 9.3, 0xFC413D),
+            (23.5, 29.6, 23.7, 13.8, 112.5, 11.5, 0xFFEE48),
+        ]
+        ctx.drawLayer { layer in
+            layer.clip(to: shape)
+            layer.fill(shape, with: .color(Color(hex: 0x3186FF)))
+            for b in blobs {
+                layer.drawLayer { l in
+                    l.addFilter(.blur(radius: b.5 * k))
+                    let e = Path(ellipseIn: CGRect(x: -b.2, y: -b.3, width: b.2 * 2, height: b.3 * 2))
+                        .applying(CGAffineTransform(rotationAngle: b.4 * .pi / 180))
+                        .applying(CGAffineTransform(translationX: b.0, y: b.1))
+                        .applying(base)
+                    l.fill(e, with: .color(Color(hex: b.6)))
+                }
+            }
+        }
     }
 }
 
@@ -598,6 +656,7 @@ struct AgentsEngineSwitcher: View {
 
 /// 一行一个对话：标题 · 时间（在 Spark 里活着时加状态点）
 struct AgentsChatRow: View {
+    static let dotSlot: CGFloat = 8
     let chat: Agents.Chat
     /// 行首显示助手图标（共享项目 / 有合并结果的项目；同一话题的几个助手叠在一起）
     var icons = false
@@ -611,10 +670,14 @@ struct AgentsChatRow: View {
             Text(title).lineLimit(1)
             Spacer(minLength: 4)
             Text(AgentsFmt.agoShort(chat.mtime)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            if chat.active {
-                StatusDot(state: Agents.dotState(status))
-                    .accessibilityLabel(Agents.statusTitle(status))
+            // 状态点永远占一格（没有点也留位置），所有时间、项目的数字都对齐在同一条右边线上
+            ZStack {
+                if chat.active {
+                    StatusDot(state: Agents.dotState(status))
+                        .accessibilityLabel(Agents.statusTitle(status))
+                }
             }
+            .frame(width: Self.dotSlot)
         }
         .contentShape(.rect)
         .help([title, [AgentsFmt.tilde(chat.cwd, home: store.home), AgentsFmt.ago(chat.mtime), chat.active ? Agents.statusTitle(status) : ""]

@@ -382,7 +382,7 @@ struct ServicesCard: View {
                         if let u = SparkAPI.serviceURL(app.key) { openURL(u) }
                     } label: {
                         VStack(spacing: 6) {
-                            AppTile(symbol: app.symbol, color: app.color, size: 48)
+                            ServiceIcon(key: app.key, size: 48)
                                 .saturation(ok ? 1 : 0)
                                 .opacity(ok ? 1 : 0.55)
                                 .overlay(alignment: .bottomTrailing) {
@@ -512,20 +512,22 @@ struct QuickActionsCard: View {
             .padding(.horizontal, 12)
             .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: Radius.inner, style: .continuous))
 
-            // 电源：重启 / 关机收在一个菜单里（和网页版的 Power 一致），选了还要确认
-            Menu {
-                Button { ask = .reboot } label: { Label("Restart…", systemImage: "arrow.clockwise") }
-                Button(role: .destructive) { ask = .poweroff } label: { Label("Shut Down…", systemImage: "power") }
-            } label: {
-                Label("Power", systemImage: "power")
+            // 电源：重启 / 关机两个按钮并排（和网页一致），点了还要确认
+            HStack(spacing: 8) {
+                Button { ask = .reboot } label: {
+                    Label("Restart", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                }
+                .help("Restart the Spark")
+                Button(role: .destructive) { ask = .poweroff } label: {
+                    Label("Shut Down", systemImage: "power").frame(maxWidth: .infinity)
+                }
+                .foregroundStyle(.red)
+                .help("Shut down the Spark")
             }
-            .menuStyle(.button)
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
             .controlSize(.large)
-            .frame(maxWidth: .infinity)
             .disabled(!ctl)
-            .help("Restart or shut down the Spark")
             if !ctl {
                 Text("To enable these controls, run install-power-control.sh once on the Spark.")
                     .font(.caption).foregroundStyle(.secondary)

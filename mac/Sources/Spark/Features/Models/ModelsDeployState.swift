@@ -257,9 +257,9 @@ struct ModelsDeployActivity: View {
                 ModelsDeployErrorBox(error: p)
             }
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cardBackground()
+        .innerBlock()
     }
 
     /// 和网页版的部署行按钮一致

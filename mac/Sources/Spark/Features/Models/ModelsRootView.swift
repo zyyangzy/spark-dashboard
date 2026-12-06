@@ -20,9 +20,11 @@ struct ModelsRootView: View {
                 case .tensorfold: ModelsTensorFoldPane(store: store)
                 }
             }
+            .frame(maxWidth: Spark.maxContentWidth)   // 和 Overview 一样：居中、最大 1440
             .padding(Spark.pagePadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
+        .noTableGrid()
         .navigationTitle("Models")
         .navigationSubtitle(subtitle)
         .searchable(text: store.queryBinding(store.engine), placement: .toolbar, prompt: Text(searchPrompt))

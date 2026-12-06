@@ -9,7 +9,18 @@ struct DockerRootView: View {
 
     var body: some View {
         @Bindable var ui = ui
+        // 和 Overview 同一种版式：居中、最大 1440 宽，列表放在一块平面玻璃卡片里；没有隔行底色，透出环境背景
         content
+            .tableStyle(.inset(alternatesRowBackgrounds: false))
+            .scrollContentBackground(.hidden)
+            .padding(.vertical, 8)
+            .padding(.horizontal, 6)
+            .clipShape(.rect(cornerRadius: Radius.outer, style: .continuous))
+            .glassPane()
+            .frame(maxWidth: Spark.maxContentWidth)
+            .padding(Spark.pagePadding)
+            .frame(maxWidth: .infinity)
+            .noTableGrid()
             .navigationTitle("Docker")
             .navigationSubtitle(subtitle)
             .searchable(text: $ui.search, placement: .toolbar, prompt: searchPrompt)

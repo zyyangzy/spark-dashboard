@@ -201,6 +201,7 @@ struct GlassSwitcher<ID: Hashable>: View {
                     .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
+                .clickTestFrame("sw-\(it.title)")
                 .disabled(!it.enabled)
                 .opacity(it.enabled ? 1 : 0.4)
                 .onHover { hover = $0 ? it.id : (hover == it.id ? nil : hover) }

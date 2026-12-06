@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - 页面分区：标题 + 说明 + 内容（表格放在普通卡片背景上，不用玻璃）
+// MARK: - 页面分区：一块平面玻璃卡片，标题在卡片里（和 Overview 的卡片一样），表格直接放在卡片上
 
 struct ModelsSection<Content: View, Accessory: View>: View {
     let title: String
@@ -10,25 +10,29 @@ struct ModelsSection<Content: View, Accessory: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(.headline)
                 if let count, count > 0 {
-                    Text("\(count)").font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                    Badge(text: "\(count)")
                 }
                 Spacer(minLength: 8)
                 accessory
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 6)
             content
             if let footer {
                 Text(.init(footer))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, 6)
             }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardBackground()
     }
 }
 
@@ -55,7 +59,7 @@ struct ModelsTableBox<T: View>: View {
     var body: some View {
         let shown = max(rows == 0 ? 2 : rows, 1)
         table
-            .tableStyle(.inset(alternatesRowBackgrounds: true))
+            .tableStyle(.inset(alternatesRowBackgrounds: false))   // 不要隔行底色和分割线：行之间只靠留白
             .scrollContentBackground(.hidden)
             .scrollDisabled(rows <= maxRows)
             .frame(height: Self.headerHeight + CGFloat(min(shown, maxRows)) * Self.rowHeight + 10)
@@ -67,8 +71,6 @@ struct ModelsTableBox<T: View>: View {
                         .padding(.horizontal)
                 }
             }
-            .padding(.vertical, 4)
-            .cardBackground()
     }
 }
 

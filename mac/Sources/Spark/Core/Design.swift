@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 // MARK: - Spark 设计系统（所有页面共用，保证一致）
 //
@@ -145,18 +146,38 @@ struct KV: View {
 }
 
 /// 应用图标风格的方块（iOS/macOS 图标的圆角比例 ≈ 0.225），白色符号 + 渐变底色
+/// 应用 / 操作图标：和 Agents 助手图标、Models 引擎图标同一种语言 —— 品牌色的淡底 + 品牌色的细线字形
+/// （不再是实心彩色方块 + 白色图标，那种 iOS 设置风格和这里的平面玻璃不搭）
 struct AppTile: View {
     let symbol: String
     let color: Color
     var size: CGFloat = 44
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.46, weight: .medium))
-            .foregroundStyle(.white)
+            .font(.system(size: size * 0.46, weight: .regular))
+            .softTile(color, size: size)
+    }
+}
+
+extension View {
+    /// 淡底图标块：size×size、圆角 0.28·size，品牌色 13%（深色 18%）的底 + 0.5pt 同色描边，字形用品牌色
+    func softTile(_ color: Color, size: CGFloat) -> some View {
+        modifier(SoftTile(color: color, size: size))
+    }
+}
+
+struct SoftTile: ViewModifier {
+    let color: Color
+    let size: CGFloat
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        let dark = scheme == .dark
+        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+        content
+            .foregroundStyle(dark ? color.mix(.white, 0.2) : color.mix(.black, 0.12))
             .frame(width: size, height: size)
-            .background(color.gradient, in: .rect(cornerRadius: size * 0.225, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
-            .shadow(color: color.opacity(0.25), radius: 3, y: 1)
+            .background(color.opacity(dark ? 0.18 : 0.13), in: shape)
+            .overlay(shape.strokeBorder(color.opacity(0.22), lineWidth: 0.5))
             .accessibilityHidden(true)
     }
 }
@@ -222,4 +243,35 @@ func perform(_ success: String?, _ work: @escaping () async throws -> Void) {
             Toasts.shared.error(error)
         }
     }
+}
+
+// MARK: - 表格：去掉行之间的分割线（SwiftUI 的 Table 没有这个选项，直接设底层 NSTableView）
+
+struct NoTableGrid: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Finder() }
+    func updateNSView(_ v: NSView, context: Context) { (v as? Finder)?.apply() }
+
+    final class Finder: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.apply() }
+        }
+        func apply() {
+            guard let root = window?.contentView else { return }
+            func walk(_ v: NSView) {
+                if let t = v as? NSTableView {
+                    t.gridStyleMask = []
+                    t.intercellSpacing = NSSize(width: t.intercellSpacing.width, height: 2)
+                }
+                v.subviews.forEach(walk)
+            }
+            walk(root)
+        }
+    }
+}
+
+extension View {
+    /// 页面里所有表格都不画行分割线（和网页的表格一样，只靠留白分行）
+    func noTableGrid() -> some View { background(NoTableGrid().frame(width: 0, height: 0)) }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 
 /// 还没原生化的页面：嵌入网页版。同一个 key 共用一个 WKWebView（切换标签不重新加载，保留终端等状态）。
-/// 注入一段 CSS 隐藏网页自己的侧边栏和标题栏，导航交给原生侧边栏。
+/// 注入一段 CSS 隐藏网页自己的导航和标题栏，导航交给原生抽屉。内容区保持网页自己的居中（不要改 margin）。
 @MainActor
 final class WebViews {
     static let shared = WebViews()
@@ -11,7 +11,7 @@ final class WebViews {
     static let embedCSS = """
     .appnav, header.top, nav.tabs { display: none !important; }
     :root { --side-w: 0px !important; }
-    main { margin-left: 0 !important; padding-top: 16px !important; }
+    main { padding-top: 16px !important; }
     body::before { display: none !important; }
     """
 

@@ -188,9 +188,9 @@ struct ModelsEngineSection: View {
                     .help((im.tags ?? [im.ref]).joined(separator: "\n"))
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 14)
             .padding(.vertical, 4)
-            .cardBackground()
+            .innerBlock()      // 在分区卡片里面：用淡填充的内层块，不再叠一层玻璃
         }
     }
 

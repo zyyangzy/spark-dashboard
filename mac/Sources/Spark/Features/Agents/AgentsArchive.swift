@@ -23,9 +23,11 @@ struct AgentsArchiveView: View {
                 if d == nil {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 } else if items.isEmpty && d?.error == nil {
+                    // 空状态在整栏里居中（不是跟着左对齐的标题挤在左边）
                     ContentUnavailableView("The Archive Is Empty", systemImage: "archivebox",
                                            description: Text("Unfiled chats you haven't touched in 30 days show up here."))
-                        .padding(.top, 30)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 80)
                 } else if !items.isEmpty {
                     actionBar(items)
                     ForEach(buckets(items), id: \.title) { b in
@@ -46,7 +48,8 @@ struct AgentsArchiveView: View {
                     }
                 }
             }
-            .frame(maxWidth: 820, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)   // 先撑满，再限制最大宽度并居中
+            .frame(maxWidth: 820)
             .padding(.horizontal, 32)
             .padding(.top, 24)
             .padding(.bottom, 32)
