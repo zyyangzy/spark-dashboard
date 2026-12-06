@@ -514,7 +514,7 @@ struct JobsCard: View {
                     Button("Redesign the Bars…") { jobs.showPopover = false; jobs.sheet = .redesign(t) }
                         .disabled(st == "designing" || t.j["redesigning"].truthy)
                     if let log = t.j["source"]["log"].str {
-                        Button("Copy Log Path") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(log, forType: .string) }
+                        Button("Copy Log Path") { Clipboard.copy(log) }
                     }
                     Divider()
                     Button(["running", "stalled", "waiting"].contains(st) ? "Stop Tracking…" : "Remove…", role: .destructive) {

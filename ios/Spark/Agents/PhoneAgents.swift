@@ -178,9 +178,6 @@ struct PhoneAgentsList: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("New Chat", systemImage: "square.and.pencil") { newChat() }
             }
-            ToolbarItem(placement: .secondaryAction) {
-                Menu("Machine", systemImage: "server.rack") { machineItems }
-            }
             ToolbarItemGroup(placement: .secondaryAction) {
                 Button("Accounts", systemImage: "person.crop.circle") { store.sheet = .accounts }
                 if store.engine.hasAccounts {
@@ -237,17 +234,6 @@ struct PhoneAgentsList: View {
         }
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4))
-    }
-
-    @ViewBuilder private var machineItems: some View {
-        Picker("Machine", selection: Binding(get: { store.target }, set: { store.setTarget($0) })) {
-            ForEach(store.targets) { t in
-                Label { Text(Agents.targetName(t.id)); Text(t.detail) } icon: {
-                    Image(systemName: t.id == "local" ? "laptopcomputer" : "server.rack")
-                }
-                .tag(t.id)
-            }
-        }
     }
 
     // MARK: 项目 / 未分类

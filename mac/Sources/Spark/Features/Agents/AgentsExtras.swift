@@ -44,11 +44,13 @@ enum AgentsExtras {
 /// 输入框上方：旁问卡片、追踪询问、本对话的任务
 struct AgentsAbove: View {
     let conv: Agents.Conversation
+    /// 右侧面板开着时任务在面板的 Jobs 页里，这里不重复
+    var showJobs = true
     var body: some View {
         VStack(spacing: 8) {
             AgentsAsideCard(conv: conv)
             AgentsTrackOffer(conv: conv)
-            AgentsJobsBar(conv: conv)
+            if showJobs { AgentsJobsBar(conv: conv) }
         }
         .animation(.smooth(duration: 0.25), value: AgentsSideNotes.shared.open)
     }

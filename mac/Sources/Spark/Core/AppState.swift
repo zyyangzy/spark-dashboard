@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - 导航（全局：菜单栏、菜单栏图标、快捷键都能切页面）
 
 enum Page: String, CaseIterable, Identifiable {
-    case overview, models, docker, network, agents, terminal, servers
+    case overview, agents, models, docker, servers, network, terminal   // 三端统一顺序
     var id: String { rawValue }
 
     var title: LocalizedStringKey {
@@ -32,9 +32,6 @@ enum Page: String, CaseIterable, Identifiable {
 
     /// ⌘1…⌘7
     var shortcut: KeyEquivalent { KeyEquivalent(Character(String((Page.allCases.firstIndex(of: self) ?? 0) + 1))) }
-
-    static let machine: [Page] = [.overview, .models, .docker, .network]
-    static let work: [Page] = [.agents, .terminal, .servers]
 }
 
 @MainActor @Observable

@@ -140,8 +140,7 @@ enum DockerAPI {
     }
 
     @MainActor static func copyEndpoint(_ port: Int) {
-        DockerPasteboard.copy(SparkAPI.localEndpoint(port))
-        Toasts.shared.show(String(localized: "Copied"))
+        Clipboard.copy(SparkAPI.localEndpoint(port), toast: String(localized: "Copied"))
     }
 }
 
@@ -347,6 +346,3 @@ final class DockerUI {
     }
 }
 
-enum DockerPasteboard {
-    @MainActor static func copy(_ s: String) { Clipboard.copy(s) }
-}

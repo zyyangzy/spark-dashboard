@@ -45,15 +45,6 @@ extension Agents {
             case .antigravity: "default"
             }
         }
-        /// 新对话的空状态标题（模仿各自官方应用的语气）
-        var emptyTitle: String {
-            switch self {
-            case .claude: "What should we build?"
-            case .codex: "Ready when you are."
-            case .opencode: "What should opencode do?"
-            case .antigravity: "What would you like to build?"
-            }
-        }
         /// 登录方式（账户行里显示）
         var signInMethod: String {
             switch self {

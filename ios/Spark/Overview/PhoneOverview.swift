@@ -28,8 +28,8 @@ struct PhoneOverview: View {
         .navigationTitle("Overview")
         .navigationSubtitle(subtitle)
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("Share", systemImage: "globe") { showShare = true }
+            // 分享入口在 Quick Actions 卡片里，这里不重复
+            ToolbarItem(placement: .primaryAction) {
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await reload() } }
             }
         }
@@ -60,9 +60,9 @@ struct PhoneOverview: View {
             Grid(horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
                     MetricTile(detail: .gpu, title: "GPU", symbol: "cpu", value: "\(Int(s.gpu?.util ?? 0))", unit: "%",
-                               badge: s.gpu?.temp.map { "\(Int($0))°" }, history: store.gpuHistory, maxY: 100, color: .accentColor)
+                               badge: s.gpu?.temp.map { "\(Int($0))°C" }, history: store.gpuHistory, maxY: 100, color: .accentColor)
                     MetricTile(detail: .cpu, title: "CPU", symbol: "cpu.fill", value: "\(Int(s.cpu?.util ?? 0))", unit: "%",
-                               badge: s.cpu?.temp.map { "\(Int($0))°" }, history: store.cpuHistory, maxY: 100, color: .orange)
+                               badge: s.cpu?.temp.map { "\(Int($0))°C" }, history: store.cpuHistory, maxY: 100, color: .accentColor)
                 }
                 GridRow {
                     let d = s.disk

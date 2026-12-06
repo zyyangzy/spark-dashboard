@@ -239,7 +239,7 @@ struct ModelsLocalSection: View {
                                         .buttonStyle(.pill)
                                         .help("View or adjust this model's deployment recipe")
                                 }
-                                Button("Deploy") { deploy(m) }.buttonStyle(.pillProminent)
+                                Button("Deploy") { deploy(m) }.buttonStyle(.pill)
                             } else if !m.isDownloading {
                                 Button("Resume") { store.hfDownload(m.id) }.buttonStyle(.pill)
                             }
@@ -363,7 +363,7 @@ struct ModelsHFDiscover: View {
                                     Button { store.sheet = .hfDownload(r.id) } label: {
                                         Label("Download", systemImage: "arrow.down")
                                     }
-                                    .buttonStyle(.pillProminent)
+                                    .buttonStyle(.pill)   // 每页只留工具栏一个着色主按钮
                                 }
                             }
                             .frame(width: 112)   // 已下载 / 下载 同宽：每行的按钮对齐

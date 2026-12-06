@@ -178,6 +178,8 @@ struct TagChip: View {
     var body: some View {
         Text(text)
             .font(.system(size: 11, weight: .medium))
+            .lineLimit(1)
+            .fixedSize()   // 标签不折行（窄屏上整行放不下时由外层换到下一行）
             .foregroundStyle(tint ?? .secondary)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)

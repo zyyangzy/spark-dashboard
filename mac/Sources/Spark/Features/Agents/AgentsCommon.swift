@@ -111,7 +111,7 @@ extension AgentsEngineGlyph {
     }
 }
 
-/// 工具栏里的助手切换（和网页一样）：每一项是图标，只有选中的那一项展开名字；滑块和名字的展开都有动画。
+/// 工具栏里的助手切换（和网页一样）：四个助手名字长，只有选中的那一项展开名字；滑块和名字的展开都有动画。
 /// 本机才有的助手（opencode）在远程机器上变灰。⌥⌘1–⌥⌘4 和菜单命令不变。
 struct AgentsEngineSwitcher: View {
     let current: Agents.Engine
@@ -124,7 +124,7 @@ struct AgentsEngineSwitcher: View {
             return GlassSwitchItem(id: e, title: e.title, enabled: ok,
                                    help: ok ? e.title : "\(e.title) — \(String(localized: "this Spark only"))",
                                    icon: AnyView(AgentsEngineIcon(engine: e, size: 24)))
-        }, selected: current, select: select)
+        }, selected: current, allTitles: false, select: select)
     }
 }
 

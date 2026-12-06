@@ -298,14 +298,16 @@ extension String {
     }
 }
 
+/// 全应用唯一的剪贴板实现；toast 非空时顺便提示
 enum Clipboard {
-    @MainActor static func copy(_ s: String) {
+    @MainActor static func copy(_ s: String, toast: String? = nil) {
         #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
         #else
         UIPasteboard.general.string = s
         #endif
+        if let toast { Toasts.shared.show(toast) }
     }
 }
 
@@ -328,33 +330,3 @@ extension View {
 }
 #endif
 
-#if os(macOS)
-struct NoTableGrid: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { Finder() }
-    func updateNSView(_ v: NSView, context: Context) { (v as? Finder)?.apply() }
-
-    final class Finder: NSView {
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            apply()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.apply() }
-        }
-        func apply() {
-            guard let root = window?.contentView else { return }
-            func walk(_ v: NSView) {
-                if let t = v as? NSTableView {
-                    t.gridStyleMask = []
-                    t.intercellSpacing = NSSize(width: t.intercellSpacing.width, height: 2)
-                }
-                v.subviews.forEach(walk)
-            }
-            walk(root)
-        }
-    }
-}
-
-extension View {
-    /// 页面里所有表格都不画行分割线（和网页的表格一样，只靠留白分行）
-    func noTableGrid() -> some View { background(NoTableGrid().frame(width: 0, height: 0)) }
-}
-#endif

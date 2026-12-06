@@ -979,11 +979,7 @@ struct AgentsReportSheet: View {
                 Text(request.name).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
                 if case .ok(let path, _, _) = state {
-                    Button("Copy Path") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(path, forType: .string)
-                        Toasts.shared.show(String(localized: "Copied"))
-                    }
+                    Button("Copy Path") { Clipboard.copy(path, toast: String(localized: "Copied")) }
                 }
                 Button("Done") { dismiss() }
                     .buttonStyle(.borderedProminent)

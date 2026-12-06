@@ -47,7 +47,7 @@ struct MenuBarPanel: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(s.services ?? []) { svc in
                         HStack(spacing: 8) {
-                            StatusDot(state: svc.ok == true ? .ok : .off)
+                            StatusDot(state: svc.ok == true ? .ok : svc.installed == false ? .off : .bad)   // 和 Overview 一致：挂了是红点
                             Text(svc.name).font(.callout)
                             Spacer()
                         }

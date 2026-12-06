@@ -86,8 +86,9 @@ struct GlassPane: ViewModifier {
                 if contrast == .increased { shape.strokeBorder(Color.primary.opacity(0.5), lineWidth: 1) }
             }
             .compositingGroup()
-            .shadow(color: .black.opacity(shadow ? (dark ? 0.45 : 0.1) : 0), radius: 18, y: 10)
-            .shadow(color: .black.opacity(shadow ? (dark ? 0.5 : 0.05) : 0), radius: 0.5, y: 0)
+            // 深色下阴影本来就不明显，太重只会让卡片发脏：比浅色稍深一点即可
+            .shadow(color: .black.opacity(shadow ? (dark ? 0.22 : 0.1) : 0), radius: 14, y: 6)
+            .shadow(color: .black.opacity(shadow ? (dark ? 0.25 : 0.05) : 0), radius: 0.5, y: 0)
         }
     }
 }
@@ -149,7 +150,8 @@ extension Color {
 //
 // 和网页一样的"凹槽 + 玻璃块"：底板是一条往下凹的槽（半透明灰 + 顶部内阴影 + 底边一道亮线，读出"低一层"），
 // 选中项是一块系统 Liquid Glass（.glassEffect，可交互：按下会有弹性和高光）在槽里滑动，同时显示图标 + 名字；
-// 其他项只显示图标（悬停有提示）。
+// 其他项默认也显示名字（次要色）；项目多、名字长的（Agents 的四个助手）传 allTitles: false，只显示图标（悬停有提示）。
+// iPhone 上整条高 44pt（触控目标的推荐尺寸），Mac 上 36pt。
 // 滑块和名字的展开用 matchedGeometryEffect 动画；减弱动态效果时直接切换。
 
 struct GlassSwitchItem<ID: Hashable>: Identifiable {
@@ -163,7 +165,8 @@ struct GlassSwitchItem<ID: Hashable>: Identifiable {
 struct GlassSwitcher<ID: Hashable>: View {
     let items: [GlassSwitchItem<ID>]
     let selected: ID
-    var height: CGFloat = 36
+    var height: CGFloat? = nil
+    var allTitles = true
     let select: (ID) -> Void
     @Namespace private var ns
     @State private var hover: ID?
@@ -171,23 +174,28 @@ struct GlassSwitcher<ID: Hashable>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let inner = height - 6
+        #if os(iOS)
+        let inner = (height ?? 44) - 6
+        #else
+        let inner = (height ?? 36) - 6
+        #endif
         HStack(spacing: 2) {
             ForEach(items) { it in
                 let on = it.id == selected
                 Button { if it.enabled && !on { select(it.id) } } label: {
                     HStack(spacing: 7) {
                         it.icon
-                        if on {
+                        if on || allTitles {
                             Text(it.title)
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.system(size: 14, weight: on ? .semibold : .medium))
+                                .foregroundStyle(on ? .primary : .secondary)
                                 .lineLimit(1)
                                 .fixedSize()
                                 .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
                         }
                     }
-                    .padding(.leading, on ? 6 : 0)
-                    .padding(.trailing, on ? 12 : 0)
+                    .padding(.leading, on || allTitles ? 6 : 0)
+                    .padding(.trailing, on || allTitles ? 12 : 0)
                     .frame(minWidth: inner, minHeight: inner, maxHeight: inner)
                     .background {
                         if on {

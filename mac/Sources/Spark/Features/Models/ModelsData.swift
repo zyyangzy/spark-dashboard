@@ -534,12 +534,4 @@ enum ModelsLinks {
     static let tfRecipe = URL(string: "https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold")!
 }
 
-@MainActor func modelsCopy(_ s: String) {
-    #if os(macOS)
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(s, forType: .string)
-    #else
-    UIPasteboard.general.string = s
-    #endif
-    Toasts.shared.show("Copied \(s)")
-}
+@MainActor func modelsCopy(_ s: String) { Clipboard.copy(s, toast: String(localized: "Copied \(s)")) }

@@ -7,20 +7,30 @@ struct AgentsUsageSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var engine: Agents.Engine = AgentsStore.shared.engine.hasAccounts ? AgentsStore.shared.engine : .claude
 
+    private var enginePicker: some View {
+        Picker("Agent", selection: $engine) {
+            ForEach(Agents.Engine.allCases.filter(\.hasAccounts)) { e in Text(e.title).tag(e) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+
     var body: some View {
         let t = store.target
         let list = store.accountList(engine, t)
         VStack(spacing: 0) {
-            HStack(alignment: .center) {
-                AgentsSheetHeader(title: "Usage", subtitle: "Plan limits on \(Agents.targetName(t))")
-                Picker("Agent", selection: $engine) {
-                    ForEach(Agents.Engine.allCases.filter(\.hasAccounts)) { e in Text(e.title).tag(e) }
+            // 宽的时候标题和切换并排；窄屏（iPhone 外屏）放不下就上下排
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center) {
+                    AgentsSheetHeader(title: "Usage", subtitle: "Plan limits on \(Agents.targetName(t))").fixedSize()
+                    Spacer(minLength: 12)
+                    enginePicker.padding(.trailing, 20).padding(.top, 16)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .padding(.trailing, 20)
-                .padding(.top, 16)
+                VStack(alignment: .leading, spacing: 4) {
+                    AgentsSheetHeader(title: "Usage", subtitle: "Plan limits on \(Agents.targetName(t))")
+                    enginePicker.padding(.horizontal, 20)
+                }
             }
             Form {
                 if store.accounts[t] == nil {

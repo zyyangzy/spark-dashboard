@@ -167,7 +167,7 @@ struct PhoneDocker: View {
                 .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { ui.confirm = .removeImages([i]) } }
                 .contextMenu {
                     Button("Run Container", systemImage: "play") { ui.run(image: i.displayName) }.disabled(i.tags.isEmpty)
-                    Button("Copy Name", systemImage: "doc.on.doc") { DockerPasteboard.copy(i.displayName) }
+                    Button("Copy Name", systemImage: "doc.on.doc") { Clipboard.copy(i.displayName) }
                     Divider()
                     Button("Delete", systemImage: "trash", role: .destructive) { ui.confirm = .removeImages([i]) }
                 }
@@ -193,8 +193,8 @@ struct PhoneDocker: View {
                 .padding(.vertical, 3)
                 .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { ui.confirm = .removeVolumes([v]) } }
                 .contextMenu {
-                    Button("Copy Name", systemImage: "doc.on.doc") { DockerPasteboard.copy(v.name) }
-                    Button("Copy Location", systemImage: "folder") { DockerPasteboard.copy(v.mountText) }
+                    Button("Copy Name", systemImage: "doc.on.doc") { Clipboard.copy(v.name) }
+                    Button("Copy Location", systemImage: "folder") { Clipboard.copy(v.mountText) }
                     Divider()
                     Button("Delete", systemImage: "trash", role: .destructive) { ui.confirm = .removeVolumes([v]) }
                 }
@@ -365,7 +365,7 @@ struct PhoneDockerLogs: View {
                         Picker("Lines", selection: $tail) {
                             ForEach([100, 300, 1000, 5000], id: \.self) { Text("Last \($0) Lines").tag($0) }
                         }
-                        Button("Copy All", systemImage: "doc.on.doc") { DockerPasteboard.copy(text) }
+                        Button("Copy All", systemImage: "doc.on.doc") { Clipboard.copy(text) }
                     } label: {
                         Label("Options", systemImage: "line.3.horizontal.decrease")
                     }

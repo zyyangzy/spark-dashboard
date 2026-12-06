@@ -190,7 +190,7 @@ struct CPUCard: View {
             tempBadge(c?.temp)
         } content: {
             BigNumber(value: "\(Int(c?.util ?? 0))", unit: "%")
-            Sparkline(values: store.cpuHistory, maxY: 100, color: .orange)
+            Sparkline(values: store.cpuHistory, maxY: 100, color: .accentColor)   // 橙色只表示警告
             CoreGrid(cores: c?.cores ?? [])
             KV(rows: [
                 ("Load (1/5/15m)", (c?.load ?? []).map { String(format: "%.2f", $0) }.joined(separator: " / ")),
@@ -207,7 +207,7 @@ struct CoreGrid: View {
             ForEach(Array(cores.enumerated()), id: \.offset) { _, v in
                 ZStack(alignment: .bottom) {
                     RoundedRectangle(cornerRadius: 3, style: .continuous).fill(.quaternary.opacity(0.5))
-                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color.orange.gradient)
+                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color.accentColor.gradient)
                         .frame(height: max(0, 16 * min(v, 100) / 100))
                 }
                 .frame(height: 16)
@@ -813,23 +813,23 @@ struct RunningModelsCard: View {
 }
 
 /// 端口：这些服务只在 Spark 本机监听，所以显示端口并能复制本机地址（和网页版的端口按钮对应）
+/// Overview 的容器卡片和 Docker 列表共用
 struct PortBadges: View {
     let ports: [Int]
+    var dimmed = false
     var body: some View {
         ForEach(ports, id: \.self) { p in
             Menu {
-                Button("Copy \(SparkAPI.localEndpoint(p))") {
-                    Clipboard.copy(SparkAPI.localEndpoint(p))
-                    Toasts.shared.show(String(localized: "Copied"))
-                }
+                Button("Copy \(SparkAPI.localEndpoint(p))") { DockerAPI.copyEndpoint(p) }
             } label: {
-                Text(verbatim: ":\(p)").font(.caption.monospacedDigit())
+                Text(verbatim: ":\(p)").monospacedDigit()
             }
             .menuStyle(.button)
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.pill)
+            .menuIndicator(.hidden)
             .fixedSize()
-            .help("Port \(p) on the Spark")
+            .foregroundStyle(dimmed ? .secondary : .primary)
+            .help("Port \(String(p)) on the Spark (localhost only)")
         }
     }
 }

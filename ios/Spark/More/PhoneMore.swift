@@ -36,7 +36,7 @@ struct PhoneMore: View {
             }
         }
         .pageBackground()
-        .navigationTitle("More")
+        .navigationTitle("System")
     }
 }
 

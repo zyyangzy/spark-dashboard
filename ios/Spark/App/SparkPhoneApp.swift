@@ -73,7 +73,8 @@ struct PhoneRoot: View {
             Tab("Docker", systemImage: "shippingbox", value: .docker) {
                 PhoneDocker()
             }
-            Tab("More", systemImage: "ellipsis.circle", value: .more) {
+            // 不用 ⋯ 图标：那是工具栏溢出菜单的
+            Tab("System", systemImage: "wrench.and.screwdriver", value: .more) {
                 NavigationStack { PhoneMore() }
             }
         }

@@ -202,9 +202,16 @@ struct PhoneRow<Tags: View, Trailing: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(title).font(.body.weight(.semibold)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-                    tags
+                // 名字和标签一行放得下就一行，放不下标签换到下一行
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Text(title).font(.body.weight(.semibold)).lineLimit(1)
+                        tags
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                        HStack(spacing: 6) { tags }
+                    }
                 }
                 if let status { status.font(.footnote) }
                 if let subtitle, !subtitle.isEmpty {
@@ -336,7 +343,7 @@ struct PhoneDeployments: View {
             Button("Dismiss") { store.deployCancel(c, ask: false) }.buttonStyle(.pillQuiet)
         } else if c.containerID != nil {
             Button(c.isRunning ? "Stop" : "Start") { store.container(c, c.isRunning ? "stop" : "start") }
-                .buttonStyle(c.isRunning ? .pill : .pillProminent)
+                .buttonStyle(.pill)
         }
     }
 
@@ -394,7 +401,7 @@ struct PhoneLocal: View {
                     if m.hasRecipe && !m.isTensorFold { TagChip(text: String(localized: "Recipe"), tint: .accentColor) }
                 } trailing: {
                     if m.isComplete {
-                        Button("Deploy") { deploy(m) }.buttonStyle(.pillProminent)
+                        Button("Deploy") { deploy(m) }.buttonStyle(.pill)
                     } else if !m.isDownloading {
                         Button("Resume") { store.hfDownload(m.id) }.buttonStyle(.pill)
                     }
@@ -453,7 +460,7 @@ struct PhoneHFSearch: View {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title3).accessibilityLabel("Downloaded")
                     } else {
                         Button("Download", systemImage: "arrow.down") { store.sheet = .hfDownload(r.id) }
-                            .labelStyle(.iconOnly).buttonStyle(.pillProminent)
+                            .labelStyle(.iconOnly).buttonStyle(.pill)
                     }
                 }
                 .contextMenu {
@@ -484,7 +491,7 @@ struct PhoneOllamaInstalled: View {
                         ProgressView()
                     } else {
                         Button(m.isLoaded ? "Unload" : "Load") { m.isLoaded ? store.ollamaUnload(m.name) : store.ollamaLoad(m.name) }
-                            .buttonStyle(m.isLoaded ? .pill : .pillProminent)
+                            .buttonStyle(.pill)
                     }
                 }
                 .contextMenu {

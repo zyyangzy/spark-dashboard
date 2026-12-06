@@ -51,7 +51,7 @@ struct DockerLogsSheet: View {
                 Toggle("Follow", isOn: $follow)
                     .help("Reload every few seconds and keep the newest lines in view")
                 Spacer()
-                Button("Copy All") { DockerPasteboard.copy(text) }.disabled(text.isEmpty)
+                Button("Copy All") { Clipboard.copy(text) }.disabled(text.isEmpty)
                 Button("Refresh") { Task { await load() } }.keyboardShortcut("r")
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)

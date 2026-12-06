@@ -149,27 +149,3 @@ struct ContentView: View {
     }
 }
 
-/// 侧边栏底部：连接状态
-struct ConnectionFooter: View {
-    @Environment(StatsStore.self) private var store
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(store.error == nil && store.stats != nil ? Color.green : Color.red)
-                .frame(width: 7, height: 7)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(store.stats?.hostname ?? "Spark").font(.callout.weight(.medium))
-                Text(store.error ?? (store.stats != nil ? String(localized: "Connected") : String(localized: "Connecting…")))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .accessibilityElement(children: .combine)
-    }
-}

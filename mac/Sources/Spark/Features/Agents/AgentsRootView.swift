@@ -512,11 +512,7 @@ struct AgentsListColumn: View {
         .help("Archived chats on \(Agents.targetName(store.target))")
     }
 
-    private func copy(_ s: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(s, forType: .string)
-        Toasts.shared.show(String(localized: "Copied"))
-    }
+    private func copy(_ s: String) { Clipboard.copy(s, toast: String(localized: "Copied")) }
 }
 
 /// 侧栏里的按钮（"New Chat"）：内容层的小卡片，悬停 / 按下时变深
@@ -570,16 +566,6 @@ struct AgentsNewChatView: View {
                 try? await Task.sleep(for: .seconds(2))
                 store.pickingFolder = true
             }
-        }
-    }
-
-    /// 每个 agent 的标题字体，模仿各自应用：Claude 用衬线体，Codex / Antigravity 用无衬线，opencode 用等宽
-    private func titleFont(_ e: Agents.Engine) -> Font {
-        switch e {
-        case .claude: .system(size: 32, weight: .regular, design: .serif)
-        case .codex: .system(size: 28, weight: .medium)
-        case .antigravity: .system(size: 28, weight: .regular)
-        case .opencode: .system(size: 24, weight: .medium, design: .monospaced)
         }
     }
 
@@ -677,6 +663,8 @@ struct AgentsNewChatView: View {
 struct AgentsChatView: View {
     let conv: Agents.Conversation
     @State private var store = AgentsStore.shared
+    /// 右侧面板开着时，计划 / 改动在面板里看，输入框上方不再重复一份
+    @AppStorage("agents.panelOpen") private var panelOpen = false
     @State private var shownFrom: Int?
     @State private var atBottom = true
     @State private var pos = ScrollPosition(edge: .bottom)
@@ -698,8 +686,8 @@ struct AgentsChatView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
-                AgentsAbove(conv: conv)
-                AgentsWorkPanel(conv: conv)
+                AgentsAbove(conv: conv, showJobs: !panelOpen)
+                if !panelOpen { AgentsWorkPanel(conv: conv) }
                 AgentsComposer()
             }
                 .frame(maxWidth: 780)

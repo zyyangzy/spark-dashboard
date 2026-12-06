@@ -93,19 +93,7 @@ struct DockerPortLinks: View {
             if container.ports.isEmpty && DockerAPI.webURL(for: container) == nil {
                 Text("–").foregroundStyle(.tertiary)
             }
-            ForEach(container.ports, id: \.self) { p in
-                Menu {
-                    Button("Copy \(SparkAPI.localEndpoint(p))") { DockerAPI.copyEndpoint(p) }
-                } label: {
-                    Text(verbatim: ":\(p)").monospacedDigit()
-                }
-                .menuStyle(.button)
-                .buttonStyle(.pill)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .foregroundStyle(container.isRunning ? .primary : .secondary)
-                .help("Port \(String(p)) on the Spark (localhost only)")
-            }
+            PortBadges(ports: container.ports, dimmed: !container.isRunning)
             if let u = DockerAPI.webURL(for: container) {
                 Button("Open", systemImage: "arrow.up.right") { openURL(u) }
                     .labelStyle(.iconOnly)
@@ -144,9 +132,9 @@ struct DockerContainerMenu: View {
             Button("Restart") { store.containerAction("restart", running) }.disabled(running.isEmpty)
             Divider()
             if items.count == 1 {
-                Button("Copy Name") { DockerPasteboard.copy(items[0].name) }
-                Button("Copy ID") { DockerPasteboard.copy(items[0].id) }
-                Button("Copy Image") { DockerPasteboard.copy(items[0].image) }
+                Button("Copy Name") { Clipboard.copy(items[0].name) }
+                Button("Copy ID") { Clipboard.copy(items[0].id) }
+                Button("Copy Image") { Clipboard.copy(items[0].image) }
                 Divider()
             }
             Button("Remove…", role: .destructive) { ui.confirm = .removeContainers(items) }
@@ -202,8 +190,8 @@ struct DockerImagesTable: View {
                 .contextMenu {
                     Button("Run Container…") { ui.run(image: i.displayName) }.disabled(i.tags.isEmpty)
                     Divider()
-                    Button("Copy Name") { DockerPasteboard.copy(i.displayName) }.disabled(i.tags.isEmpty)
-                    Button("Copy ID") { DockerPasteboard.copy(i.fullId ?? i.id) }
+                    Button("Copy Name") { Clipboard.copy(i.displayName) }.disabled(i.tags.isEmpty)
+                    Button("Copy ID") { Clipboard.copy(i.fullId ?? i.id) }
                     Divider()
                     Button("Delete…", role: .destructive) { ui.confirm = .removeImages([i]) }
                 }
@@ -291,8 +279,8 @@ struct DockerVolumesTable: View {
                     }
                 }
                 .contextMenu {
-                    Button("Copy Name") { DockerPasteboard.copy(v.name) }
-                    Button("Copy Location") { DockerPasteboard.copy(v.mountText) }
+                    Button("Copy Name") { Clipboard.copy(v.name) }
+                    Button("Copy Location") { Clipboard.copy(v.mountText) }
                     Divider()
                     Button("Delete…", role: .destructive) { ui.confirm = .removeVolumes([v]) }
                 }
