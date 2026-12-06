@@ -68,7 +68,8 @@ struct AgentsHeader: View {
     let title: String
 
     var body: some View {
-        ZStack {
+        // 左右两组各占一半剩余宽度（等宽），切换器永远在正中；标题太长就在左半边里截断，不会压到切换器上
+        HStack(spacing: 12) {
             HStack(spacing: 10) {
                 AgentsRoundButton(help: app.drawer ? "Hide Navigation" : "Show Navigation") { app.setDrawer(!app.drawer) } icon: { NavGlyph() }
                     .clickTestFrame("nav")
@@ -80,7 +81,11 @@ struct AgentsHeader: View {
                     .font(.system(size: 16, weight: .semibold))
                     .lineLimit(1).truncationMode(.tail)
                     .padding(.leading, 2)
-                Spacer(minLength: 12)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            AgentsEngineSwitcher(current: store.conv?.s.engine ?? store.engine, target: store.conv?.s.target ?? store.target) { store.setEngine($0) }
+                .layoutPriority(1)
+            HStack(spacing: 10) {
                 if let c = store.conv, c.s.isBusy {
                     StatusLabel(text: Agents.statusTitle(c.s.status), state: .busy)
                         .font(.callout)
@@ -96,7 +101,7 @@ struct AgentsHeader: View {
                         }
                     }
             }
-            AgentsEngineSwitcher(current: store.conv?.s.engine ?? store.engine, target: store.conv?.s.target ?? store.target) { store.setEngine($0) }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.leading, 12 + leadingInset)
         .padding(.trailing, 12)

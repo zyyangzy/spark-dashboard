@@ -29,13 +29,13 @@ struct AgentsRootView: View {
             }
             .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
             .clipShape(.rect(cornerRadius: Radius.window, style: .continuous))
-            .glassPane(radius: Radius.window, tint: 0.44)
+            .glassEffect(.regular, in: .rect(cornerRadius: Radius.window))   // 三块（侧栏 / 对话 / 面板）统一用系统 Liquid Glass
             if panelOpen {
                 AgentsSidePanel(tab: $panelTab) { withAnimation(.smooth(duration: 0.25)) { panelOpen = false } }
                     .frame(width: 340)
                     .frame(maxHeight: .infinity)
                     .clipShape(.rect(cornerRadius: Radius.window, style: .continuous))
-                    .glassPane(radius: Radius.window, tint: 0.44)
+                    .glassEffect(.regular, in: .rect(cornerRadius: Radius.window))   // 三块（侧栏 / 对话 / 面板）统一用系统 Liquid Glass
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
