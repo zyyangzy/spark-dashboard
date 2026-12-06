@@ -79,8 +79,9 @@ struct PhoneWebPage: View {
     let title: LocalizedStringKey
     let tab: String
     var body: some View {
+        // 网页铺满到导航栏下面（WKWebView 自己按安全区留出内边距；边缘的模糊渐隐在 makeView 里设）
         PhoneWebView(tab: tab)
-            .ignoresSafeArea(edges: .bottom)
+            .ignoresSafeArea()
             .background { AmbientBackground() }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -132,6 +133,8 @@ final class PhoneWebViews {
         v.isOpaque = false
         v.backgroundColor = .clear
         v.scrollView.backgroundColor = .clear
+        v.scrollView.topEdgeEffect.style = .soft      // 和原生页面一样：滚到导航栏下面时模糊渐隐
+        v.scrollView.bottomEdgeEffect.style = .soft
         #if DEBUG
         v.isInspectable = true
         #endif

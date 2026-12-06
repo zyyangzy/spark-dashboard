@@ -104,6 +104,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             detail
+                .scrollEdgeEffectStyle(.soft, for: .top)   // 所有页面：内容滚到标题栏下面时模糊渐隐，不出现硬边
                 .toolbar {
                     // Agents 页的导航按钮在它自己的顶栏里（和网页一样），窗口工具栏留空
                     if app.page == .agents {
@@ -143,7 +144,10 @@ struct ContentView: View {
         case .models: ModelsRootView()
         case .docker: DockerRootView()
         case .network, .terminal, .servers:
+            // 网页延伸到透明标题栏下面（页面里的上边距让出标题栏），顶部叠一层渐隐模糊
             WebPage(path: "/#" + app.page.rawValue, key: "dashboard", tab: app.page.rawValue)
+                .ignoresSafeArea(edges: .top)
+                .overlay(alignment: .top) { SoftTopEdge(height: 72) }
                 .navigationTitle(app.page.title)
         }
     }

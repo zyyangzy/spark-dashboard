@@ -246,6 +246,25 @@ struct GlassSwitcher<ID: Hashable>: View {
     }
 }
 
+// MARK: 顶部渐隐模糊（Mac 和 iPhone 共用）
+// SwiftUI 的滚动视图用系统的 .scrollEdgeEffectStyle(.soft)；嵌入的网页（WKWebView）不受它管，
+// 就在顶部叠一层材质，用渐变遮罩让它从上往下渐隐，效果和系统的柔和边缘一致，没有硬分割线。
+
+struct SoftTopEdge: View {
+    var height: CGFloat
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.45), .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
+            .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 // MARK: 平台颜色（Mac 和 iPhone 共用这个文件）
 
 extension Color {

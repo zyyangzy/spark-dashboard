@@ -97,6 +97,7 @@ struct PageBackground: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollContentBackground(.hidden)
+            .scrollEdgeEffectStyle(.soft, for: .all)   // 内容滚到导航栏 / 标签栏下面时模糊渐隐，不出现硬边（内屏默认是硬边）
             .background { AmbientBackground() }
     }
 }

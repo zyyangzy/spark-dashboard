@@ -13,7 +13,7 @@ final class WebViews {
     static let embedCSS = """
     .appnav, header.top, nav.tabs { display: none !important; }
     :root { --side-w: 0px !important; }
-    main { padding-top: 16px !important; }
+    main { padding-top: 68px !important; }   /* 52pt 透明标题栏 + 16pt：网页延伸到标题栏下面 */
     body::before { display: none !important; }
     """
 
