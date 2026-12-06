@@ -283,6 +283,7 @@ extension Agents {
         .init(name: "info", aliases: [], arg: "", engines: nil, detail: "Open the session info panel"),
         .init(name: "resume", aliases: ["history"], arg: "", engines: nil, detail: "Find an earlier conversation"),
         .init(name: "attach", aliases: ["upload"], arg: "", engines: nil, detail: "Attach files"),
+        .init(name: "fork", aliases: ["branch", "duplicate"], arg: "", engines: nil, detail: "Copy this chat into a new one and continue there (this one stays as it is)"),
         .init(name: "exit", aliases: ["quit", "close"], arg: "", engines: nil, detail: "Close this chat"),
     ]
 }
@@ -335,6 +336,9 @@ final class AgentsStore {
     var pickingFolder = false
     var renaming: Agents.Renaming?
     var deleting: Agents.Chat?
+    /// @ 引用文件："机器|目录" -> 文件列表（目录以 / 结尾）
+    var fileLists: [String: (at: Date, paths: [String])] = [:]
+    @ObservationIgnored var fileLoading: Set<String> = []
 
     @ObservationIgnored private var streams: [String: AgentsSSE] = [:]
     @ObservationIgnored private var lastSeen: [String: Date] = [:]
@@ -343,6 +347,8 @@ final class AgentsStore {
 
     private init() {
         let d = UserDefaults.standard
+        // 通知开着：设好代理，点通知能打开对话
+        if d.bool(forKey: "agents.notify") && Bundle.main.bundleIdentifier != nil { AgentsNotifier.shared.setup() }
         target = d.string(forKey: "agents.target") ?? "local"
         engine = Agents.Engine(d.string(forKey: "agents.engine"))
         if let data = d.data(forKey: "agents.draft"), let dr = try? JSONDecoder().decode(Agents.Draft.self, from: data) {
@@ -545,6 +551,9 @@ final class AgentsStore {
         for s in sessions where !list.contains(where: { $0.id == s.id }) && convs[s.id] != nil && Date().timeIntervalSince1970 - s.created < 10 {
             list.insert(s, at: 0)
         }
+        if sessionsLoaded {
+            for s in list { AgentsNotifier.shared.statusChanged(s, from: sessions.first { $0.id == s.id }?.status, to: s.status) }
+        }
         if list != sessions { sessions = list }
         sessionsLoaded = true
     }
@@ -725,7 +734,10 @@ final class AgentsStore {
         if changed {
             c.version += 1
             if let i = sessions.firstIndex(where: { $0.id == id }) {
-                if sessions[i].status != c.s.status { sessions[i].status = c.s.status }
+                if sessions[i].status != c.s.status {
+                    AgentsNotifier.shared.statusChanged(c.s, from: sessions[i].status, to: c.s.status)
+                    sessions[i].status = c.s.status
+                }
                 if !c.s.title.isEmpty && sessions[i].title != c.s.title { sessions[i].title = c.s.title }
             }
         }
@@ -763,7 +775,8 @@ final class AgentsStore {
 
     // MARK: 发送
 
-    func send() async {
+    /// queue = 这一轮结束后再发（运行中 Tab / 排队按钮）；否则运行中直接插进这一轮
+    func send(queue: Bool = false) async {
         var typed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if typed.hasPrefix("/") && attachments.isEmpty {
             switch await runCommand(typed) {
@@ -787,12 +800,17 @@ final class AgentsStore {
         if typed.isEmpty && atts.isEmpty { return }
         let text = atts.isEmpty ? typed
             : "\(typed.isEmpty ? "Please look at the attached files." : typed)\n\nAttached files (temporary uploads, deleted after 24 h):\n" + atts.compactMap { $0.path.map { "- " + $0 } }.joined(separator: "\n")
+        let images = atts.compactMap(\.path).filter(Agents.modelAttachment)
+        var payload: [String: Any] = ["text": text]
+        if !images.isEmpty { payload["images"] = images }
         let keptAtts = attachments, keptKey = inputKey
         attachments = []
         input = ""
         do {
             if let c = conv {
-                try await AgentsAPI.post("/agents/api/sessions/\(c.s.id)/send", ["text": text])
+                if queue && c.s.status == "running" { payload["queue"] = true }
+                let r = try await AgentsAPI.post("/agents/api/sessions/\(c.s.id)/send", payload)
+                if r["queued"].string != nil { Toasts.shared.show(String(localized: "Queued — it's sent when this turn ends")) }
             } else {
                 let e = engine
                 var body: [String: Any] = ["engine": e.rawValue, "target": target, "cwd": draft.cwd, "mode": draftMode(e)]
@@ -803,7 +821,7 @@ final class AgentsStore {
                 open(s)
                 Task { await loadSidebar() }
                 try await waitReady(s.id)
-                try await AgentsAPI.post("/agents/api/sessions/\(s.id)/send", ["text": text])
+                try await AgentsAPI.post("/agents/api/sessions/\(s.id)/send", payload)
                 if convs[s.id]?.s.title.isEmpty == true { convs[s.id]?.s.title = String(text.prefix(120)) }
             }
         } catch {
@@ -1216,6 +1234,9 @@ final class AgentsStore {
             case "info": showInfo = true
             case "resume": showList = true
             case "attach": showFileImporter = true
+            case "fork":
+                guard let c = needConv() else { return .handled }
+                await forkChat(c)
             case "exit":
                 guard let c = needConv() else { return .handled }
                 await close(c.s.id)

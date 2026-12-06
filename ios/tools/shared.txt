@@ -34,3 +34,4 @@ Features/Agents/AgentsSignIn.swift
 Features/Agents/AgentsCommon.swift
 Features/Agents/AgentsFolderPicker.swift
 Features/Agents/AgentsArchive.swift
+Features/Agents/AgentsMessages.swift

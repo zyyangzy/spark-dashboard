@@ -190,11 +190,19 @@ struct AgentsCommandPopup: View {
                     ForEach(Array(items.enumerated()), id: \.element.id) { i, x in
                         Button { onPick(i) } label: {
                             HStack(spacing: 8) {
-                                Text("/" + x.name).font(.callout.weight(.medium).monospaced())
-                                if !x.arg.isEmpty { Text(x.arg).font(.caption.monospaced()).foregroundStyle(.secondary) }
-                                Text(x.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                                Spacer(minLength: 8)
-                                Text(x.tag).font(.caption2.weight(.medium)).foregroundStyle(.tertiary)
+                                if x.tag == "@" {
+                                    // @ 引用文件：图标 + 文件名 + 相对路径
+                                    Image(systemName: x.name.isEmpty ? "hourglass" : x.name.hasSuffix("/") ? "folder" : "doc").foregroundStyle(.secondary).frame(width: 16)
+                                    Text(x.detail).font(.callout.weight(.medium)).lineLimit(1)
+                                    Text(x.name).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                                    Spacer(minLength: 8)
+                                } else {
+                                    Text("/" + x.name).font(.callout.weight(.medium).monospaced())
+                                    if !x.arg.isEmpty { Text(x.arg).font(.caption.monospaced()).foregroundStyle(.secondary) }
+                                    Text(x.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                                    Spacer(minLength: 8)
+                                    Text(x.tag).font(.caption2.weight(.medium)).foregroundStyle(.tertiary)
+                                }
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)

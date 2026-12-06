@@ -77,8 +77,13 @@ struct PhoneAgentsChat: View {
                 Button("Review Changes", systemImage: "doc.badge.plus") { store.sheet = .review }
             }
             Button("Rename…", systemImage: "pencil") { store.renameCurrent() }
+            if conv.s.nativeID != nil {
+                Button("Fork", systemImage: "arrow.triangle.branch") { Task { await store.forkChat(conv) } }
+            }
             Button("Copy Last Reply", systemImage: "doc.on.doc") { Task { _ = await store.runCommand("/copy") } }
             Button("Export as Markdown", systemImage: "square.and.arrow.up") { store.exportMarkdown(conv) }
+            Button(AgentsNotifier.shared.enabled ? "Turn Off Notifications" : "Notify When Agents Finish",
+                   systemImage: AgentsNotifier.shared.enabled ? "bell.slash" : "bell") { Task { await AgentsNotifier.shared.toggle() } }
             Button("Close Conversation", systemImage: "xmark.circle") {
                 let id = conv.s.id
                 PhoneAgentsUI.shared.showDetail = false
@@ -307,6 +312,7 @@ struct PhoneAgentsComposer: View {
         let cmds = commandItems
         GlassEffectContainer(spacing: 10) {
             VStack(spacing: 8) {
+                if let c = store.conv { AgentsQueueBox(conv: c) }
                 if !cmds.isEmpty {
                     AgentsCommandPopup(items: cmds, selected: -1) { i in pick(cmds, i) }
                 }
@@ -359,6 +365,7 @@ struct PhoneAgentsComposer: View {
                 modelMenu
                 Spacer(minLength: 4)
                 contextRing
+                queueButton
                 sendButton
             }
         }
@@ -369,7 +376,7 @@ struct PhoneAgentsComposer: View {
     }
 
     private var placeholder: String {
-        store.conv?.s.status == "running" ? String(localized: "Send a follow-up…") : String(localized: "Ask anything, or describe a task…")
+        store.conv?.s.status == "running" ? String(localized: "Send adds it to this turn now · or queue it") : String(localized: "Ask anything, or describe a task…")
     }
 
     // MARK: 发送 / 停止（唯一的着色主操作）
@@ -392,6 +399,22 @@ struct PhoneAgentsComposer: View {
         .disabled(empty && !stop)
         .accessibilityLabel(stop ? "Stop" : "Send")
         .sensoryFeedback(.impact(weight: .light), trigger: store.conv?.s.id)
+    }
+
+    /// 运行中有内容：排到这一轮结束后再发（发送键是插进这一轮）
+    @ViewBuilder private var queueButton: some View {
+        let empty = store.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && store.attachments.isEmpty
+        if store.conv?.s.status == "running" && !empty {
+            Button { Task { await store.send(queue: true) } } label: {
+                Image(systemName: "text.line.last.and.arrowtriangle.forward")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 36, height: 36)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Queue for after this turn")
+        }
     }
 
     // MARK: 附件 / 模式 / 模型
@@ -533,13 +556,16 @@ struct PhoneAgentsComposer: View {
 
     private var commandItems: [Agents.SlashCommand] {
         let v = store.input
-        guard v.hasPrefix("/"), v != cmdDismissed, v.range(of: #"^/[\w:.-]*$"#, options: .regularExpression) != nil else { return [] }
+        guard v != cmdDismissed else { return [] }
+        if store.mentionToken() != nil { return store.mentionItems() }
+        guard v.hasPrefix("/"), v.range(of: #"^/[\w:.-]*$"#, options: .regularExpression) != nil else { return [] }
         return store.commandList(String(v.dropFirst()))
     }
 
     private func pick(_ items: [Agents.SlashCommand], _ i: Int) {
         guard items.indices.contains(i) else { return }
         let x = items[i]
+        if x.tag == "@" { store.pickMention(x.name); focused = true; return }
         store.input = "/" + x.name + (x.arg.isEmpty ? "" : " ")
         if x.arg.isEmpty { Task { await store.send() } } else { focused = true }
     }

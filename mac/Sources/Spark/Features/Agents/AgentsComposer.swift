@@ -175,6 +175,7 @@ struct AgentsComposer: View {
         let cmds = commandItems
         GlassEffectContainer(spacing: 10) {
             VStack(spacing: 8) {
+                if let c = store.conv { AgentsQueueBox(conv: c) }
                 if !cmds.isEmpty {
                     AgentsCommandPopup(items: cmds, selected: min(cmdSel, cmds.count - 1)) { i in pick(cmds, i, run: true) }
                 }
@@ -228,7 +229,7 @@ struct AgentsComposer: View {
     }
 
     private var placeholder: String {
-        store.conv?.s.status == "running" ? String(localized: "Send a follow-up — it's queued for the agent…") : store.curEngine == .antigravity ? String(localized: "Ask anything, @ to mention, / for actions") : store.curEngine == .codex ? String(localized: "Ask Codex anything") : String(localized: "Ask anything, or describe a task…")
+        store.conv?.s.status == "running" ? String(localized: "Return adds it to this turn now · Tab queues it for after this turn") : store.curEngine == .antigravity ? String(localized: "Ask anything, @ to mention files, / for actions") : store.curEngine == .codex ? String(localized: "Ask Codex anything") : String(localized: "Ask anything, or describe a task…")
     }
 
     // MARK: 发送 / 停止（唯一的着色主操作）
@@ -410,13 +411,16 @@ struct AgentsComposer: View {
 
     private var commandItems: [Agents.SlashCommand] {
         let v = store.input
-        guard v.hasPrefix("/"), v != cmdDismissed, v.range(of: #"^/[\w:.-]*$"#, options: .regularExpression) != nil else { return [] }
+        guard v != cmdDismissed else { return [] }
+        if store.mentionToken() != nil { return store.mentionItems() }
+        guard v.hasPrefix("/"), v.range(of: #"^/[\w:.-]*$"#, options: .regularExpression) != nil else { return [] }
         return store.commandList(String(v.dropFirst()))
     }
 
     private func pick(_ items: [Agents.SlashCommand], _ i: Int, run: Bool) {
         guard items.indices.contains(i) else { return }
         let x = items[i]
+        if x.tag == "@" { store.pickMention(x.name); return }
         store.input = "/" + x.name + (x.arg.isEmpty ? "" : " ")
         store.focusToken += 1
         if run && x.arg.isEmpty { Task { await store.send() } }
@@ -436,6 +440,10 @@ struct AgentsComposer: View {
         switch k {
         case .send:
             Task { await store.send() }
+            return true
+        case .tab where store.conv?.s.status == "running" && !(store.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && store.attachments.isEmpty):
+            // 运行中 Tab：排队，这一轮结束后再发
+            Task { await store.send(queue: true) }
             return true
         case .escape:
             return store.escapeInComposer()

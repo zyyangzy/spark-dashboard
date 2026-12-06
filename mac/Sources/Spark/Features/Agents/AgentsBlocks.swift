@@ -9,7 +9,7 @@ struct AgentsBlockView: View {
 
     var body: some View {
         switch block.kind {
-        case .user: AgentsUserBubble(text: block.text)
+        case .user: AgentsUserMessage(block: block, conv: conv)
         case .text: AgentsBlockMarkdown(block: block)
         case .think: AgentsThinkView(block: block)
         case .tools: AgentsToolGroup(block: block)

@@ -71,11 +71,13 @@ extension Agents {
             Mode(id: "default", title: "Ask Before Edits", detail: "Asks before changing files or running commands.", symbol: "checkmark.shield"),
             Mode(id: "acceptEdits", title: "Accept Edits", detail: "Edits files without asking; still asks before other commands.", symbol: "pencil"),
             Mode(id: "plan", title: "Plan Mode", detail: "Researches and proposes a plan. Doesn't change anything.", symbol: "list.bullet.clipboard"),
+            Mode(id: "auto", title: "Auto", detail: "A classifier checks each action and only asks when something looks risky.", symbol: "bolt"),
             Mode(id: "bypassPermissions", title: "Bypass Permissions", detail: "Runs everything without asking. Use only in a sandbox.", symbol: "exclamationmark.shield", danger: true),
         ]
         case .codex: [
             Mode(id: "read-only", title: "Read Only", detail: "Reads files and answers. Can't change anything.", symbol: "eye"),
             Mode(id: "auto", title: "Agent", detail: "Edits files in the folder; asks before commands that need more access.", symbol: "pencil"),
+            Mode(id: "auto-review", title: "Approve for Me", detail: "Like Agent, but Codex's reviewer decides on requests for more access instead of asking you.", symbol: "checkmark.seal"),
             Mode(id: "full-access", title: "Full Access", detail: "Edits and runs anything without asking, with network access.", symbol: "exclamationmark.shield", danger: true),
         ]
         case .opencode: [
@@ -133,6 +135,7 @@ extension Agents {
         case "high": "Thinks longer on hard problems."
         case "xhigh": "Even deeper reasoning; slower and uses more quota."
         case "max": "Maximum reasoning; slowest, uses the most quota."
+        case "ultra": "Max reasoning plus parallel subagents; for the hardest problems."
         default: ""
         }
     }
@@ -191,6 +194,8 @@ extension Agents {
         /// 会话用的账户（id）和它的配置目录（"" = 默认目录）
         var account: String?
         var acct: String?
+        var ephemeral = false
+        var fast = false
 
         init(_ j: AgentsJSON) {
             id = j["id"].string ?? ""
@@ -209,6 +214,8 @@ extension Agents {
             pending = j["pending"].int ?? 0
             account = j["account"].str
             acct = j["acct"].str
+            ephemeral = j["ephemeral"].truthy
+            fast = j["fast"].truthy
         }
 
         /// hello 事件里的字段覆盖到现有摘要
@@ -497,6 +504,11 @@ extension Agents {
         var status = ""
         var head = ""
         var open = false
+        /// 用户消息带的图片（会话所在机器上的路径）和只知道张数的图片（历史里内嵌的）
+        var images: [String] = []
+        var nImages = 0
+        /// 正在编辑后分叉重发
+        var editing = false
 
         init(id: Int, kind: BlockKind) {
             self.id = id
@@ -522,6 +534,11 @@ extension Agents {
         var cacheRead: Double?
         var cacheWrite: Double?
         var ctx: AgentsJSON = .null
+    }
+
+    struct QueuedMessage: Identifiable, Hashable {
+        let id: String
+        let text: String
     }
 
     struct SlashCommand: Identifiable, Hashable {
@@ -589,6 +606,9 @@ extension Agents {
         @ObservationIgnored private var nextID = 0
         /// Claude 原生命令列表（按机器缓存，新对话也能用）
         @ObservationIgnored var onClaudeCommands: (([SlashCommand]) -> Void)?
+        /// 排队的消息（服务器 spark_queue）：这一轮结束后按顺序发出
+        var queue: [QueuedMessage] = []
+        @ObservationIgnored var goal: String?
 
         init(_ s: Summary) {
             self.s = s
@@ -600,7 +620,7 @@ extension Agents {
             fileOrder = []; files = [:]; turnDiff = nil; usage = Usage(); lastUsage = .null; rate = .null; streamed = []
             pendingOrder = []; pending = [:]; model = s.model; info = Info(); sysStatus = nil; curMsg = nil
             tokenUsage = .null; costBase = 0; costLast = 0; ocT0 = nil; ocCost = 0; ocTokens = .null; ocErr = .null
-            acpCtx = nil; acpUsage = .null; acpCur = nil; acpIgnoreUser = false
+            acpCtx = nil; acpUsage = .null; acpCur = nil; acpIgnoreUser = false; queue = []
         }
 
         var pendingBlocks: [Block] { pendingOrder.compactMap { pending[$0] } }
@@ -620,6 +640,14 @@ extension Agents {
             if let key { blockByKey[key] = b }
             return b
         }
+
+        /// spark_user：用户消息（images = 直接交给模型看的图片路径）
+        func addUser(_ e: AgentsJSON) {
+            addBlock(.user, text: e["text"].str ?? "") { b in b.images = e["images"].array.compactMap { $0.str } }
+        }
+
+        /// 第几条用户消息（分叉时告诉服务器从哪条之前开始）
+        func userIndex(_ b: Block) -> Int { blocks.filter { $0.kind == .user }.firstIndex { $0 === b } ?? 0 }
 
         func toolGroup() -> Block {
             if let last = blocks.last, last.kind == .tools { return last }
@@ -713,6 +741,11 @@ extension Agents {
             case "spark_title": s.title = e["title"].str ?? s.title; return
             case "spark_model": s.model = e["model"].str; model = e["model"].str ?? model; return
             case "spark_effort": s.effort = e["effort"].str; return
+            case "spark_queue":
+                queue = e["items"].array.map { QueuedMessage(id: $0["id"].string ?? "", text: $0["text"].str ?? "") }
+                return
+            case "spark_fast": s.fast = e["on"].truthy; return
+            case "spark_goal": goal = e["objective"].str; return
             default: break
             }
             switch s.engine {
@@ -728,7 +761,7 @@ extension Agents {
         private func claudeEvent(_ e: AgentsJSON) {
             let ty = e["type"].str ?? ""
             let sub = e["subtype"].str
-            if ty == "spark_user" { addBlock(.user, text: e["text"].str ?? ""); return }
+            if ty == "spark_user" { addUser(e); return }
             if ty == "system" && sub == "init" {
 
                 model = e["model"].str ?? model
@@ -826,6 +859,14 @@ extension Agents {
             if ty == "user" {
                 let content = e["message"]["content"]
                 if let s = content.str { addBlock(.user, text: s); return }
+                let parts = content.array
+                if e["spark_history"].truthy, !parts.contains(where: { $0["type"].str == "tool_result" }),
+                   parts.contains(where: { $0["type"].str == "text" && !($0["text"].str ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                    addBlock(.user, text: parts.filter { $0["type"].str == "text" }.compactMap { $0["text"].str }.joined(separator: "\n")) { b in
+                        b.nImages = parts.filter { ["image", "document"].contains($0["type"].str ?? "") }.count
+                    }
+                    return
+                }
                 for x in content.array {
                     if x["type"].str == "tool_result" {
                         if let tl = tools[x["tool_use_id"].str ?? ""] {
@@ -904,8 +945,12 @@ extension Agents {
             switch type {
             case "userMessage":
                 if blockByKey["u" + id] == nil {
-                    let text = it["content"].array.map { x in x["text"].str ?? (x["path"].str.map { "[" + AgentsFmt.base($0) + "]" } ?? "") }.joined(separator: "\n")
-                    addBlock(.user, key: "u" + id, text: text)
+                    let parts = it["content"].array
+                    let text = parts.filter { $0["type"].str == "text" }.compactMap { $0["text"].str }.joined(separator: "\n")
+                    addBlock(.user, key: "u" + id, text: text) { b in
+                        b.images = parts.filter { $0["type"].str == "localImage" }.compactMap { $0["path"].str }
+                        b.nImages = parts.filter { $0["type"].str == "image" }.count
+                    }
                 }
                 return
             case "agentMessage":
@@ -995,7 +1040,7 @@ extension Agents {
             }
             if ty == "spark_permission_resolved" { resolvePending(e["request_id"].string ?? "", e["decision"].str); return }
             if ty == "spark_error" { addBlock(.err, text: e["message"].str ?? "Error"); return }
-            if ty == "spark_user" { addBlock(.user, text: e["text"].str ?? ""); return }
+            if ty == "spark_user" { addUser(e); return }
             guard let m = e["method"].str else { return }
             let p = e["params"]
             switch m {
@@ -1091,7 +1136,7 @@ extension Agents {
             let ty = e["type"].str ?? ""
             let d = e["data"]
             switch ty {
-            case "spark_user": addBlock(.user, text: e["text"].str ?? ""); return
+            case "spark_user": addUser(e); return
             case "spark_oc_session":
                 model = e["model"].str ?? model
                 info.session = e["id"].str; info.cwd = e["cwd"].str
@@ -1196,7 +1241,7 @@ extension Agents {
             switch e["type"].str ?? "" {
             case "spark_user":
                 closeChunk()
-                addBlock(.user, text: e["text"].str ?? "")
+                addUser(e)
                 acpIgnoreUser = true
             case "spark_acp_session":
                 info.session = e["sessionId"].str

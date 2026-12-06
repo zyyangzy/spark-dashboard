@@ -156,6 +156,8 @@ struct AgentsRootView: View {
             .divider,
             .init("New Project…") { AgentsProjects.shared.newProject = true },
             .init("Split…", disabled: row?.hid == nil) { if let row { store.openSplit(row) } },
+            .init("Fork Chat", disabled: c?.s.nativeID == nil) { if let c { Task { await store.forkChat(c) } } },
+            .init(AgentsNotifier.shared.enabled ? "Turn Off Notifications" : "Notify When Agents Finish…") { Task { await AgentsNotifier.shared.toggle() } },
         ]
         items += AgentsExtras.commands(store)
         items += [
@@ -474,6 +476,10 @@ struct AgentsListColumn: View {
 
         Divider()
         AgentsChatMenuItems(chat: c)
+        if let sid = c.sid, let cv = store.convs[sid], cv.s.nativeID != nil {
+            Button("Fork") { Task { await store.forkChat(cv) } }
+                .help("Copy this chat into a new one and continue there (this one stays as it is)")
+        }
         if c.hid != nil { Button("Rename…") { store.renameAll(c) } }
         if c.hid != nil && !c.active { Button("Archive") { Task { await store.archiveAll(c) } } }
         if let sid = c.sid { Button("Close Conversation") { Task { await store.close(sid) } } }
