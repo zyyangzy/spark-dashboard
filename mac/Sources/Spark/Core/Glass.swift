@@ -174,12 +174,20 @@ struct GlassSwitcher<ID: Hashable>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        // 先试全部显示名字；放不下（窄屏）就退回"图标 + 选中项名字"，不让整条被裁掉
+        ViewThatFits(in: .horizontal) {
+            if allTitles { row(titles: true) }
+            row(titles: false)
+        }
+    }
+
+    private func row(titles allTitles: Bool) -> some View {
         #if os(iOS)
         let inner = (height ?? 44) - 6
         #else
         let inner = (height ?? 36) - 6
         #endif
-        HStack(spacing: 2) {
+        return HStack(spacing: 2) {
             ForEach(items) { it in
                 let on = it.id == selected
                 Button { if it.enabled && !on { select(it.id) } } label: {
