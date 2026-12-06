@@ -1,30 +1,46 @@
 import SwiftUI
 
 /// Docker：容器 / 镜像 / 卷（对应网页版的 Docker 选项卡）。
-/// 视图切换在工具栏中间的分段控件里；每个列表是可排序的 Table；操作在右键菜单、工具栏和菜单栏里。
+/// 视图切换在页面顶部；每个列表是网页那样的行（行尾有常用操作），更多操作在右键菜单和菜单栏里。
 struct DockerRootView: View {
     @Environment(AppState.self) private var app
     @State private var store = DockerStore.shared
     @State private var ui = DockerUI()
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         @Bindable var ui = ui
-        // 和 Overview 同一种版式：居中、最大 1440 宽，列表放在一块平面玻璃卡片里；没有隔行底色，透出环境背景
-        content
-            .tableStyle(.inset(alternatesRowBackgrounds: false))
-            .scrollContentBackground(.hidden)
-            .padding(.vertical, 8)
-            .padding(.horizontal, 6)
-            .clipShape(.rect(cornerRadius: Radius.outer, style: .continuous))
-            .glassPane()
+        // 和网页同一种版式：顶部一行（左边视图切换，右边主操作），下面一块玻璃卡片：标题 + 卡片里的搜索框 + 行列表
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                PageControlRow {
+                    DockerTabSwitcher(tab: ui.tab) { t in withAnimation(.smooth(duration: 0.3)) { ui.tab = t } }
+                } trailing: {
+                    controls
+                }
+                PageCard(title: tabTitle, count: count) {
+                    InlineSearchField(prompt: String(localized: searchPrompt), text: $ui.search, focus: $searchFocused)
+                        .frame(maxWidth: 280)
+                } content: {
+                    content
+                    if ui.tab == .containers && !store.serversWithoutDocker.isEmpty {
+                        Label("Remote Docker isn't available on \(store.serversWithoutDocker.formatted(.list(type: .and))) (no Docker permission). Use a vLLM or Ollama remote deployment instead.", systemImage: "info.circle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                    }
+                }
+                if ui.tab == .images, let p = store.pull {
+                    DockerPullProgress(pull: p) { store.pull = nil }.cardBackground()
+                }
+            }
             .frame(maxWidth: Spark.maxContentWidth)
             .padding(Spark.pagePadding)
             .frame(maxWidth: .infinity)
-            .noTableGrid()
+        }
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .navigationTitle("Docker")
             .navigationSubtitle(subtitle)
-            .searchable(text: $ui.search, placement: .toolbar, prompt: searchPrompt)
-            .toolbar { toolbar }
             .focusedSceneValue(\.pageCommands, commands)
             .task(id: ui.tab) {
                 // 页面可见时自动刷新（离开页面时 task 自动取消）
@@ -55,7 +71,23 @@ struct DockerRootView: View {
         }
     }
 
-    private var searchPrompt: LocalizedStringKey {
+    private var tabTitle: String {
+        switch ui.tab {
+        case .containers: String(localized: "Containers")
+        case .images: String(localized: "Images")
+        case .volumes: String(localized: "Volumes")
+        }
+    }
+
+    private var count: Int? {
+        switch ui.tab {
+        case .containers: store.containers.count
+        case .images: store.images.count
+        case .volumes: store.volumes.count
+        }
+    }
+
+    private var searchPrompt: String.LocalizationValue {
         switch ui.tab {
         case .containers: "Search Containers"
         case .images: "Search Images"
@@ -101,69 +133,31 @@ struct DockerRootView: View {
         }
     }
 
-    // MARK: 工具栏
+    // MARK: 顶部一行右边的操作
 
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            DockerTabSwitcher(tab: ui.tab) { t in withAnimation(.smooth(duration: 0.3)) { ui.tab = t } }
-        }
-        .sharedBackgroundVisibility(.hidden)
-
-        switch ui.tab {
-        case .containers:
-            let sel = selectedContainers
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { store.containerAction("start", sel.filter { !$0.isRunning }) } label: { Label("Start", systemImage: "play.fill") }
-                    .help("Start the selected containers")
-                    .disabled(!sel.contains { !$0.isRunning })
-                Button { ui.confirm = .stop(sel.filter(\.isRunning)) } label: { Label("Stop", systemImage: "stop.fill") }
-                    .help("Stop the selected containers")
-                    .disabled(!sel.contains(where: \.isRunning))
-                Button { store.containerAction("restart", sel.filter(\.isRunning)) } label: { Label("Restart", systemImage: "arrow.triangle.2.circlepath") }
-                    .help("Restart the selected containers")
-                    .disabled(!sel.contains(where: \.isRunning))
+    @ViewBuilder private var controls: some View {
+        HStack(spacing: 8) {
+            Button { Task { await store.load(ui.tab) } } label: {
+                Image(systemName: "arrow.clockwise").frame(width: 16)
             }
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { ui.logs = sel.first } label: { Label("Show Logs", systemImage: "text.alignleft") }
-                    .help("Show the logs of the selected container")
-                    .disabled(sel.count != 1)
-                Button { ui.confirm = .removeContainers(sel) } label: { Label("Remove", systemImage: "trash") }
-                    .help("Remove the selected containers")
-                    .disabled(sel.isEmpty)
-            }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-            ToolbarItem(placement: .primaryAction) {
+            .buttonStyle(.pill)
+            .help("Refresh")
+            .accessibilityLabel("Refresh")
+            switch ui.tab {
+            case .containers:
                 Button { ui.run() } label: { Label("Run Container…", systemImage: "plus") }
-                    .labelStyle(.titleAndIcon)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.pillProminent)
                     .help("Create and start a new container")
-            }
-        case .images:
-            let sel = selectedImages
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { ui.run(image: sel.first.map(\.displayName) ?? "") } label: { Label("Run Container", systemImage: "play") }
-                    .help("Run a new container from the selected image")
-                    .disabled(sel.count != 1 || sel.first?.tags.isEmpty != false)
-                Button { ui.confirm = .removeImages(sel) } label: { Label("Delete", systemImage: "trash") }
-                    .help("Delete the selected images")
-                    .disabled(sel.isEmpty)
-                Button { ui.confirm = .prune } label: { Label("Remove Dangling Images", systemImage: "eraser") }
+            case .images:
+                Button { ui.confirm = .prune } label: { Label("Remove Dangling", systemImage: "eraser") }
+                    .buttonStyle(.pill)
                     .help("Remove untagged images that no container uses")
-            }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-            ToolbarItem(placement: .primaryAction) {
                 Button { ui.showPull = true } label: { Label("Pull Image…", systemImage: "arrow.down") }
-                    .labelStyle(.titleAndIcon)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.pillProminent)
                     .help("Download an image from a registry")
                     .disabled(store.pulling)
-            }
-        case .volumes:
-            let sel = selectedVolumes
-            ToolbarItem(placement: .primaryAction) {
-                Button { ui.confirm = .removeVolumes(sel) } label: { Label("Delete", systemImage: "trash") }
-                    .help("Delete the selected volumes")
-                    .disabled(sel.isEmpty)
+            case .volumes:
+                EmptyView()
             }
         }
     }
@@ -175,6 +169,8 @@ struct DockerRootView: View {
             .init("Show Containers", key: "1", modifiers: [.command, .option]) { ui.tab = .containers },
             .init("Show Images", key: "2", modifiers: [.command, .option]) { ui.tab = .images },
             .init("Show Volumes", key: "3", modifiers: [.command, .option]) { ui.tab = .volumes },
+            .divider,
+            .init("Search", key: "f") { searchFocused = true },
         ]
         switch ui.tab {
         case .containers:

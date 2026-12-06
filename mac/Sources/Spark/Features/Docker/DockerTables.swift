@@ -16,52 +16,63 @@ struct DockerContainersTable: View {
     }
 
     var body: some View {
-        Table(rows, selection: $ui.containerSelection, sortOrder: $sortOrder) {
-            TableColumn("Name", value: \.name) { c in
-                Text(c.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(c.name)
-            }
-            .width(min: 140, ideal: 230)
-            TableColumn("ID", value: \.id) { c in
-                Text(c.id).font(.body.monospaced()).foregroundStyle(.secondary)
-            }
-            .width(min: 70, ideal: 110)
-            TableColumn("Image", value: \.image) { c in
-                Text(c.image).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(c.image)
-            }
-            .width(min: 120, ideal: 250)
-            TableColumn("Status", value: \.state) { c in
-                StatusLabel(text: c.status, state: c.statusState).lineLimit(1).help(c.status)
-            }
-            .width(min: 110, ideal: 180)
-            TableColumn("Ports", value: \.portSortKey) { c in
-                DockerPortLinks(container: c)
-            }
-            .width(min: 60, ideal: 110)
-            TableColumn("Created", value: \.created) { c in
-                Text(c.createdDate, format: .dateTime.year().month(.abbreviated).day()).foregroundStyle(.secondary)
-            }
-            .width(min: 80, ideal: 110)
-        }
-        .contextMenu(forSelectionType: DockerContainer.ID.self) { ids in
-            DockerContainerMenu(items: store.containers.filter { ids.contains($0.id) }, store: store, ui: ui)
-        } primaryAction: { ids in
-            if ids.count == 1, let c = store.containers.first(where: { ids.contains($0.id) }) { ui.logs = c }
-        }
-        .overlay { DockerEmptyState(store: store, tab: .containers, isEmpty: rows.isEmpty, searching: !ui.search.isEmpty) }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !store.serversWithoutDocker.isEmpty {
-                VStack(spacing: 0) {
-                    Divider()
-                    Label("Remote Docker isn't available on \(store.serversWithoutDocker.formatted(.list(type: .and))) (no Docker permission). Use a vLLM or Ollama remote deployment instead.", systemImage: "info.circle")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
+        if rows.isEmpty {
+            DockerEmptyState(store: store, tab: .containers, isEmpty: true, searching: !ui.search.isEmpty)
+        } else {
+            RowList(items: rows) { c in
+                DockerSelectableRow(id: c.id, selection: $ui.containerSelection, onDoubleClick: { ui.logs = c }) {
+                    HStack(spacing: 14) {
+                        StatusDot(state: c.isRunning ? .ok : c.statusState == .bad ? .bad : .off)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(c.name).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle).help(c.name)
+                            HStack(spacing: 10) {
+                                Text(c.image).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle).help(c.image)
+                                Text(c.id).font(.callout.monospaced()).foregroundStyle(.tertiary)
+                            }
+                            .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 12)
+                        Text(c.status).font(.callout).foregroundStyle(c.statusState == .bad ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                            .lineLimit(1).frame(width: 190, alignment: .leading).help(c.status)
+                        DockerPortLinks(container: c).frame(width: 110, alignment: .leading)
+                        HStack(spacing: 6) {
+                            if c.isRunning {
+                                Button("Stop") { ui.confirm = .stop([c]) }.buttonStyle(.pill)
+                                Button("Restart") { store.containerAction("restart", [c]) }.buttonStyle(.pill)
+                            } else {
+                                Button("Start") { store.containerAction("start", [c]) }.buttonStyle(.pill)
+                            }
+                            Button("Logs") { ui.logs = c }.buttonStyle(.pill)
+                            Button("Remove") { ui.confirm = .removeContainers([c]) }.buttonStyle(.pillQuiet)
+                        }
+                        .frame(width: 280, alignment: .trailing)
+                    }
                 }
-                .background(.bar)
+                .contextMenu {
+                    let ids = ui.containerSelection.contains(c.id) ? ui.containerSelection : [c.id]
+                    DockerContainerMenu(items: store.containers.filter { ids.contains($0.id) }, store: store, ui: ui)
+                }
             }
         }
+    }
+}
+
+/// 可选中的行：单击选中（⌘ 单击多选），双击执行主操作；菜单栏里的命令作用于选中的行
+struct DockerSelectableRow<Content: View>: View {
+    let id: String
+    @Binding var selection: Set<String>
+    var onDoubleClick: (() -> Void)? = nil
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ListRow(selected: selection.contains(id), onDoubleClick: onDoubleClick) { content }
+            .onTapGesture {
+                if NSEvent.modifierFlags.contains(.command) {
+                    if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
+                } else {
+                    selection = selection == [id] ? [] : [id]
+                }
+            }
     }
 }
 
@@ -81,15 +92,17 @@ struct DockerPortLinks: View {
                 } label: {
                     Text(verbatim: ":\(p)").monospacedDigit()
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.pill)
+                .menuIndicator(.hidden)
                 .fixedSize()
                 .foregroundStyle(container.isRunning ? .primary : .secondary)
                 .help("Port \(String(p)) on the Spark (localhost only)")
             }
             if let u = DockerAPI.webURL(for: container) {
-                Button("Open", systemImage: "arrow.up.right.square") { openURL(u) }
+                Button("Open", systemImage: "arrow.up.right") { openURL(u) }
                     .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.pill)
                     .help("Open Open WebUI in your browser")
             }
         }
@@ -152,54 +165,42 @@ struct DockerImagesTable: View {
     }
 
     var body: some View {
-        Table(rows, selection: $ui.imageSelection, sortOrder: $sortOrder) {
-            TableColumn("Image", value: \.displayName) { i in
-                HStack(spacing: 6) {
-                    Text(i.allTags).fontWeight(i.tags.isEmpty ? .regular : .medium)
-                        .foregroundStyle(i.tags.isEmpty ? .secondary : .primary)
-                        .lineLimit(1).truncationMode(.middle).help(i.tags.joined(separator: "\n"))
+        if rows.isEmpty {
+            DockerEmptyState(store: store, tab: .images, isEmpty: true, searching: !ui.search.isEmpty)
+        } else {
+            RowList(items: rows) { i in
+                DockerSelectableRow(id: i.id, selection: $ui.imageSelection, onDoubleClick: { if !i.tags.isEmpty { ui.run(image: i.displayName) } }) {
+                    HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(i.allTags).font(.system(size: 14, weight: i.tags.isEmpty ? .regular : .semibold))
+                                    .foregroundStyle(i.tags.isEmpty ? .secondary : .primary)
+                                    .lineLimit(1).truncationMode(.middle).help(i.tags.joined(separator: "\n"))
+                                if i.used { TagChip(text: String(localized: "In Use"), tint: .green) }
+                            }
+                            Text(i.id).font(.callout.monospaced()).foregroundStyle(.tertiary)
+                        }
+                        Spacer(minLength: 12)
+                        Text(Int64(i.size).formatted(.byteCount(style: .file))).monospacedDigit().foregroundStyle(.secondary)
+                            .frame(width: 90, alignment: .trailing)
+                        Text(i.createdDate, format: .dateTime.year().month(.abbreviated).day()).foregroundStyle(.secondary)
+                            .frame(width: 110, alignment: .leading)
+                        HStack(spacing: 6) {
+                            Button("Run…") { ui.run(image: i.displayName) }.buttonStyle(.pill).disabled(i.tags.isEmpty)
+                            Button("Delete") { ui.confirm = .removeImages([i]) }.buttonStyle(.pillQuiet)
+                        }
+                        .frame(width: 150, alignment: .trailing)
+                    }
+                }
+                .contextMenu {
+                    Button("Run Container…") { ui.run(image: i.displayName) }.disabled(i.tags.isEmpty)
+                    Divider()
+                    Button("Copy Name") { DockerPasteboard.copy(i.displayName) }.disabled(i.tags.isEmpty)
+                    Button("Copy ID") { DockerPasteboard.copy(i.fullId ?? i.id) }
+                    Divider()
+                    Button("Delete…", role: .destructive) { ui.confirm = .removeImages([i]) }
                 }
             }
-            .width(min: 200, ideal: 420)
-            TableColumn("In Use", value: \.usedRank) { i in
-                if i.used { Text("In Use").foregroundStyle(.green) } else { Text("–").foregroundStyle(.tertiary) }
-            }
-            .width(min: 50, ideal: 70)
-            TableColumn("ID", value: \.id) { i in
-                Text(i.id).font(.body.monospaced()).foregroundStyle(.secondary)
-            }
-            .width(min: 70, ideal: 110)
-            TableColumn("Size", value: \.size) { i in
-                Text(Int64(i.size).formatted(.byteCount(style: .file))).monospacedDigit()
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .width(min: 60, ideal: 90)
-            TableColumn("Created", value: \.created) { i in
-                Text(i.createdDate, format: .dateTime.year().month(.abbreviated).day()).foregroundStyle(.secondary)
-            }
-            .width(min: 80, ideal: 110)
-        }
-        .contextMenu(forSelectionType: DockerImage.ID.self) { ids in
-            let items = store.images.filter { ids.contains($0.id) }
-            if items.count == 1 {
-                Button("Run Container…") { ui.run(image: items[0].displayName) }.disabled(items[0].tags.isEmpty)
-                Divider()
-                Button("Copy Name") { DockerPasteboard.copy(items[0].displayName) }.disabled(items[0].tags.isEmpty)
-                Button("Copy ID") { DockerPasteboard.copy(items[0].fullId ?? items[0].id) }
-                Divider()
-            }
-            if !items.isEmpty {
-                Button("Delete…", role: .destructive) { ui.confirm = .removeImages(items) }
-            } else {
-                Button("Pull Image…") { ui.showPull = true }.disabled(store.pulling)
-                Button("Remove Dangling Images…") { ui.confirm = .prune }
-            }
-        } primaryAction: { ids in
-            if ids.count == 1, let i = store.images.first(where: { ids.contains($0.id) }), !i.tags.isEmpty { ui.run(image: i.displayName) }
-        }
-        .overlay { DockerEmptyState(store: store, tab: .images, isEmpty: rows.isEmpty, searching: !ui.search.isEmpty) }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let p = store.pull { DockerPullProgress(pull: p) { store.pull = nil } }
         }
     }
 }
@@ -211,7 +212,6 @@ struct DockerPullProgress: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Divider()
             HStack(spacing: 12) {
                 Image(systemName: pull.error != nil ? "exclamationmark.triangle.fill" : pull.done ? "checkmark.circle.fill" : "arrow.down.circle")
                     .foregroundStyle(pull.error != nil ? Color.red : pull.done ? Color.green : Color.accentColor)
@@ -240,10 +240,9 @@ struct DockerPullProgress: View {
                 }
             }
             .controlSize(.small)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
         }
-        .background(.bar)
     }
 }
 
@@ -261,40 +260,37 @@ struct DockerVolumesTable: View {
     }
 
     var body: some View {
-        Table(rows, selection: $ui.volumeSelection, sortOrder: $sortOrder) {
-            TableColumn("Name", value: \.name) { v in
-                Text(v.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(v.name)
-            }
-            .width(min: 140, ideal: 260)
-            TableColumn("Driver", value: \.driverText) { v in
-                Text(v.driverText).foregroundStyle(.secondary)
-            }
-            .width(min: 50, ideal: 70)
-            TableColumn("Location", value: \.mountText) { v in
-                Text(v.mountText).font(.body.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(v.mountText)
-            }
-            .width(min: 160, ideal: 420)
-            TableColumn("Created", value: \.createdSortKey) { v in
-                if let d = v.createdDate {
-                    Text(d, format: .dateTime.year().month(.abbreviated).day()).foregroundStyle(.secondary)
-                } else {
-                    Text("–").foregroundStyle(.tertiary)
+        if rows.isEmpty {
+            DockerEmptyState(store: store, tab: .volumes, isEmpty: true, searching: !ui.search.isEmpty)
+        } else {
+            RowList(items: rows) { v in
+                DockerSelectableRow(id: v.id, selection: $ui.volumeSelection) {
+                    HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(v.name).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle).help(v.name)
+                                TagChip(text: v.driverText)
+                            }
+                            Text(v.mountText).font(.callout.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(v.mountText)
+                        }
+                        Spacer(minLength: 12)
+                        Group {
+                            if let d = v.createdDate {
+                                Text(d, format: .dateTime.year().month(.abbreviated).day())
+                            } else { Text("–") }
+                        }
+                        .foregroundStyle(.secondary).frame(width: 110, alignment: .leading)
+                        Button("Delete") { ui.confirm = .removeVolumes([v]) }.buttonStyle(.pillQuiet)
+                    }
+                }
+                .contextMenu {
+                    Button("Copy Name") { DockerPasteboard.copy(v.name) }
+                    Button("Copy Location") { DockerPasteboard.copy(v.mountText) }
+                    Divider()
+                    Button("Delete…", role: .destructive) { ui.confirm = .removeVolumes([v]) }
                 }
             }
-            .width(min: 80, ideal: 110)
         }
-        .contextMenu(forSelectionType: DockerVolume.ID.self) { ids in
-            let items = store.volumes.filter { ids.contains($0.id) }
-            if items.count == 1 {
-                Button("Copy Name") { DockerPasteboard.copy(items[0].name) }
-                Button("Copy Location") { DockerPasteboard.copy(items[0].mountText) }
-                Divider()
-            }
-            if !items.isEmpty {
-                Button("Delete…", role: .destructive) { ui.confirm = .removeVolumes(items) }
-            }
-        }
-        .overlay { DockerEmptyState(store: store, tab: .volumes, isEmpty: rows.isEmpty, searching: !ui.search.isEmpty) }
     }
 }
 

@@ -1,95 +1,11 @@
 import SwiftUI
 
-// MARK: - 页面分区：一块平面玻璃卡片，标题在卡片里（和 Overview 的卡片一样），表格直接放在卡片上
+// MARK: - 页面分区：一块平面玻璃卡片（共用 PageCard），里面是网页版那种行列表，不用表格
 
-struct ModelsSection<Content: View, Accessory: View>: View {
-    let title: String
-    var count: Int? = nil
-    var footer: String? = nil
-    @ViewBuilder var accessory: Accessory
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(.headline)
-                if let count, count > 0 {
-                    Badge(text: "\(count)")
-                }
-                Spacer(minLength: 8)
-                accessory
-            }
-            .padding(.horizontal, 6)
-            content
-            if let footer {
-                Text(.init(footer))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 6)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardBackground()
-    }
-}
-
-extension ModelsSection where Accessory == EmptyView {
-    init(title: String, count: Int? = nil, footer: String? = nil, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.count = count
-        self.footer = footer
-        self.accessory = EmptyView()
-        self.content = content()
-    }
-}
-
-/// 页面里的表格：按行数定高（最多 maxRows 行，超出在表格内滚动），空表显示提示
-struct ModelsTableBox<T: View>: View {
-    let rows: Int
-    var maxRows = 10
-    var empty: String
-    @ViewBuilder var table: T
-
-    static var rowHeight: CGFloat { 28 }
-    static var headerHeight: CGFloat { 28 }
-
-    var body: some View {
-        let shown = max(rows == 0 ? 2 : rows, 1)
-        table
-            .tableStyle(.inset(alternatesRowBackgrounds: false))   // 不要隔行底色和分割线：行之间只靠留白
-            .scrollContentBackground(.hidden)
-            .scrollDisabled(rows <= maxRows)
-            .frame(height: Self.headerHeight + CGFloat(min(shown, maxRows)) * Self.rowHeight + 10)
-            .overlay {
-                if rows == 0 {
-                    Text(empty).font(.callout).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, Self.headerHeight)
-                        .padding(.horizontal)
-                }
-            }
-    }
-}
+typealias ModelsSection = PageCard
 
 /// 行尾"更多"菜单（…）
-struct ModelsMoreMenu<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        Menu {
-            content
-        } label: {
-            Image(systemName: "ellipsis.circle")
-                .accessibilityLabel("More")
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("More Actions")
-    }
-}
+typealias ModelsMoreMenu = RowMoreMenu
 
 /// 页面内的提示条（引擎未下载、Ollama 卡住等）
 struct ModelsCallout<Actions: View>: View {
@@ -186,24 +102,21 @@ struct ModelsJobsSection: View {
 
     var body: some View {
         let rows = store.jobs.sorted(using: sort)
-        ModelsSection(title: "Downloads", count: store.jobs.filter(\.isActive).count) {
-            ModelsTableBox(rows: rows.count, maxRows: 5, empty: "") {
-                Table(rows, sortOrder: $sort) {
-                    TableColumn("Name", value: \.name) { j in
-                        Text(j.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(j.name)
+        ModelsSection(title: "Downloads", symbol: "arrow.down.circle", count: store.jobs.filter(\.isActive).count) {
+            RowList(items: rows) { j in
+                ListRow {
+                    HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text(j.name).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle).help(j.name)
+                                TagChip(text: j.kindTitle)
+                            }
+                            progress(j)
+                        }
+                        Spacer(minLength: 12)
+                        status(j).frame(width: 190, alignment: .leading)
+                        actions(j).frame(minWidth: 120, alignment: .trailing)
                     }
-                    .width(min: 160, ideal: 260)
-                    TableColumn("Source", value: \.kindTitle) { j in
-                        Text(j.kindTitle).foregroundStyle(.secondary)
-                    }
-                    .width(min: 70, ideal: 100, max: 130)
-                    TableColumn("Progress", value: \.fractionValue) { j in progress(j) }
-                        .width(min: 180, ideal: 280)
-                    TableColumn("Status", value: \.status) { j in status(j) }
-                        .width(min: 110, ideal: 180)
-                    TableColumn("") { j in actions(j) }
-                        .width(min: 90, ideal: 110, max: 140)
-                        .alignment(.trailing)
                 }
             }
         }
@@ -212,7 +125,7 @@ struct ModelsJobsSection: View {
     @ViewBuilder private func progress(_ j: ModelsJob) -> some View {
         HStack(spacing: 8) {
             if let f = j.fraction, j.status != "done" {
-                ProgressView(value: f).controlSize(.small).frame(minWidth: 60)
+                ProgressView(value: f).controlSize(.small).frame(width: 220)
                 Text("\(ModelsFmt.size(j.completed)) / \(ModelsFmt.size(j.total)) · \(f.formatted(.percent.precision(.fractionLength(0))))")
                     .font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             } else if j.isActive {
@@ -258,12 +171,12 @@ struct ModelsJobsSection: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
                     .help("Remove from List")
                     .accessibilityLabel("Remove from List")
                 }
             }
-            .controlSize(.small).buttonStyle(.bordered)
+            .buttonStyle(.pill)
         }
     }
 }
@@ -274,50 +187,35 @@ struct ModelsRemoteSection: View {
     @Bindable var store: ModelsStore
     let engine: String
     @State private var sort = [KeyPathComparator(\ModelsRemote.model)]
-    @State private var selection: Set<String> = []
-
     var body: some View {
         let rows = store.remote(for: engine).sorted(using: sort)
-        ModelsSection(title: "Running on Servers", count: rows.count) {
-            ModelsTableBox(rows: rows.count, maxRows: 6, empty: "Nothing deployed on servers yet") {
-                Table(rows, selection: $selection, sortOrder: $sort) {
-                    TableColumn("Model", value: \.model) { r in
-                        Text(r.model).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help("\(r.model)\n\(r.dir ?? "")")
-                    }
-                    .width(min: 160, ideal: 280)
-                    TableColumn("Server", value: \.server) { r in
-                        Text(r.server).lineLimit(1).foregroundStyle(.secondary)
-                    }
-                    .width(min: 80, ideal: 140)
-                    TableColumn("GPUs", value: \.gpuText) { r in
-                        Text(r.gpuText).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    .width(min: 40, ideal: 60, max: 90)
-                    TableColumn("Endpoint") { r in
-                        Text(r.endpoint).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
-                            .help("Forwarded from \(r.server):\(r.rport.map(String.init) ?? "–")")
-                    }
-                    .width(min: 150, ideal: 220)
-                    TableColumn("Status", value: \.stateText) { r in ModelsRemoteStatus(r: r) }
-                        .width(min: 100, ideal: 170)
-                    TableColumn("") { r in
+        ModelsSection(title: "Running on Servers", symbol: "server.rack", count: rows.count) {
+            RowList(items: rows, empty: "Nothing deployed on servers yet") { r in
+                ListRow(onDoubleClick: { store.sheet = .logs(.remote(id: r.id)) }) {
+                    HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(r.model).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle).help("\(r.model)\n\(r.dir ?? "")")
+                            HStack(spacing: 12) {
+                                MetaItem(symbol: "server.rack", text: r.server)
+                                MetaItem(symbol: "cpu", text: "GPU " + r.gpuText)
+                                Text(r.endpoint).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                                    .help("Forwarded from \(r.server):\(r.rport.map(String.init) ?? "–")")
+                            }
+                            .font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 12)
+                        ModelsRemoteStatus(r: r).frame(width: 170, alignment: .leading)
                         HStack(spacing: 6) {
                             Button(r.isStopped ? "Start" : "Stop") { store.remoteAction(r, r.isStopped ? "start" : "stop") }
+                                .buttonStyle(.pill)
                             ModelsMoreMenu { menu(r) }
                         }
-                        .controlSize(.small).buttonStyle(.bordered)
                     }
-                    .width(min: 90, ideal: 100, max: 120)
-                    .alignment(.trailing)
                 }
-                .contextMenu(forSelectionType: String.self) { ids in
-                    if let r = rows.first(where: { ids.contains($0.id) }) {
-                        Button(r.isStopped ? "Start" : "Stop") { store.remoteAction(r, r.isStopped ? "start" : "stop") }
-                        Divider()
-                        menu(r)
-                    }
-                } primaryAction: { ids in
-                    if let id = ids.first { store.sheet = .logs(.remote(id: id)) }
+                .contextMenu {
+                    Button(r.isStopped ? "Start" : "Stop") { store.remoteAction(r, r.isStopped ? "start" : "stop") }
+                    Divider()
+                    menu(r)
                 }
             }
         }

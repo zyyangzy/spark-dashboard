@@ -3,6 +3,7 @@ import SwiftUI
 /// TensorFold：引擎镜像、部署、兼容的本地检查点、搜索兼容检查点
 struct ModelsTensorFoldPane: View {
     @Bindable var store: ModelsStore
+    var searchFocus: FocusState<Bool>.Binding? = nil
 
     var body: some View {
         if let st = store.tf, st.present != true {
@@ -25,7 +26,7 @@ struct ModelsTensorFoldPane: View {
         ModelsLocalSection(store: store, rows: store.tfLocal, tensorFold: true, title: "Downloaded Checkpoints",
                            empty: "No compatible checkpoint downloaded yet — see below")
 
-        ModelsHFDiscover(store: store, engine: .tensorfold)
+        ModelsHFDiscover(store: store, engine: .tensorfold, searchFocus: searchFocus)
     }
 
     private var remoteNote: String {

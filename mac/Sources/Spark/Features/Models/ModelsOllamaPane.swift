@@ -3,9 +3,9 @@ import SwiftUI
 /// Ollama：已安装的模型、服务器上的 Ollama 部署、在 ollama.com 上发现模型
 struct ModelsOllamaPane: View {
     @Bindable var store: ModelsStore
+    var searchFocus: FocusState<Bool>.Binding? = nil
     @Environment(\.openURL) private var openURL
     @State private var sort = [KeyPathComparator(\ModelsOllamaModel.name)]
-    @State private var selection: Set<String> = []
 
     var body: some View {
         if let s = store.ollamaStuck {
@@ -21,68 +21,55 @@ struct ModelsOllamaPane: View {
             ModelsRemoteSection(store: store, engine: "ollama")
         }
 
-        ModelsOllamaDiscover(store: store)
+        ModelsOllamaDiscover(store: store, searchFocus: searchFocus).id("search")
     }
 
     private var installed: some View {
         let rows = store.ollama.sorted(using: sort)
         let loaded = store.ollama.filter(\.isLoaded).count
-        return ModelsSection(title: "Installed", count: rows.count) {
+        return ModelsSection(title: "Installed", symbol: "internaldrive", count: rows.count) {
             if loaded > 0 {
                 Text("\(loaded) Loaded").font(.callout).foregroundStyle(.secondary)
             }
         } content: {
-            ModelsTableBox(rows: rows.count, empty: store.ollamaError ?? (store.ollamaLoaded ? "No models yet — search ollama.com below to download one" : "Loading…")) {
-                Table(rows, selection: $selection, sortOrder: $sort) {
-                    TableColumn("Model", value: \.name) { m in
-                        Text(m.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(m.name)
-                    }
-                    .width(min: 160, ideal: 260)
-                    TableColumn("Family", value: \.familyText) { m in
-                        Text(m.family ?? "–").foregroundStyle(.secondary)
-                    }
-                    .width(min: 60, ideal: 90)
-                    TableColumn("Parameters", value: \.paramsText) { m in
-                        Text(m.params ?? "–").monospacedDigit()
-                    }
-                    .width(min: 60, ideal: 90)
-                    TableColumn("Quantization", value: \.quantText) { m in
-                        Text(m.quant ?? "–").font(.callout.monospaced()).foregroundStyle(.secondary)
-                    }
-                    .width(min: 70, ideal: 100)
-                    TableColumn("Size", value: \.sizeValue) { m in
-                        Text(ModelsFmt.size(m.size)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                    .width(min: 60, ideal: 80)
-                    TableColumn("Status", value: \.loadedRank) { m in
-                        if store.busyOllama.contains(m.name) {
-                            HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Working…").foregroundStyle(.secondary) }.font(.callout)
-                        } else if m.isLoaded {
-                            StatusLabel(text: "Loaded", state: .ok)
-                        } else {
-                            StatusLabel(text: "Not Loaded", state: .off)
+            RowList(items: rows, empty: store.ollamaError ?? (store.ollamaLoaded ? "No models yet — search ollama.com below to download one" : "Loading…")) { m in
+                ListRow(onDoubleClick: { chat(m.name) }) {
+                    HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text(m.name).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle).help(m.name)
+                                if let f = m.family { TagChip(text: f) }
+                            }
+                            HStack(spacing: 12) {
+                                if let p = m.params { Text(p) }
+                                if let q = m.quant { Text(q).font(.callout.monospaced()) }
+                            }
+                            .font(.callout).foregroundStyle(.secondary)
                         }
-                    }
-                    .width(min: 90, ideal: 110)
-                    TableColumn("") { m in
+                        Spacer(minLength: 12)
+                        Text(ModelsFmt.size(m.size)).monospacedDigit().foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
+                        Group {
+                            if store.busyOllama.contains(m.name) {
+                                HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Working…").foregroundStyle(.secondary) }.font(.callout)
+                            } else if m.isLoaded {
+                                StatusLabel(text: "Loaded", state: .ok)
+                            } else {
+                                StatusLabel(text: "Not Loaded", state: .off)
+                            }
+                        }
+                        .frame(width: 110, alignment: .leading)
                         HStack(spacing: 6) {
                             Button(m.isLoaded ? "Unload" : "Load") { toggle(m) }
+                                .buttonStyle(.pill)
                                 .disabled(store.busyOllama.contains(m.name))
                             ModelsMoreMenu { menu(m) }
                         }
-                        .controlSize(.small).buttonStyle(.bordered)
                     }
-                    .width(min: 100, ideal: 110, max: 130)
-                    .alignment(.trailing)
                 }
-                .contextMenu(forSelectionType: String.self) { ids in
-                    if let m = store.ollama.first(where: { ids.contains($0.name) }) {
-                        Button(m.isLoaded ? "Unload" : "Load") { toggle(m) }
-                        Divider()
-                        menu(m)
-                    }
-                } primaryAction: { ids in
-                    if let m = store.ollama.first(where: { ids.contains($0.name) }) { chat(m.name) }
+                .contextMenu {
+                    Button(m.isLoaded ? "Unload" : "Load") { toggle(m) }
+                    Divider()
+                    menu(m)
                 }
             }
         }
@@ -107,76 +94,63 @@ struct ModelsOllamaPane: View {
 /// ollama.com 搜索结果（工具栏的搜索框驱动；空搜索显示热门）
 struct ModelsOllamaDiscover: View {
     @Bindable var store: ModelsStore
+    var searchFocus: FocusState<Bool>.Binding? = nil
     @Environment(\.openURL) private var openURL
-    @State private var sort: [KeyPathComparator<ModelsOllamaResult>] = []
-    @State private var selection: Set<String> = []
 
     var body: some View {
-        let rows = store.ollamaResults.sorted(using: sort)
-        let q = store.query(.ollama)
-        ModelsSection(title: q.isEmpty ? "Popular on ollama.com" : "Results on ollama.com") {
-            if store.searching.contains(.ollama) { ProgressView().controlSize(.small) }
-            Link(destination: URL(string: "https://ollama.com/search")!) {
-                Label("ollama.com", systemImage: "arrow.up.right.square")
-            }
-            .font(.callout)
+        let rows = store.ollamaResults
+        let installed = store.installedOllama
+        ModelsSection(title: "Search ollama.com", symbol: "magnifyingglass") {
+            CardLink(title: "ollama.com", url: URL(string: "https://ollama.com/search")!)
         } content: {
-            ModelsTableBox(rows: rows.count, maxRows: 14,
-                           empty: store.searchError[.ollama] ?? (store.searching.contains(.ollama) ? "Searching…" : "No results")) {
-                Table(rows, selection: $selection, sortOrder: $sort) {
-                    TableColumn("Model", value: \.name) { r in
-                        Text(r.name).fontWeight(.medium).lineLimit(1)
-                    }
-                    .width(min: 120, ideal: 170)
-                    TableColumn("Description") { r in
-                        Text(r.desc ?? "").foregroundStyle(.secondary).lineLimit(1).help(r.desc ?? "")
-                    }
-                    .width(min: 160, ideal: 360)
-                    TableColumn("Capabilities") { r in
-                        Text((r.caps ?? []).map(\.capitalized).joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    .width(min: 80, ideal: 150)
-                    TableColumn("Sizes") { r in
-                        let installed = store.installedOllama
-                        Text((r.sizes ?? []).map { installed.contains("\(r.name):\($0)") ? "\($0) ✓" : $0 }.joined(separator: " · "))
-                            .font(.callout.monospaced()).lineLimit(1).help((r.sizes ?? []).joined(separator: ", "))
-                    }
-                    .width(min: 70, ideal: 160)
-                    TableColumn("Downloads", value: \.downloadsValue) { r in
-                        Text(ModelsFmt.compact(r.downloads)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                    .width(min: 60, ideal: 80)
-                    TableColumn("Updated") { r in
-                        Text(r.updated.map { "\($0) ago" } ?? "–").foregroundStyle(.secondary)
-                    }
-                    .width(min: 60, ideal: 80)
-                    TableColumn("") { r in
+            InlineSearchField(prompt: "Search models, e.g. qwen, llama, gemma, deepseek…", text: store.queryBinding(.ollama),
+                              focus: searchFocus, busy: store.searching.contains(.ollama))
+            RowList(items: rows, empty: store.searchError[.ollama] ?? (store.searching.contains(.ollama) ? "Searching…" : "No results")) { r in
+                ListRow(onDoubleClick: { store.sheet = .ollamaDownload(r.name) }) {
+                    HStack(alignment: .top, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Text(r.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                                ForEach(r.caps ?? [], id: \.self) { TagChip(text: $0, tint: .accentColor) }
+                            }
+                            if let d = r.desc, !d.isEmpty {
+                                Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(2).help(d)
+                            }
+                            HStack(spacing: 8) {
+                                // 每个尺寸一个小按钮：点一下直接下载这个尺寸；已安装的打勾
+                                ForEach(r.sizes ?? [], id: \.self) { sz in
+                                    let have = installed.contains("\(r.name):\(sz)")
+                                    Button { store.sheet = .ollamaDownload("\(r.name):\(sz)") } label: {
+                                        Label(sz, systemImage: have ? "checkmark" : "arrow.down")
+                                    }
+                                    .buttonStyle(.pill)
+                                    .controlSize(.small)
+                                    .help(have ? "\(r.name):\(sz) is installed" : "Download \(r.name):\(sz)")
+                                }
+                                MetaItem(symbol: "arrow.down", text: ModelsFmt.compact(r.downloads))
+                                if let t = r.tags { Text("\(t) tags") }
+                                if let u = r.updated { MetaItem(symbol: "clock", text: u) }
+                            }
+                            .font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 12)
                         HStack(spacing: 6) {
-                            Button("Download…") { store.sheet = .ollamaDownload(r.name) }
+                            Button("Download…") { store.sheet = .ollamaDownload(r.name) }.buttonStyle(.pill)
                             ModelsMoreMenu { menu(r) }
                         }
-                        .controlSize(.small).buttonStyle(.bordered)
                     }
-                    .width(min: 110, ideal: 120, max: 140)
-                    .alignment(.trailing)
                 }
-                .contextMenu(forSelectionType: String.self) { ids in
-                    if let r = rows.first(where: { ids.contains($0.name) }) {
-                        Button("Download…") { store.sheet = .ollamaDownload(r.name) }
-                        Divider()
-                        menu(r)
-                    }
-                } primaryAction: { ids in
-                    if let id = ids.first { store.sheet = .ollamaDownload(id) }
+                .contextMenu {
+                    Button("Download…") { store.sheet = .ollamaDownload(r.name) }
+                    Divider()
+                    menu(r)
                 }
             }
             if store.ollamaMore {
-                HStack {
-                    Spacer()
-                    Button("Load More") { Task { await store.search(.ollama, more: true) } }
-                        .disabled(store.searching.contains(.ollama))
-                    Spacer()
-                }
+                Button("Load More") { Task { await store.search(.ollama, more: true) } }
+                    .buttonStyle(.pill)
+                    .disabled(store.searching.contains(.ollama))
+                    .frame(maxWidth: .infinity)
             }
         }
     }

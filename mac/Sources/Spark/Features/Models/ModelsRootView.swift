@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 原生 Models 页面：工具栏中间是引擎分段控件（Ollama / vLLM / TensorFold），
-/// 右侧是搜索框和唯一的着色主操作；内容是可排序的表格。
+/// 原生 Models 页面（和网页版同一套版式）：内容顶部一行——左边引擎切换（Ollama / vLLM / TensorFold），右边主操作；
+/// 下面是一块块玻璃卡片，列表是行（不是表格）；搜索框在"搜索"卡片里。
 struct ModelsRootView: View {
     @State private var store = ModelsStore()
     @Environment(AppState.self) private var app
@@ -9,27 +9,39 @@ struct ModelsRootView: View {
 
     var body: some View {
         @Bindable var store = store
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
+                PageControlRow {
+                    ModelsEngineSwitcher(engine: $store.engine)
+                } trailing: {
+                    controls
+                }
                 if !store.jobs.isEmpty {
                     ModelsJobsSection(store: store)
                 }
                 switch store.engine {
-                case .ollama: ModelsOllamaPane(store: store)
-                case .vllm: ModelsVLLMPane(store: store)
-                case .tensorfold: ModelsTensorFoldPane(store: store)
+                case .ollama: ModelsOllamaPane(store: store, searchFocus: $searchFocused)
+                case .vllm: ModelsVLLMPane(store: store, searchFocus: $searchFocused)
+                case .tensorfold: ModelsTensorFoldPane(store: store, searchFocus: $searchFocused)
                 }
             }
             .frame(maxWidth: Spark.maxContentWidth)   // 和 Overview 一样：居中、最大 1440
             .padding(Spark.pagePadding)
             .frame(maxWidth: .infinity)
+            Color.clear.frame(height: 1).id("end")
         }
-        .noTableGrid()
+        // 调试 / 截图：-modelsScroll end
+        .task {
+            if UserDefaults.standard.string(forKey: "modelsScroll") == "end" {
+                try? await Task.sleep(for: .seconds(4))
+                proxy.scrollTo("search", anchor: .top)
+            }
+        }
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle("Models")
         .navigationSubtitle(subtitle)
-        .searchable(text: store.queryBinding(store.engine), placement: .toolbar, prompt: Text(searchPrompt))
-        .searchFocused($searchFocused)
-        .toolbar { toolbar }
         .focusedSceneValue(\.pageCommands, commands)
         // 后台刷新：下载任务 1.5 秒一次，当前引擎的列表 5 秒一次
         .task {
@@ -72,35 +84,30 @@ struct ModelsRootView: View {
         }
     }
 
-    // MARK: 工具栏
+    // MARK: 顶部一行右边的操作（刷新、部署到服务器、主操作）
 
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        // 和 Agents 的助手切换同一个玻璃分段控件（自带外圈玻璃，所以去掉工具栏给的那层背景）
-        ToolbarItem(placement: .principal) {
-            ModelsEngineSwitcher(engine: $store.engine)
-        }
-        .sharedBackgroundVisibility(.hidden)
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button {
-                refresh()
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
+    @ViewBuilder private var controls: some View {
+        HStack(spacing: 8) {
+            Button(action: refresh) {
+                Image(systemName: "arrow.clockwise").frame(width: 16)
             }
+            .buttonStyle(.pill)
             .help("Refresh")
+            .accessibilityLabel("Refresh")
             if store.engine != .tensorfold && store.hasServers {
                 Button {
                     store.sheet = .remoteDeploy(engine: store.engine == .ollama ? "ollama" : "vllm", model: "")
                 } label: {
                     Label("Deploy on Server…", systemImage: "server.rack")
                 }
+                .buttonStyle(.pill)
                 .help("Deploy a model on a remote server")
             }
-        }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
-        ToolbarItem(placement: .primaryAction) {
-            Button(primaryTitle, action: primaryAction)
-                .buttonStyle(.borderedProminent)
-                .help(primaryHelp)
+            Button(action: primaryAction) {
+                Label(primaryTitle, systemImage: store.engine == .ollama ? "arrow.down" : "plus")
+            }
+            .buttonStyle(.pillProminent)
+            .help(primaryHelp)
         }
     }
 
@@ -125,14 +132,6 @@ struct ModelsRootView: View {
         Task {
             await store.reload(store.engine)
             await store.search(store.engine)
-        }
-    }
-
-    private var searchPrompt: String {
-        switch store.engine {
-        case .ollama: "Search ollama.com"
-        case .vllm: "Search Hugging Face"
-        case .tensorfold: "Filter Checkpoints"
         }
     }
 
