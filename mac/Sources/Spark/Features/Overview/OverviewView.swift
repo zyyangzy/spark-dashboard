@@ -7,6 +7,7 @@ import Charts
 ///   远程 GPU
 ///   运行中的模型 · 运行中的容器
 /// 内容层用普通卡片（不用玻璃）；玻璃只在系统的侧边栏和工具栏上。
+#if os(macOS)
 struct OverviewView: View {
     @Environment(StatsStore.self) private var store
     @Environment(AppState.self) private var app
@@ -97,6 +98,7 @@ struct OverviewView: View {
         return parts.joined(separator: " · ")
     }
 }
+#endif
 
 /// 等高的网格行：每行 columns 个，同一行的卡片一样高（网页版的卡片也是对齐的）
 struct EqualRows<Content: View>: View {
@@ -811,8 +813,7 @@ struct PortBadges: View {
         ForEach(ports, id: \.self) { p in
             Menu {
                 Button("Copy \(SparkAPI.localEndpoint(p))") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(SparkAPI.localEndpoint(p), forType: .string)
+                    Clipboard.copy(SparkAPI.localEndpoint(p))
                     Toasts.shared.show(String(localized: "Copied"))
                 }
             } label: {

@@ -535,7 +535,11 @@ enum ModelsLinks {
 }
 
 @MainActor func modelsCopy(_ s: String) {
+    #if os(macOS)
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(s, forType: .string)
+    #else
+    UIPasteboard.general.string = s
+    #endif
     Toasts.shared.show("Copied \(s)")
 }

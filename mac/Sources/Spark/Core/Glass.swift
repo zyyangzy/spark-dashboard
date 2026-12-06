@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 
 // MARK: - Spark 玻璃设计（和网页版同一套：环境背景 + 平面玻璃 + 统一圆角 + 三态状态点）
 //
@@ -67,7 +69,7 @@ struct GlassPane: ViewModifier {
         return content.background {
             ZStack {
                 if reduceTransparency || contrast == .increased {
-                    shape.fill(Color(nsColor: dark ? .underPageBackgroundColor : .textBackgroundColor))
+                    shape.fill(Color.platformSolidBackground(dark: dark))
                 } else {
                     shape.fill(.ultraThinMaterial)
                     shape.fill(dark ? Color(white: 0.07).opacity(min(0.8, tint + 0.2)) : Color.white.opacity(tint))
@@ -119,7 +121,7 @@ struct StatusDot: View {
         switch state {
         case .ok, .busy: .green
         case .bad: .red
-        case .off: Color(nsColor: .tertiaryLabelColor)
+        case .off: Color.platformTertiaryLabel
         }
     }
 
@@ -225,5 +227,24 @@ struct GlassSwitcher<ID: Hashable>: View {
             .overlay {
                 Capsule().strokeBorder(LinearGradient(colors: [.clear, .white.opacity(dark ? 0.08 : 0.7)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
             }
+    }
+}
+
+// MARK: 平台颜色（Mac 和 iPhone 共用这个文件）
+
+extension Color {
+    static func platformSolidBackground(dark: Bool) -> Color {
+        #if os(macOS)
+        Color(nsColor: dark ? .underPageBackgroundColor : .textBackgroundColor)
+        #else
+        Color(uiColor: dark ? .secondarySystemBackground : .systemBackground)
+        #endif
+    }
+    static var platformTertiaryLabel: Color {
+        #if os(macOS)
+        Color(nsColor: .tertiaryLabelColor)
+        #else
+        Color(uiColor: .tertiaryLabel)
+        #endif
     }
 }

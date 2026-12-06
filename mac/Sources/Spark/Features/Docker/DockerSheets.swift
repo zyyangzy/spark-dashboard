@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 
 // MARK: - 日志
 
@@ -87,6 +91,7 @@ struct DockerLogsSheet: View {
     }
 }
 
+#if os(macOS)
 /// 只读、可选择、等宽的日志视图（NSTextView：大段文本也流畅，支持 ⌘F 查找）
 struct DockerLogTextView: NSViewRepresentable {
     let text: String
@@ -132,6 +137,44 @@ struct DockerLogTextView: NSViewRepresentable {
         }
     }
 }
+#else
+/// iPhone：只读、可选择、等宽的日志视图（UITextView：大段文本也流畅，支持查找）
+struct DockerLogTextView: UIViewRepresentable {
+    let text: String
+    let follow: Bool
+    let scrollToEnd: Int
+
+    final class Coordinator { var lastScrollRequest = -1 }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UITextView {
+        let tv = UITextView()
+        tv.isEditable = false
+        tv.isSelectable = true
+        tv.isFindInteractionEnabled = true
+        tv.backgroundColor = .clear
+        tv.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 12, right: 10)
+        tv.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        tv.textColor = .label
+        return tv
+    }
+
+    func updateUIView(_ tv: UITextView, context: Context) {
+        let forced = context.coordinator.lastScrollRequest != scrollToEnd
+        context.coordinator.lastScrollRequest = scrollToEnd
+        if tv.text != text {
+            let atBottom = tv.contentOffset.y >= tv.contentSize.height - tv.bounds.height - 24
+            tv.text = text
+            tv.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            if (follow && atBottom) || forced {
+                DispatchQueue.main.async { tv.scrollRangeToVisible(NSRange(location: max(0, (text as NSString).length - 1), length: 1)) }
+            }
+        } else if forced {
+            tv.scrollRangeToVisible(NSRange(location: max(0, (text as NSString).length - 1), length: 1))
+        }
+    }
+}
+#endif
 
 // MARK: - 运行新容器
 

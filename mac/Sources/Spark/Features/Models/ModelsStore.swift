@@ -453,9 +453,11 @@ final class ModelsStore {
         let d = UserDefaults.standard
         guard let s = d.string(forKey: "modelsSheet") else { return }
         // 截图用：-modelsSheetAppearance dark / light（只影响这次运行）
+        #if os(macOS)
         if let a = d.string(forKey: "modelsSheetAppearance") {
             NSApp.appearance = NSAppearance(named: a == "dark" ? .darkAqua : .aqua)
         }
+        #endif
         let pick = d.string(forKey: "modelsSheetModel").flatMap { m in vllmLocal.first { $0.id == m } } ?? vllmLocal.first(where: \.isComplete)
         switch s {
         case "ollama": sheet = .ollamaDownload("qwen3")

@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 
 // MARK: - Spark 设计系统（所有页面共用，保证一致）
 //
@@ -247,6 +251,35 @@ func perform(_ success: String?, _ work: @escaping () async throws -> Void) {
 
 // MARK: - 表格：去掉行之间的分割线（SwiftUI 的 Table 没有这个选项，直接设底层 NSTableView）
 
+// MARK: - 跨平台小工具（Mac 和 iPhone 共用这个文件）
+
+enum Clipboard {
+    @MainActor static func copy(_ s: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(s, forType: .string)
+        #else
+        UIPasteboard.general.string = s
+        #endif
+    }
+}
+
+#if os(iOS)
+/// iPhone 没有 Mac 的 .link 按钮样式和复选框：用等价的样式代替，共享的视图代码不用改
+struct PlainLinkButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.foregroundStyle(Color.accentColor).opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
+extension ButtonStyle where Self == PlainLinkButtonStyle {
+    static var link: PlainLinkButtonStyle { PlainLinkButtonStyle() }
+}
+extension ToggleStyle where Self == SwitchToggleStyle {
+    static var checkbox: SwitchToggleStyle { .switch }
+}
+#endif
+
+#if os(macOS)
 struct NoTableGrid: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { Finder() }
     func updateNSView(_ v: NSView, context: Context) { (v as? Finder)?.apply() }
@@ -275,3 +308,4 @@ extension View {
     /// 页面里所有表格都不画行分割线（和网页的表格一样，只靠留白分行）
     func noTableGrid() -> some View { background(NoTableGrid().frame(width: 0, height: 0)) }
 }
+#endif

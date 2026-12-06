@@ -112,8 +112,7 @@ struct ShareSheet: View {
             Spacer()
             if let u = l.url {
                 Button("Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(u, forType: .string)
+                    Clipboard.copy(u)
                     Toasts.shared.show(String(localized: "Link copied"))
                 }
                 .controlSize(.small)
@@ -165,8 +164,7 @@ struct ShareSheet: View {
                 let data = try await SparkAPI.post("/api/share/create", ["name": name, "hours": hours, "perms": Array(selected), "password": password])
                 let url = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["url"] as? String
                 if let url {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(url, forType: .string)
+                    Clipboard.copy(url)
                     Toasts.shared.show(String(localized: "Link created and copied"))
                 } else {
                     Toasts.shared.show(String(localized: "Starting the tunnel… the link appears in a few seconds"))

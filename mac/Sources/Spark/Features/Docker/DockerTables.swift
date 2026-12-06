@@ -59,6 +59,13 @@ struct DockerContainersTable: View {
 
 /// 可选中的行：单击选中（⌘ 单击多选），双击执行主操作；菜单栏里的命令作用于选中的行
 struct DockerSelectableRow<Content: View>: View {
+    private static var commandDown: Bool {
+        #if os(macOS)
+        NSEvent.modifierFlags.contains(.command)
+        #else
+        false
+        #endif
+    }
     let id: String
     @Binding var selection: Set<String>
     var onDoubleClick: (() -> Void)? = nil
@@ -67,7 +74,7 @@ struct DockerSelectableRow<Content: View>: View {
     var body: some View {
         ListRow(selected: selection.contains(id), onDoubleClick: onDoubleClick) { content }
             .onTapGesture {
-                if NSEvent.modifierFlags.contains(.command) {
+                if Self.commandDown {
                     if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
                 } else {
                     selection = selection == [id] ? [] : [id]
@@ -327,9 +334,3 @@ struct DockerEmptyState: View {
     }
 }
 
-enum DockerPasteboard {
-    static func copy(_ s: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(s, forType: .string)
-    }
-}

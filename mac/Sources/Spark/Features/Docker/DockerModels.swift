@@ -346,3 +346,7 @@ final class DockerUI {
         showRun = true
     }
 }
+
+enum DockerPasteboard {
+    @MainActor static func copy(_ s: String) { Clipboard.copy(s) }
+}
