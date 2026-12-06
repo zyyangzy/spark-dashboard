@@ -265,7 +265,7 @@ struct ModelsLogsSheet: View {
             }
             .padding(16)
         }
-        .frame(minWidth: 760, idealWidth: 880, minHeight: 460, idealHeight: 560)
+        .macFrame(minWidth: 760, idealWidth: 880, minHeight: 460, idealHeight: 560)
         .navigationTitle(source.title)
         .task {
             if case .snapshot(_, let snap, _) = source {
@@ -297,7 +297,7 @@ struct ModelsLogsSheet: View {
                 l = try await ModelsNet.get("/api/docker/logs?id=\(ModelsNet.q(cid))")
                 showingSnapshot = false
             }
-            text = l.logs ?? ""
+            text = (l.logs ?? "").strippingANSI
         } catch {
             text = "Error: " + error.localizedDescription
         }

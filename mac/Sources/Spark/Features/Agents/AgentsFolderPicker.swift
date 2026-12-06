@@ -71,9 +71,11 @@ struct AgentsFolderPicker: View {
             }
             Divider()
             HStack {
+                #if os(macOS)
                 Text("Tab completes · Return opens · ⌘Return chooses")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
+                #endif
                 Spacer()
                 Button("Cancel") { onCancel() }
                 Button(useTitle) { if let dir { choose(dir.path) } }
@@ -82,7 +84,7 @@ struct AgentsFolderPicker: View {
             }
             .padding(10)
         }
-        .frame(width: 440, height: 460)
+        .macFrame(width: 440, height: 460)
         .task {
             focused = true
             let start = startPath ?? (adding || store.draft.cwd.isEmpty ? "~" : store.draft.cwd)

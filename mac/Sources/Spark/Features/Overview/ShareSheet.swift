@@ -87,7 +87,7 @@ struct ShareSheet: View {
                 Text("Anyone who gets the link can control this Spark.")
             }
         }
-        .frame(width: 540, height: 640)
+        .macFrame(width: 540, height: 640)
         .task {
             while !Task.isCancelled {
                 await load()

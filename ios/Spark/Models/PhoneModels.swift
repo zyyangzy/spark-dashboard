@@ -39,7 +39,8 @@ struct PhoneModels: View {
             .refreshable { await store.reload(store.engine); await store.search(store.engine) }
             .task {
                 while !Task.isCancelled {
-                    await store.loadJobs()
+                    // reload 每 5 秒已带 loadJobs：只有任务在跑时才额外 1.5 秒跟进
+                    if store.hasActiveJobs { await store.loadJobs() }
                     try? await Task.sleep(for: .seconds(1.5))
                 }
             }

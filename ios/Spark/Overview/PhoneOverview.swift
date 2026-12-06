@@ -40,8 +40,9 @@ struct PhoneOverview: View {
     }
 
     private func reload() async {
-        await store.refresh()
-        await servers.load()
+        async let a: Void = store.refresh()
+        async let b: Void = servers.load()
+        _ = await (a, b)
     }
 
     private var subtitle: String {
@@ -67,7 +68,7 @@ struct PhoneOverview: View {
                     let d = s.disk
                     let frac = (d?.used ?? 0) / max(d?.total ?? 1, 1)
                     MetricTile(detail: .storage, title: "Storage", symbol: "internaldrive", value: "\(Int(frac * 100))", unit: "%",
-                               badge: nil, caption: Fmt.bytes((d?.total ?? 0) - (d?.used ?? 0)) + String(localized: " free"),
+                               badge: nil, caption: Fmt.diskBytes((d?.total ?? 0) - (d?.used ?? 0)) + String(localized: " free"),
                                progress: frac, color: frac > 0.9 ? .red : .accentColor)
                     MetricTile(detail: .network, title: "Network", symbol: "wifi", value: Fmt.rate(s.net?.rx), unit: "",
                                badge: nil, caption: "↑ " + Fmt.rate(s.net?.tx), history: store.rxHistory, color: .accentColor,

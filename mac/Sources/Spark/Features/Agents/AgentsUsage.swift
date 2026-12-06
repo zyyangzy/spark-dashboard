@@ -85,7 +85,7 @@ struct AgentsUsageSheet: View {
             }
             .padding(16)
         }
-        .frame(width: 640, height: 500)
+        .macFrame(width: 640, height: 500)
         .task { if store.accounts[t] == nil { await store.loadAccounts(t) } }
     }
 
@@ -126,6 +126,11 @@ struct AgentsUsageSheet: View {
 }
 
 struct AgentsUsageRow: View {
+    #if os(macOS)
+    static let labelWidth: CGFloat = 210
+    #else
+    static let labelWidth: CGFloat = 140
+    #endif
     let window: Agents.UsageWindow
 
     var body: some View {
@@ -139,7 +144,7 @@ struct AgentsUsageRow: View {
                     Text(r).font(.callout).foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 210, alignment: .leading)
+            .frame(width: Self.labelWidth, alignment: .leading)
             AgentsUsageBar(fraction: window.disabled ? 0 : (window.percent ?? 0) / 100, tint: window.tint)
                 .opacity(window.disabled || window.percent == nil ? 0.4 : 1)
             Text(trailing)

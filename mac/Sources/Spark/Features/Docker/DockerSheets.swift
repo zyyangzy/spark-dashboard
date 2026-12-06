@@ -59,7 +59,7 @@ struct DockerLogsSheet: View {
             }
             .padding(14)
         }
-        .frame(minWidth: 720, idealWidth: 920, minHeight: 420, idealHeight: 620)
+        .macFrame(minWidth: 720, idealWidth: 920, minHeight: 420, idealHeight: 620)
         .task(id: tail) { await load(); scrollToEnd += 1 }
         .task(id: follow) {
             guard follow else { return }
@@ -80,7 +80,7 @@ struct DockerLogsSheet: View {
         do {
             let id = container.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? container.id
             let r: Logs = try await SparkAPI.get("/api/docker/logs?id=\(id)&tail=\(tail)")
-            let t = r.logs ?? ""
+            let t = (r.logs ?? "").strippingANSI
             if t != text { text = t }
             error = nil
         } catch is CancellationError {
@@ -274,7 +274,7 @@ struct DockerRunSheet: View {
             }
             .padding(16)
         }
-        .frame(width: 560, height: 660)
+        .macFrame(width: 560, height: 660)
         .onAppear {
             image = initialImage
             focus = initialImage.isEmpty ? .image : .name
@@ -359,8 +359,8 @@ struct DockerPullSheet: View {
             }
             .padding(16)
         }
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+        .macFrame(width: 480)
+        .macFitHeight()
         .onAppear { focused = true }
     }
 

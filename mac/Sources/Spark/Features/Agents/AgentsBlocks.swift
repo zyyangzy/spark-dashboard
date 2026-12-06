@@ -29,16 +29,41 @@ struct AgentsBlockView: View {
 
 struct AgentsUserBubble: View {
     let text: String
+    @State private var expanded = false
+
+    /// 超长消息（粘贴的日志、整份文档）先折叠：一次排版几万字的 Text 会让 LazyVStack 测量失败、整个聊天空白
+    private static let maxChars = 1500, maxLines = 24
+
+    private var shown: (text: String, truncated: Bool) {
+        let t = Agents.cleanCmdTags(text)
+        guard !expanded else { return (t, false) }
+        var end = t.startIndex, lines = 0, chars = 0
+        while end < t.endIndex, chars < Self.maxChars, lines < Self.maxLines {
+            if t[end] == "\n" { lines += 1 }
+            chars += 1
+            end = t.index(after: end)
+        }
+        return end == t.endIndex ? (t, false) : (String(t[..<end]).trimmingCharacters(in: .whitespacesAndNewlines) + "…", true)
+    }
+
     var body: some View {
+        let s = shown
         HStack {
             Spacer(minLength: 80)
-            Text(Agents.cleanCmdTags(text))
-                .textSelection(.enabled)
-                .lineSpacing(2)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(.fill.secondary, in: .rect(cornerRadius: Radius.pop, style: .continuous))
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .trailing, spacing: 6) {
+                Text(s.text)
+                    .textSelection(.enabled)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if s.truncated || expanded {
+                    Button(expanded ? "Show Less" : "Show More") { expanded.toggle() }
+                        .buttonStyle(.borderless)
+                        .font(.callout.weight(.medium))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(.fill.secondary, in: .rect(cornerRadius: Radius.pop, style: .continuous))
         }
         .padding(.top, 6)
     }
@@ -510,9 +535,11 @@ struct AgentsPermView: View {
             body()
             HStack(spacing: 8) {
                 // 没有键盘快捷键批准（回车不会落到"允许"上）；Esc 在输入框里拒绝，见 AgentsStore.escapeInComposer
+                #if os(macOS)
                 if isFirst {
                     Text("Esc to deny").font(.caption).foregroundStyle(.tertiary)
                 }
+                #endif
                 Spacer()
                 actions()
             }
@@ -599,7 +626,8 @@ struct AgentsAskView: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
-            if opts.isEmpty || q["isOther"].bool == true {
+            // Claude Code 的提问总能"其他"回答（它的协议没有 isOther 字段）；Codex 只在 isOther 时允许
+            if opts.isEmpty || perm.engine == .claude || q["isOther"].bool == true {
                 let binding = Binding(get: { block.other[key] ?? "" }, set: { block.other[key] = $0 })
                 if q["isSecret"].bool == true {
                     SecureField("Your answer…", text: binding).textFieldStyle(.roundedBorder)

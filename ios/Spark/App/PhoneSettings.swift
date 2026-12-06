@@ -58,7 +58,7 @@ struct PhoneSettings: View {
                 }
             }
         }
-        .onAppear { draft = sparkURL.isEmpty ? (UserDefaults.standard.string(forKey: "sparkURL") ?? "") : sparkURL }
+        .onAppear { draft = sparkURL }
         .onDisappear { if !firstRun { save() } }
     }
 
@@ -76,15 +76,23 @@ struct PhoneSettings: View {
         Task { await store.refresh() }
     }
 
+    /// 先用填写的地址试连，成功了才保存（填错不会覆盖原来能用的地址）
     private func test() {
-        save()
+        let s = normalized()
+        guard let url = URL(string: s + "/api/stats"), url.host() != nil else {
+            result = .failure(URLError(.badURL))
+            return
+        }
         testing = true
         result = nil
         Task {
             defer { testing = false }
             do {
-                let s: Stats = try await SparkAPI.get("/api/stats")
-                result = .success(s.hostname ?? SparkAPI.baseURL.host() ?? "Spark")
+                let (data, resp) = try await SparkAPI.session.data(from: url)
+                guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                let st = try JSONDecoder().decode(Stats.self, from: data)
+                result = .success(st.hostname ?? url.host() ?? "Spark")
+                save()
             } catch {
                 result = .failure(error)
             }

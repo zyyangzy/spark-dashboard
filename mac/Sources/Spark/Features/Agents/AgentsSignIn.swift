@@ -53,8 +53,8 @@ struct AgentsSignInSheet: View {
             Divider()
             footer.padding(16)
         }
-        .frame(width: 520)
-        .fixedSize(horizontal: false, vertical: true)
+        .macFrame(width: 520)
+        .macFitHeight()
         .onAppear {
             engine = request.engine
             target = request.target

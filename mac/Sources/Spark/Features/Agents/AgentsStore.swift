@@ -485,24 +485,41 @@ final class AgentsStore {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(5))
             tick += 1
-            await loadSessions()
-            await loadSidebar()
+            if paused { continue }   // iPhone 退到后台：不轮询，回到前台时 resumePolling() 立即补一次
+            async let a: Void = loadSessions()
+            async let b: Void = loadSidebar()
             if tick % 6 == 0 { await loadTargets() }
+            _ = await (a, b)
             // 看门狗：服务器每 15 秒发 ping；40 秒没收到任何东西就认为连接已悄悄断开，重连
             for (id, t) in lastSeen where Date().timeIntervalSince(t) > 40 {
                 drop(id)
                 if current == id { connect(id) }
             }
+            pruneIdleStreams()
+        }
+    }
+
+    /// App 不在前台时暂停后台轮询（SSE 连接由系统挂起，回来时看门狗会重连）
+    var paused = false
+    func resumePolling() {
+        guard paused else { return }
+        paused = false
+        guard started else { return }
+        Task {
+            async let a: Void = loadSessions()
+            async let b: Void = loadSidebar()
+            _ = await (a, b)
         }
     }
 
     func refreshAll() {
         Task {
-            await loadSessions()
-            await loadTargets()
-            await loadSidebar(refresh: true)
+            async let a: Void = loadSessions()
+            async let b: Void = loadTargets()
+            async let c: Void = loadSidebar(refresh: true)
+            async let d: Void = loadAccounts(target, refresh: true)
             if showArchive { await loadArchive() }
-            await loadAccounts(target, refresh: true)
+            _ = await (a, b, c, d)
         }
     }
 
@@ -519,7 +536,8 @@ final class AgentsStore {
         for i in list.indices {
             if let c = convs[list[i].id] {
                 if !list[i].title.isEmpty && list[i].title != c.s.title { c.s.title = list[i].title }
-                list[i].status = c.s.status
+                // 有事件流的对话以流里的状态为准；流已断开（闲置修剪）的以服务器为准
+                if streams[list[i].id] != nil { list[i].status = c.s.status } else { c.s.status = list[i].status }
                 if list[i].title.isEmpty { list[i].title = c.s.title }
             }
         }
@@ -643,6 +661,19 @@ final class AgentsStore {
         streams[id] = sse
         lastSeen[id] = Date()
         sse.start()
+    }
+
+    /// 后台对话的事件流：不是当前对话、也没在运行 / 等待批准，闲置 2 分钟后断开（每条流都占一个连接和服务器的 ping）。
+    /// 状态改由 loadSessions 的服务器列表提供；再次打开时 connect 从已收到的事件位置续接。
+    @ObservationIgnored private var idleSince: [String: Date] = [:]
+    private func pruneIdleStreams() {
+        let now = Date()
+        for id in Array(streams.keys) {
+            guard id != current, let c = convs[id], !c.s.isBusy else { idleSince[id] = nil; continue }
+            let t = idleSince[id] ?? now
+            idleSince[id] = t
+            if now.timeIntervalSince(t) > 120 { drop(id); idleSince[id] = nil }
+        }
     }
 
     func drop(_ id: String) {

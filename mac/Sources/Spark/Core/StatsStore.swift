@@ -29,6 +29,12 @@ final class StatsStore {
         }
     }
 
+    /// iPhone 退到后台时停掉轮询；回到前台 start() 立即刷新
+    func stop() {
+        task?.cancel()
+        task = nil
+    }
+
     func refresh() async {
         do {
             let s: Stats = try await SparkAPI.get("/api/stats")

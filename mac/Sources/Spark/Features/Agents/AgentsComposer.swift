@@ -242,7 +242,8 @@ struct AgentsComposer: View {
             // 34pt 实心圆（网页 .send）
             Image(systemName: stop ? "stop.fill" : "arrow.up")
                 .font(.system(size: stop ? 12 : 16, weight: .semibold))
-                .foregroundStyle(.white)
+                // 停止：反色圆（深色模式下 primary 是白色，图标用背景色才看得见）
+                .foregroundStyle(stop ? AnyShapeStyle(.background) : AnyShapeStyle(.white))
                 .frame(width: 34, height: 34)
                 .background(Circle().fill(stop ? Color.primary : Color.accentColor).opacity(empty && !stop ? 0.45 : 1))
                 .contentShape(.circle)
@@ -297,6 +298,9 @@ struct AgentsComposer: View {
                 .foregroundStyle(cur.danger ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
         }
         .agentsBarMenu()
+        // borderless 菜单按钮会盖掉 Label 自己的颜色：危险模式在按钮上整体着橙色
+        .tint(cur.danger ? .orange : .secondary)
+        .foregroundStyle(cur.danger ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
         .help("Permissions: \(cur.detail)")
     }
 

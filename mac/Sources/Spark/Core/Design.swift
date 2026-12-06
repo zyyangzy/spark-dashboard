@@ -261,6 +261,43 @@ typealias PlatformImage = UIImage
 extension Image { init(platformImage: UIImage) { self.init(uiImage: platformImage) } }
 #endif
 
+// MARK: - 表单尺寸：Mac 上是固定大小的窗口；iPhone 上表单铺满屏幕宽度，由系统决定大小（写死的宽度会被裁掉）
+
+extension View {
+    @ViewBuilder func macFrame(width: CGFloat? = nil, height: CGFloat? = nil) -> some View {
+        #if os(macOS)
+        frame(width: width, height: height)
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder func macFrame(minWidth: CGFloat? = nil, idealWidth: CGFloat? = nil, minHeight: CGFloat? = nil, idealHeight: CGFloat? = nil, maxHeight: CGFloat? = nil) -> some View {
+        #if os(macOS)
+        frame(minWidth: minWidth, idealWidth: idealWidth, minHeight: minHeight, idealHeight: idealHeight, maxHeight: maxHeight)
+        #else
+        self
+        #endif
+    }
+
+    /// Mac：表单高度贴合内容；iPhone 上 Form 自己滚动，贴合内容会让它塌成 0 高度
+    @ViewBuilder func macFitHeight() -> some View {
+        #if os(macOS)
+        fixedSize(horizontal: false, vertical: true)
+        #else
+        self
+        #endif
+    }
+}
+
+extension String {
+    /// 去掉终端颜色 / 光标控制码（vLLM 等容器的日志里有 \e[0;36m 这类转义，直接显示是乱码）
+    var strippingANSI: String {
+        guard contains("\u{1B}") else { return self }
+        return replacingOccurrences(of: #"\x{1B}(\[[0-9;?]*[ -/]*[@-~]|\][^\x{07}\x{1B}]*(\x{07}|\x{1B}\\)|[@-Z\\-_])"#, with: "", options: .regularExpression)
+    }
+}
+
 enum Clipboard {
     @MainActor static func copy(_ s: String) {
         #if os(macOS)

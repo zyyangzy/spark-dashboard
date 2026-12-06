@@ -38,6 +38,7 @@ struct Stats: Decodable {
     struct GPUApp: Decodable, Identifiable {
         var pid: String?
         var name: String?
+        var user: String?
         var memMib: Double?
         var container: String?
         var id: String { pid ?? UUID().uuidString }
@@ -188,6 +189,12 @@ enum Fmt {
         var x = v, i = 0
         while x >= 1000 && i < units.count - 1 { x /= 1000; i += 1 }
         return String(format: "%.\(i < 2 ? 0 : digits)f %@", x, units[i])
+    }
+    /// 磁盘容量：和网页一样按 1024 进位（已用 / 总量 / 剩余在同一张卡片里必须同一口径）
+    static func diskBytes(_ v: Double?) -> String {
+        guard let v else { return "–" }
+        let tb = 1_099_511_627_776.0, gb = 1_073_741_824.0
+        return v >= tb ? String(format: "%.1f TB", v / tb) : String(format: "%.1f GB", v / gb)
     }
     static func gb(_ v: Double?) -> String {
         guard let v else { return "–" }

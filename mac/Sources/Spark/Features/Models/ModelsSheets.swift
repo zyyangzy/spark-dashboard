@@ -46,8 +46,8 @@ struct ModelsSheetFrame<Content: View, Leading: View>: View {
             .padding(.bottom, 18)
             .padding(.top, 4)
         }
-        .frame(width: width)
-        .frame(minHeight: 300, idealHeight: height, maxHeight: 760)
+        .macFrame(width: width)
+        .macFrame(minHeight: 300, idealHeight: height, maxHeight: 760)
     }
 }
 
@@ -288,6 +288,7 @@ struct ModelsTokenSheet: View {
             do {
                 try await ModelsNet.post("/api/hf/token", ["token": value.trimmingCharacters(in: .whitespaces)])
                 Toasts.shared.show(value.isEmpty ? "Token cleared" : "Token saved")
+                store.hfTokenSet = !value.trimmingCharacters(in: .whitespaces).isEmpty
                 await store.loadVLLM()
                 dismiss()
             } catch {

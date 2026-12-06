@@ -388,7 +388,7 @@ struct PhoneDockerLogs: View {
         do {
             let id = container.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? container.id
             let r: Logs = try await SparkAPI.get("/api/docker/logs?id=\(id)&tail=\(tail)")
-            let t = r.logs ?? ""
+            let t = (r.logs ?? "").strippingANSI
             if t != text { text = t }
             error = nil
         } catch is CancellationError {

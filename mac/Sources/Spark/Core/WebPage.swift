@@ -7,6 +7,8 @@ import WebKit
 final class WebViews {
     static let shared = WebViews()
     private var views: [String: WKWebView] = [:]
+    private var paths: [String: String] = [:]
+    private var tabs: [String: String] = [:]
 
     static let embedCSS = """
     .appnav, header.top, nav.tabs { display: none !important; }
@@ -15,8 +17,15 @@ final class WebViews {
     body::before { display: none !important; }
     """
 
-    func view(for key: String, path: String) -> WKWebView {
-        if let v = views[key] { return v }
+    /// tab：第一次加载时直接带上 #tab（页面没加载完时用 JS 切页会落空、停在 Overview）；之后只在标签变化时切一次
+    func view(for key: String, path: String, tab: String? = nil) -> WKWebView {
+        if let v = views[key] {
+            if let tab, tabs[key] != tab {
+                tabs[key] = tab
+                v.evaluateJavaScript("(() => { const b = document.querySelector('[data-tab=\"\(tab)\"]'); if (b) b.click(); else location.hash = '\(tab)'; })()")
+            }
+            return v
+        }
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
         if key == "dashboard" {
@@ -26,13 +35,24 @@ final class WebViews {
         let v = WKWebView(frame: .zero, configuration: cfg)
         v.allowsBackForwardNavigationGestures = false
         v.setValue(false, forKey: "drawsBackground")
+        #if DEBUG
         v.isInspectable = true
-        v.load(URLRequest(url: SparkAPI.url(path)))
+        #endif
         views[key] = v
+        paths[key] = path
+        tabs[key] = tab
+        load(key)
         return v
     }
 
-    func reloadAll() { views.values.forEach { $0.reload() } }
+    private func load(_ key: String) {
+        guard let v = views[key], let path = paths[key] else { return }
+        let base = tabs[key] == nil ? path : String(path.prefix { $0 != "#" })
+        v.load(URLRequest(url: SparkAPI.url(base + (tabs[key].map { "#" + $0 } ?? ""))))
+    }
+
+    /// 重新连接：按当前的 Spark 地址重新加载（reload() 会重载旧地址）
+    func reloadAll() { views.keys.forEach(load) }
 }
 
 struct WebPage: NSViewRepresentable {
@@ -51,7 +71,7 @@ struct WebPage: NSViewRepresentable {
     }
 
     private func attach(to box: NSView) {
-        let web = WebViews.shared.view(for: key, path: path)
+        let web = WebViews.shared.view(for: key, path: path, tab: tab)
         if web.superview !== box {
             web.removeFromSuperview()
             web.translatesAutoresizingMaskIntoConstraints = false
@@ -62,10 +82,6 @@ struct WebPage: NSViewRepresentable {
                 web.topAnchor.constraint(equalTo: box.topAnchor),
                 web.bottomAnchor.constraint(equalTo: box.bottomAnchor),
             ])
-        }
-        if let tab {
-            // 网页已加载时直接切换标签；没加载完的话 hash 会在加载时生效
-            web.evaluateJavaScript("(() => { const b = document.querySelector('[data-tab=\"\(tab)\"]'); if (b) b.click(); else location.hash = '\(tab)'; })()")
         }
     }
 }

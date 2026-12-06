@@ -161,25 +161,36 @@ final class ModelsStore {
         }
         ollamaLoaded = true
         // Ollama 有模型进程在跑、但列表里没有已加载的模型 → 正在加载（可能卡住）
-        if let s: ModelsStatsLite = try? await ModelsNet.get("/api/stats") {
-            if let t = s.mem?.total { memTotal = t }
-            if let r = s.gpu?.apps?.first(where: { $0.user == "ollama" }), let pid = r.pid, !ollama.contains(where: \.isLoaded) {
-                ollamaStuck = (pid, (r.memMib ?? 0) / 1024)
-            } else {
-                ollamaStuck = nil
-            }
+        // StatsStore 每 2 秒已经在拉 /api/stats：数据够新就直接用，不再单独请求
+        let apps: [(pid: String?, user: String?, memMib: Double?)]
+        let total: Double?
+        if let s = StatsStore.shared.stats, let t = StatsStore.shared.lastUpdate, t.timeIntervalSinceNow > -6 {
+            apps = (s.gpu?.apps ?? []).map { ($0.pid, $0.user, $0.memMib) }
+            total = s.mem?.total
+        } else if let s: ModelsStatsLite = try? await ModelsNet.get("/api/stats") {
+            apps = (s.gpu?.apps ?? []).map { ($0.pid, $0.user, $0.memMib) }
+            total = s.mem?.total
+        } else { return }
+        if let total { memTotal = total }
+        if let r = apps.first(where: { $0.user == "ollama" }), let pid = r.pid, !ollama.contains(where: \.isLoaded) {
+            ollamaStuck = (pid, (r.memMib ?? 0) / 1024)
+        } else {
+            ollamaStuck = nil
         }
     }
 
     func loadVLLM() async {
-        do {
-            vllm = try await ModelsNet.get("/api/vllm/status")
-            vllmError = nil
-        } catch {
-            vllmError = error.localizedDescription
+        // 三个请求互不依赖：并行发
+        async let status: Result<ModelsVLLMStatus, Error> = { do { return .success(try await ModelsNet.get("/api/vllm/status")) } catch { return .failure(error) } }()
+        async let local: Void = loadHFLocal()
+        // token 状态只在第一次读；之后由设置 token 的地方更新
+        async let token: ModelsTokenState? = hfTokenSet == nil ? try? ModelsNet.get("/api/hf/token") : nil
+        switch await status {
+        case .success(let v): vllm = v; vllmError = nil
+        case .failure(let e): vllmError = e.localizedDescription
         }
-        await loadHFLocal()
-        if let t: ModelsTokenState = try? await ModelsNet.get("/api/hf/token") { hfTokenSet = t.set }
+        if let t = await token { hfTokenSet = t.set }
+        _ = await local
     }
 
     /// 只读部署状态（跟进部署进度用，不重读已下载列表）
@@ -214,6 +225,8 @@ final class ModelsStore {
     }
 
     private var runningJobs = 0
+    /// 有进行中的下载 / 部署任务：页面按 1.5 秒跟进；否则跟随 reload 的 5 秒节奏即可
+    var hasActiveJobs: Bool { runningJobs > 0 }
     func loadJobs() async {
         guard let j: [ModelsJob] = try? await ModelsNet.get("/api/jobs") else { return }
         jobs = j.sorted { $0.startedValue > $1.startedValue }
@@ -372,8 +385,11 @@ final class ModelsStore {
     }
 
     func remoteAction(_ r: ModelsRemote, _ action: String) {
+        // 和本机容器一样：执行时先提示，完成后再说结果（以前把"Working…"当成功提示，做完才弹出）
+        let done = ["start": "Started", "stop": "Stopped", "remove": "Removed"][action]
         let run = { [self] in
-            perform("Working…") { [self] in
+            Toasts.shared.show("Working…")
+            perform(done) { [self] in
                 defer { Task { await loadRemote() } }
                 try await ModelsNet.post("/api/remote/action", ["id": r.id, "action": action])
             }

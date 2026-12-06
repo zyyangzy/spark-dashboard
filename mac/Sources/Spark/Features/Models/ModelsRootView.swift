@@ -46,7 +46,8 @@ struct ModelsRootView: View {
         // 后台刷新：下载任务 1.5 秒一次，当前引擎的列表 5 秒一次
         .task {
             while !Task.isCancelled {
-                await store.loadJobs()
+                // reload 每 5 秒已带 loadJobs：只有任务在跑时才额外 1.5 秒跟进
+                if store.hasActiveJobs { await store.loadJobs() }
                 try? await Task.sleep(for: .seconds(1.5))
             }
         }

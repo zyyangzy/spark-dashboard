@@ -501,7 +501,7 @@ struct AgentsAccountsSheet: View {
             }
             .padding(16)
         }
-        .frame(width: 620, height: 640)
+        .macFrame(width: 620, height: 640)
         .navigationTitle("Manage Accounts")
         .task(id: target) { if store.accounts[target] == nil { await store.loadAccounts(target) } }
         .alert("Rename Account", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {

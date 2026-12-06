@@ -143,7 +143,7 @@ struct AgentsReviewSheet: View {
             }
             .padding(16)
         }
-        .frame(width: 760, height: 620)
+        .macFrame(width: 760, height: 620)
     }
 }
 

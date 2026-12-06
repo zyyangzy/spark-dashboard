@@ -86,6 +86,14 @@ struct PhoneAgents: View {
         }
         // 打开对话：服务器返回会话后结束"正在打开"
         .onChange(of: store.current) { if store.current != nil { ui.opening = nil } }
+        // /resume（Mac 上是显示对话列表）：手机上回到列表
+        // （手机上 showList 平时是 false，/resume 把它设成 true 时触发一次）
+        .onAppear { store.showList = false }
+        .onChange(of: store.showList) {
+            guard store.showList else { return }
+            store.showList = false
+            if size != .regular { ui.showDetail = false }
+        }
         // 调试（截图用）：-agentsOpen <会话 id> 打开一个已在运行的对话（只读：只订阅事件流）；-agentsNew YES 打开新对话页
         .task {
             let d = UserDefaults.standard
@@ -192,8 +200,9 @@ struct PhoneAgentsList: View {
     }
 
     private func reload() async {
-        await store.loadSessions()
-        await store.loadSidebar(refresh: true)
+        async let a: Void = store.loadSessions()
+        async let b: Void = store.loadSidebar(refresh: true)
+        _ = await (a, b)
     }
 
     private func newChat() {
@@ -317,6 +326,7 @@ struct PhoneAgentsList: View {
                 Menu {
                     Button("New Chat Here", systemImage: "square.and.pencil") {
                         store.newChat(in: p)
+                        ui.opening = nil
                         if size != .regular { ui.showDetail = true }
                     }
                     Button("Rename…", systemImage: "pencil") { store.renameProject(p) }
@@ -363,13 +373,24 @@ struct PhoneAgentsList: View {
     }
 
     private func open(_ c: Agents.Chat) {
-        if c.sid == nil { ui.opening = c.id }
-        store.openChat(c)
+        if let sid = c.sid, let s = store.sessions.first(where: { $0.id == sid }) {
+            store.open(s)
+            ui.opening = nil
+            if size != .regular { ui.showDetail = true }
+            return
+        }
+        guard c.hid != nil else { return }
+        // 从历史恢复：先清掉当前对话（否则推入的页面会先闪一下上一个对话），等服务器返回
+        store.current = nil
+        ui.opening = c.id
         if size != .regular { ui.showDetail = true }
-        // 恢复失败（服务器报错 / 被锁）：几秒后不再显示"正在打开"
         Task {
-            try? await Task.sleep(for: .seconds(12))
-            if ui.opening == c.id { ui.opening = nil }
+            await store.resume(c)
+            // 失败（报错已用 Toast 提示 / 被锁要确认）：不再转圈；外屏退回列表
+            if ui.opening == c.id && store.current == nil {
+                ui.opening = nil
+                if size != .regular && store.lockPrompt == nil { ui.showDetail = false }
+            }
         }
     }
 }

@@ -211,7 +211,7 @@ extension Agents {
             }
             // 裸 URL
             let plain = String(a.characters)
-            if plain.contains("http"), let det = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+            if plain.contains("http"), let det = linkDetector {
                 for m in det.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)) {
                     guard let url = m.url, url.scheme?.hasPrefix("http") == true,
                           let r = Range<AttributedString.Index>(m.range, in: a), a[r].link == nil else { continue }
@@ -220,6 +220,8 @@ extension Agents {
             }
             return a
         }
+
+        private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
         static func fileURL(_ path: String) -> URL? {
             var c = URLComponents()

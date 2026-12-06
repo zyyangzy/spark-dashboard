@@ -101,8 +101,29 @@ final class PhoneWebViews {
     html, body { background: transparent !important; }
     """
 
-    func web() -> WKWebView {
-        if let view { return view }
+    private var loadedBase: URL?
+    private var shownTab: String?
+
+    /// 第一次打开时直接带上 #tab 加载（页面还没加载完时用 JS 切页会落空、停在 Overview）；
+    /// Spark 地址改了就按新地址重新加载
+    func web(tab: String) -> WKWebView {
+        let base = SparkAPI.baseURL
+        if let view, loadedBase == base {
+            if shownTab != tab {
+                shownTab = tab
+                view.evaluateJavaScript("(() => { const b = document.querySelector('[data-tab=\"\(tab)\"]'); if (b) b.click(); else location.hash = '\(tab)'; })()")
+            }
+            return view
+        }
+        let v = view ?? makeView()
+        v.load(URLRequest(url: SparkAPI.url("/#" + tab)))
+        loadedBase = base
+        shownTab = tab
+        view = v
+        return v
+    }
+
+    private func makeView() -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
         let js = "(() => { const s = document.createElement('style'); s.textContent = `\(Self.css)`; document.documentElement.appendChild(s); })();"
@@ -111,9 +132,9 @@ final class PhoneWebViews {
         v.isOpaque = false
         v.backgroundColor = .clear
         v.scrollView.backgroundColor = .clear
+        #if DEBUG
         v.isInspectable = true
-        v.load(URLRequest(url: SparkAPI.url("/")))
-        view = v
+        #endif
         return v
     }
 }
@@ -126,13 +147,12 @@ struct PhoneWebView: UIViewRepresentable {
         return box
     }
     func updateUIView(_ box: UIView, context: Context) {
-        let web = PhoneWebViews.shared.web()
+        let web = PhoneWebViews.shared.web(tab: tab)
         if web.superview !== box {
             web.removeFromSuperview()
             web.frame = box.bounds
             web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             box.addSubview(web)
         }
-        web.evaluateJavaScript("(() => { const b = document.querySelector('[data-tab=\"\(tab)\"]'); if (b) b.click(); else location.hash = '\(tab)'; })()")
     }
 }

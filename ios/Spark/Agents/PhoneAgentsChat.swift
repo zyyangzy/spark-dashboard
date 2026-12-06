@@ -13,7 +13,6 @@ struct PhoneAgentsChat: View {
     @State private var shownFrom: Int?
     @State private var atBottom = true
     @State private var pos = ScrollPosition(edge: .bottom)
-    @State private var showInfo = false
 
     private let window = 40
 
@@ -47,12 +46,12 @@ struct PhoneAgentsChat: View {
         .navigationSubtitle(subtitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
-        .sheet(isPresented: $showInfo) {
+        .sheet(isPresented: Binding(get: { store.showInfo }, set: { store.showInfo = $0 })) {
             NavigationStack {
                 ScrollView { AgentsInfoPopover(conv: conv).padding(.horizontal, 4) }
                     .navigationTitle("Session Info")
                     .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done", systemImage: "xmark") { showInfo = false } } }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { store.showInfo = false } } }
             }
             .presentationDetents([.medium, .large])
         }
@@ -73,7 +72,7 @@ struct PhoneAgentsChat: View {
             }
         }
         ToolbarItemGroup(placement: .secondaryAction) {
-            Button("Session Info", systemImage: "info.circle") { showInfo = true }
+            Button("Session Info", systemImage: "info.circle") { store.showInfo = true }
             if !Agents.changedFiles(conv).isEmpty {
                 Button("Review Changes", systemImage: "doc.badge.plus") { store.sheet = .review }
             }
@@ -383,7 +382,7 @@ struct PhoneAgentsComposer: View {
         } label: {
             Image(systemName: stop ? "stop.fill" : "arrow.up")
                 .font(.system(size: stop ? 13 : 17, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(stop ? AnyShapeStyle(.background) : AnyShapeStyle(.white))
                 .frame(width: 36, height: 36)
                 .background(Circle().fill(stop ? Color.primary : Color.accentColor).opacity(empty && !stop ? 0.4 : 1))
                 .frame(width: 44, height: 44)

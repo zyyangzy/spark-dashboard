@@ -13,6 +13,7 @@ import SwiftUI
 struct SparkPhoneApp: App {
     @State private var stats = StatsStore.shared
     @State private var app = AppState.shared
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -21,6 +22,18 @@ struct SparkPhoneApp: App {
                 .environment(app)
                 .modifier(ToastOverlay())
                 .task { stats.start() }
+        }
+        // 后台不轮询（省电、省流量）；回到前台立即刷新
+        .onChange(of: phase) { _, p in
+            switch p {
+            case .active:
+                stats.start()
+                AgentsStore.shared.resumePolling()
+            case .background:
+                stats.stop()
+                AgentsStore.shared.paused = true
+            default: break
+            }
         }
     }
 }
@@ -52,7 +65,7 @@ struct PhoneRoot: View {
             }
             .badge(alertCount > 0 ? Text("\(alertCount)") : nil)
             Tab("Agents", systemImage: "bubble.left.and.text.bubble.right", value: .agents) {
-                NavigationStack { PhoneAgents() }
+                PhoneAgents()   // 自己管导航（外屏 NavigationStack / 内屏 NavigationSplitView），不能再套一层
             }
             Tab("Models", systemImage: "cube.transparent", value: .models) {
                 PhoneModels()

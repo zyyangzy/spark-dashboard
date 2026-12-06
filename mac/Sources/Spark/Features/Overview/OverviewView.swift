@@ -303,12 +303,12 @@ struct StorageCard: View {
         Card(title: "Storage", symbol: "internaldrive") {
             Badge(text: "\(Int(frac * 100))%", tint: frac > 0.9 ? .red : nil)
         } content: {
-            BigNumber(value: String(format: "%.0f", (d?.used ?? 0) / 1_073_741_824), unit: "GB / " + Fmt.bytes(d?.total))
+            BigNumber(value: String(format: "%.0f", (d?.used ?? 0) / 1_073_741_824), unit: "GB / " + Fmt.diskBytes(d?.total))
             ProgressView(value: frac).tint(frac > 0.9 ? .red : .accentColor)
             KV(rows: [
                 ("Read", Fmt.rate(d?.read)),
                 ("Write", Fmt.rate(d?.write)),
-                ("Free", Fmt.bytes((d?.total ?? 0) - (d?.used ?? 0))),
+                ("Free", Fmt.diskBytes((d?.total ?? 0) - (d?.used ?? 0))),
             ])
         }
     }
@@ -467,7 +467,7 @@ struct QuickActionsCard: View {
     @Binding var showShare: Bool
     @State private var ask: Ask?
 
-    enum Ask: Identifiable { case reboot, poweroff; var id: Self { self } }   // 只有重启 / 关机需要确认，其他快捷操作直接执行
+    enum Ask: Identifiable { case reboot, poweroff, desktopOff; var id: Self { self } }   // 重启 / 关机 / 关桌面要确认（会丢未保存的工作），其他快捷操作直接执行
 
     var body: some View {
         let d = stats.desktop, sc = stats.screen, bo = stats.boost
@@ -477,7 +477,7 @@ struct QuickActionsCard: View {
                 row(symbol: "display", color: .blue, title: "Desktop",
                     sub: d?.active == true ? "On — lid opens to the GNOME desktop" : "Off — lid opens to a command-line login",
                     isOn: Binding(get: { d?.active == true }, set: { on in
-                        system(on ? "desktop-on" : "desktop-off", on ? String(localized: "Desktop turned on") : String(localized: "Desktop turned off"))
+                        if on { system("desktop-on", String(localized: "Desktop turned on")) } else { ask = .desktopOff }
                     }), enabled: ctl)
                 Divider().padding(.leading, 46)
                 row(symbol: "sun.max.fill", color: .orange, title: "Screen",
@@ -541,11 +541,14 @@ struct QuickActionsCard: View {
                 Button("Restart", role: .destructive) { system("reboot", String(localized: "Restarting…")) }
             case .poweroff:
                 Button("Shut Down", role: .destructive) { system("poweroff", String(localized: "Shutting down…")) }
+            case .desktopOff:
+                Button("Turn Off Desktop", role: .destructive) { system("desktop-off", String(localized: "Desktop turned off")) }
             }
         } message: { a in
             switch a {
             case .reboot: Text("The Spark restarts now. Running models and chats stop.")
             case .poweroff: Text("You will need physical access to turn it back on.")
+            case .desktopOff: Text("The GNOME session closes (unsaved work is lost) and the screen switches to a command-line login. This frees the GPU memory the desktop uses.")
             }
         }
     }
@@ -554,6 +557,7 @@ struct QuickActionsCard: View {
         switch ask {
         case .reboot: String(localized: "Restart the Spark now?")
         case .poweroff: String(localized: "Shut down the Spark now?")
+        case .desktopOff: String(localized: "Turn off the desktop?")
         case nil: ""
         }
     }
@@ -633,8 +637,10 @@ final class OverviewServers {
     var deployments: [OverviewDeployment] = []
 
     func load() async {
-        if let l: [OverviewRemoteServer] = try? await SparkAPI.get("/api/servers") { list = l }
-        if let d: [OverviewDeployment] = try? await SparkAPI.get("/api/remote") { deployments = d }
+        async let l: [OverviewRemoteServer]? = try? SparkAPI.get("/api/servers")
+        async let d: [OverviewDeployment]? = try? SparkAPI.get("/api/remote")
+        if let l = await l { list = l }
+        if let d = await d { deployments = d }
     }
 
     func poll() async {

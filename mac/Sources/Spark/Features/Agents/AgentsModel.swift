@@ -1370,10 +1370,16 @@ extension Agents {
     }
 
     /// Claude 命令输出 / 历史里的命令记录带着 XML 标签：去掉标签只留内容
+    private static let cmdStdRE = try? NSRegularExpression(pattern: #"<local-command-(?:stdout|stderr)>([\s\S]*?)</local-command-(?:stdout|stderr)>"#)
+    private static let cmdNameRE = try? NSRegularExpression(pattern: #"<command-name>([\s\S]*?)</command-name>\s*(?:<command-message>[\s\S]*?</command-message>)?\s*(?:<command-args>([\s\S]*?)</command-args>)?"#)
+
     static func cleanCmdTags(_ s: String) -> String {
-        guard s.contains("<") else { return s }
-        var out = s.replacingOccurrences(of: #"<local-command-(?:stdout|stderr)>([\s\S]*?)</local-command-(?:stdout|stderr)>"#, with: "$1", options: .regularExpression)
-        if let re = try? NSRegularExpression(pattern: #"<command-name>([\s\S]*?)</command-name>\s*(?:<command-message>[\s\S]*?</command-message>)?\s*(?:<command-args>([\s\S]*?)</command-args>)?"#) {
+        guard s.contains("<local-command-") || s.contains("<command-name>") else { return s }
+        var out = s
+        if let re = cmdStdRE {
+            out = re.stringByReplacingMatches(in: out, range: NSRange(location: 0, length: (out as NSString).length), withTemplate: "$1")
+        }
+        if let re = cmdNameRE {
             let ns = out as NSString
             var result = ""
             var last = 0
@@ -1395,7 +1401,19 @@ extension Agents {
 
 extension Agents {
     /// 逐行 LCS diff，只保留改动附近 3 行上下文（与网页版 lineDiff 一致）
+    /// 视图每次重绘都会调用 lineDiff：按 (a, b) 缓存结果，避免 O(n·m) 的 LCS 反复计算
+    private final class DiffBox { let rows: [DiffRow]; init(_ r: [DiffRow]) { rows = r } }
+    private static let diffCache: NSCache<NSString, DiffBox> = { let c = NSCache<NSString, DiffBox>(); c.countLimit = 200; return c }()
+
     static func lineDiff(_ a: String, _ b: String) -> [DiffRow] {
+        let key = "\(a.count):\(a)\u{0}\(b)" as NSString
+        if let hit = diffCache.object(forKey: key) { return hit.rows }
+        let rows = computeLineDiff(a, b)
+        diffCache.setObject(DiffBox(rows), forKey: key)
+        return rows
+    }
+
+    private static func computeLineDiff(_ a: String, _ b: String) -> [DiffRow] {
         let A = a.components(separatedBy: "\n"), B = b.components(separatedBy: "\n")
         if A.count * B.count > 250_000 { return A.map { DiffRow(kind: "-", text: $0) } + B.map { DiffRow(kind: "+", text: $0) } }
         let n = A.count, m = B.count
