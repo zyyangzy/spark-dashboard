@@ -16,7 +16,7 @@ struct DockerContainer: Decodable, Identifiable, Hashable {
     /// 端口列排序用（没有端口的排在最后）
     var portSortKey: Int { ports.first ?? Int.max }
 
-    /// 状态颜色：运行中 = 绿；异常退出 = 红；暂停/重启中 = 橙；其它（正常退出、已创建）= 灰
+    /// 状态颜色：运行中 = 绿；异常退出 = 红（0/137/143 是正常停止，和网页一致）；暂停/重启中 = 橙；其它（正常退出、已创建）= 灰
     var statusState: StatusLabel.State {
         switch state {
         case "running": return .ok
@@ -24,7 +24,7 @@ struct DockerContainer: Decodable, Identifiable, Hashable {
         case "dead": return .bad
         case "exited":
             if let r = status.range(of: #"Exited \((\d+)\)"#, options: .regularExpression),
-               let code = Int(status[r].filter(\.isNumber)), code != 0 { return .bad }
+               let code = Int(status[r].filter(\.isNumber)), ![0, 137, 143].contains(code) { return .bad }   // 137/143 = docker stop（SIGKILL/SIGTERM），算正常停止
             return .off
         default: return .off
         }
