@@ -469,7 +469,7 @@ class ClaudeSession(Session):
                 continue
             if t == "control_request":
                 req = m.get("request") or {}
-                if req.get("subtype") == "can_use_tool":
+                if req.get("subtype") in ("can_use_tool", "elicitation"):  # elicitation：MCP 服务器要用户填一个表单 / 打开链接
                     self.pending[m["request_id"]] = m
                     self.emit(m)
                     self.set_status("waiting")
@@ -542,7 +542,10 @@ class ClaudeSession(Session):
             if not req:
                 raise ValueError("this request was already answered")
             r = req["request"]
-            if body.get("decision") in ("allow", "allow_session"):
+            if r.get("subtype") == "elicitation":
+                act = {"allow": "accept", "allow_session": "accept", "deny": "decline"}.get(body.get("decision"), "cancel")
+                resp = {"action": act, **({"content": body.get("content") or {}} if act == "accept" else {})}
+            elif body.get("decision") in ("allow", "allow_session"):
                 resp = {"behavior": "allow", "updatedInput": body.get("input") or r.get("input") or {}}
                 if body["decision"] == "allow_session" and r.get("permission_suggestions"):
                     resp["updatedPermissions"] = r["permission_suggestions"]
@@ -551,6 +554,8 @@ class ClaudeSession(Session):
             self._write({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": resp}})
             self.emit({"type": "spark_permission_resolved", "request_id": rid, "decision": body.get("decision")})
             self.set_status("waiting" if self.pending else "running")
+        elif a == "context":  # 上下文用了多少、各部分占多少（和 /context 一样）
+            return self.request({"subtype": "get_context_usage"}, timeout=30)
         elif a == "rewind_files":  # 把文件恢复到某条用户消息之前（需要开着文件检查点的进程，见 agent-launch.sh）
             return self.rewind_files(body.get("at") or {}, bool(body.get("dry_run")))
         elif a == "fast":
@@ -839,7 +844,7 @@ class CodexSession(Session):
     def on_message(self, m):
         method, p = m.get("method"), m.get("params") or {}
         if "id" in m and method:  # 服务器发来的请求
-            if method in self.REQ_APPROVAL or method == "item/tool/requestUserInput":
+            if method in self.REQ_APPROVAL or method in ("item/tool/requestUserInput", "mcpServer/elicitation/request"):
                 self.pending[m["id"]] = m
                 self.emit({"type": "spark_codex_request", "id": m["id"], "method": method, "params": p})
                 self.set_status("waiting")
@@ -1005,6 +1010,9 @@ class CodexSession(Session):
 def codex_reply(req, body):
     """按请求类型组装审批 / 提问的回复。"""
     method, p, d = req.get("method"), req.get("params") or {}, body.get("decision", "deny")
+    if method == "mcpServer/elicitation/request":
+        act = {"allow": "accept", "allow_session": "accept", "deny": "decline"}.get(d, "cancel")
+        return {"action": act, "content": (body.get("content") or {}) if act == "accept" else None}
     if method == "item/tool/requestUserInput":
         ans = body.get("answers") or {}
         return {"answers": {k: {"answers": [str(x) for x in (v if isinstance(v, list) else [v])]} for k, v in ans.items()}}
@@ -6533,6 +6541,19 @@ def search_messages(target, q):
     return {"items": items[:80], "errors": errors}
 
 
+def agent_config(target, cwd, path=None, op=None, content=None):
+    """说明文件（CLAUDE.md / AGENTS.md / GEMINI.md）、技能、MCP 服务器、钩子；按当前选用的账户目录找。"""
+    req = {"cwd": cwd or "~", "claude": active_acct("claude", target), "codex": active_acct("codex", target)}
+    if path is None:
+        d = hist_json(target, "cfg", input=json.dumps(req), timeout=30)
+        home = target_home(target)
+        for k in ("files", "skills", "hooks"):
+            for x in d.get(k) or []:
+                x["short"] = short_path(x.get("path") or x.get("file") or "", home)
+        return d
+    return hist_json(target, "cfgfile", input=json.dumps({**req, "path": path, "op": op or "read", "content": content}), timeout=30)
+
+
 SCHED_FILE = os.path.join(STATE, "schedules.json")
 sched_lock = threading.Lock()
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -6830,6 +6851,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(git_call(q.get("target", "local"), q.get("cwd", "~"), "status"))
             elif p == "/agents/api/git/diff":
                 self._json(git_call(q.get("target", "local"), q.get("cwd", "~"), "diff", file=q.get("file", "")))
+            elif p == "/agents/api/config":
+                self._json(agent_config(q.get("target", "local"), q.get("cwd") or "~"))
+            elif p == "/agents/api/config/file":
+                self._json(agent_config(q.get("target", "local"), q.get("cwd") or "~", q.get("path") or ""))
             elif p == "/agents/api/search":
                 self._json(search_messages(q.get("target", "local"), q.get("q", "")))
             elif p == "/agents/api/schedules":
@@ -6949,6 +6974,8 @@ class Handler(BaseHTTPRequestHandler):
                                            **{k: body[k] for k in ("files", "message", "all", "force", "delete_branch") if k in body}))
             if p == "/agents/api/schedules":
                 return self._json(sched_edit(body))
+            if p == "/agents/api/config/file":
+                return self._json(agent_config(body.get("target") or "local", body.get("cwd") or "~", body.get("path") or "", "write", body.get("content")))
             if m := re.fullmatch(r"/agents/api/schedules/(\w+)/(delete|run)", p):
                 if m.group(2) == "delete":
                     return self._json(sched_remove(m.group(1)))

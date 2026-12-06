@@ -686,6 +686,11 @@
   }
   .modal.zoom { width: auto; max-width: 94vw; padding: 0; background: none !important; box-shadow: none; }
   .zoom-img { display: block; max-width: 94vw; max-height: 90vh; border-radius: 10px; cursor: zoom-out; }
+  .el-form { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 4px; }
+  .el-f { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+  .el-f > span { font-weight: 500; } .el-f small { color: var(--muted); font-size: 11.5px; }
+  .el-chk { display: flex; flex-direction: row; align-items: center; gap: 6px; font-size: 12.5px; }
+  .el-multi { display: flex; flex-wrap: wrap; gap: 6px 14px; }
   .tool-imgs { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 8px 22px; }
   .tool-imgs img, .md img.md-img { max-width: min(100%, 420px); max-height: 320px; border-radius: 10px; box-shadow: 0 0 0 .5px var(--line); cursor: zoom-in; background: var(--fill-2); }
   .md img.md-img { display: block; margin: 6px 0; }
@@ -695,6 +700,27 @@
   .sub-step .verb { flex: none; font-weight: 500; }
   .sub-step .arg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
   .sub-said { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+  .modal.pv-modal { width: min(1100px, 96vw); }
+  .pv-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .pv-url { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .pv-frame { width: 100%; height: min(72vh, 760px); border: 0; border-radius: 10px; background: #fff; box-shadow: 0 0 0 .5px var(--line); }
+  .pv-hint { color: var(--faint); font-size: 11.5px; margin: 6px 0 0; }
+  .cfg-tabs { display: flex; margin-bottom: 10px; }
+  .cfg-body { max-height: min(60vh, 520px); overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+  .cfg-hint { color: var(--muted); font-size: 12.5px; margin: 2px 0 10px; }
+  .cfg-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; background: none; color: var(--text); font: inherit; padding: 9px 8px; border-radius: 10px; cursor: pointer; border-top: .5px solid var(--line); }
+  .cfg-row:first-child, .cfg-hint + .cfg-row { border-top: 0; }
+  .cfg-row:not(.ro):hover { background: var(--hover); }
+  .cfg-row.ro { cursor: default; }
+  .cfg-eng { display: none; }
+  .cfg-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+  .cfg-main > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cfg-main small { color: var(--muted); font-size: 12px; }
+  .cfg-meta { color: var(--faint); font-size: 12px; flex: none; }
+  .cfg-row .chev-r { width: 12px; height: 12px; transform: rotate(-90deg); color: var(--faint); flex: none; }
+  .cfg-ed { width: 100%; height: min(62vh, 560px); resize: vertical; border: 0; border-radius: 10px; padding: 12px; font-size: 12.5px; line-height: 1.5; background: color-mix(in srgb, var(--card) 80%, transparent); color: var(--text); box-shadow: inset 0 0 0 .5px var(--line-strong); }
+  .cfg-path { font-size: 13px !important; }
+  .cfg-st { color: var(--muted); font-size: 12px; align-self: center; }
   .sc-sub { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
   .sc-row { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-top: .5px solid var(--line); }
   .sc-row:first-child { border-top: 0; }
@@ -2086,6 +2112,12 @@ function claudeEvent(c, e) {
     });
     return;
   }
+  if (ty === "control_request" && e.request?.subtype === "elicitation") {
+    const r = e.request;
+    c.pending[e.request_id] = addBlock(c, { kind: "perm", key: "p" + e.request_id, rid: e.request_id, engine: "claude",
+      elicit: { server: r.mcp_server_name, message: r.message, schema: r.requested_schema, mode: r.mode, url: r.url } });
+    return;
+  }
   if (ty === "control_request" && e.request?.subtype === "can_use_tool") {
     const r = e.request;
     c.pending[e.request_id] = addBlock(c, { kind: "perm", key: "p" + e.request_id, rid: e.request_id, engine: "claude", tool: r.tool_name,
@@ -2100,6 +2132,7 @@ function claudeEvent(c, e) {
     if (e.subtype && e.subtype !== "success") addBlock(c, { kind: "err", text: e.result || e.subtype });
     else if (e.is_error && e.result) addBlock(c, { kind: "err", text: e.result });
     addBlock(c, { kind: "end", dur: e.duration_ms, cost: e.total_cost_usd, turns: e.num_turns });
+    if (!e.spark_history && !c.ctxMaxAsked) { c.ctxMaxAsked = true; setTimeout(() => ctl(c, { action: "context" }).then(r => { if (r?.result?.maxTokens) { c.ctxMax = r.result.maxTokens; S.panelDirty = true; } }).catch(() => {}), 800); }
     return;
   }
 }
@@ -2170,7 +2203,8 @@ function codexEvent(c, e) {
   if (e.type === "spark_codex_thread") { c.model = e.model || c.model; c.info = { ...c.info, session: e.thread?.id }; c.effort = e.reasoningEffort; return; }
   if (e.type === "spark_codex_request") {
     const p = e.params || {}, item = c.tools[p.itemId]?.item;
-    c.pending[e.id] = addBlock(c, { kind: "perm", key: "p" + e.id, rid: e.id, engine: "codex", method: e.method, params: p, item });
+    const elicit = e.method === "mcpServer/elicitation/request" ? { server: p.serverName, message: p.message, schema: p.requestedSchema, mode: p.mode, url: p.url } : null;
+    c.pending[e.id] = addBlock(c, { kind: "perm", key: "p" + e.id, rid: e.id, engine: "codex", method: e.method, params: p, item, ...(elicit ? { elicit } : {}) });
     return;
   }
   if (e.type === "spark_permission_resolved") { const b = c.byKey["p" + e.request_id]; if (b) { b.resolved = e.decision; touch(b); } delete c.pending[e.request_id]; return; }
@@ -2464,7 +2498,43 @@ function toolImgs(tl) {
   return `<div class="tool-imgs">${tl.images.slice(0, 6).map(x => `<img src="${esc(x.src || fileUrl(x.path, true))}" alt="" loading="lazy" data-zoom>`).join("")}</div>`;
 }
 const openTools = new Set();
+// MCP 服务器要用户填的表单（elicitation）：按 JSON Schema 画输入框；url 模式给一个打开链接的按钮
+function elicitHtml(b) {
+  const el = b.elicit, sch = el.schema || {}, props = sch.properties || {}, req = new Set(sch.required || []);
+  const head = `<h5>${ic("i-tool")}${esc(L(`${el.server || "An MCP server"} needs some information`, `${el.server || "MCP 服务器"} 需要你提供信息`))}</h5>` + (el.message ? `<div class="why">${md(el.message)}</div>` : "");
+  if (b.resolved) return `<div class="perm done"><h5>${ic("i-tool")}${esc(L(`${el.server || "MCP"} form`, `${el.server || "MCP"} 表单`))}</h5><div class="why">${esc(b.resolved === "allow" ? L("Submitted", "已提交") : L("Declined", "已拒绝"))}</div></div>`;
+  if (el.mode === "url") return `<div class="perm">${head}<div class="acts"><a class="b primary" href="${esc(el.url)}" target="_blank" rel="noopener">${esc(L("Open Link", "打开链接"))}</a>` +
+    `<button class="b" data-elicit="${esc(b.rid)}" data-d="allow">${esc(L("Done", "完成"))}</button><button class="b" data-elicit="${esc(b.rid)}" data-d="deny">${esc(L("Decline", "拒绝"))}</button></div></div>`;
+  const field = (k, f) => {
+    const lab = `<span>${esc(f.title || k)}${req.has(k) ? " *" : ""}</span>${f.description ? `<small>${esc(f.description)}</small>` : ""}`;
+    const opts = f.oneOf || f.anyOf || (f.enum ? f.enum.map((v, i) => ({ const: v, title: f.enumNames?.[i] || v })) : null);
+    if (f.type === "boolean") return `<label class="el-f el-chk"><input type="checkbox" data-ek="${esc(k)}" data-et="boolean" ${f.default ? "checked" : ""}>${lab}</label>`;
+    if (f.type === "array") {
+      const its = f.items?.anyOf || f.items?.oneOf || (f.items?.enum || []).map(v => ({ const: v, title: v }));
+      return `<div class="el-f">${lab}<div class="el-multi">${its.map(o => `<label class="el-chk"><input type="checkbox" data-ek="${esc(k)}" data-et="array" value="${esc(o.const)}" ${(f.default || []).includes(o.const) ? "checked" : ""}>${esc(o.title || o.const)}</label>`).join("")}</div></div>`;
+    }
+    if (opts) return `<label class="el-f">${lab}<select class="ac-in" data-ek="${esc(k)}" data-et="string">${req.has(k) ? "" : `<option value=""></option>`}${opts.map(o => `<option value="${esc(o.const)}" ${f.default === o.const ? "selected" : ""}>${esc(o.title || o.const)}</option>`).join("")}</select></label>`;
+    const num = f.type === "number" || f.type === "integer";
+    const ty = num ? "number" : f.format === "email" ? "email" : f.format === "uri" ? "url" : f.format === "date" ? "date" : f.format === "date-time" ? "datetime-local" : "text";
+    return `<label class="el-f">${lab}<input class="ac-in" type="${ty}" data-ek="${esc(k)}" data-et="${esc(f.type || "string")}" ${f.minimum != null ? `min="${f.minimum}"` : ""} ${f.maximum != null ? `max="${f.maximum}"` : ""} ${f.type === "integer" ? 'step="1"' : ""} value="${esc(f.default ?? "")}" spellcheck="false"></label>`;
+  };
+  return `<div class="perm el-card">${head}<div class="el-form">${Object.entries(props).map(([k, f]) => field(k, f || {})).join("")}</div>` +
+    `<div class="acts"><button class="b primary" data-elicit="${esc(b.rid)}" data-d="allow">${esc(L("Submit", "提交"))}</button>` +
+    `<button class="b" data-elicit="${esc(b.rid)}" data-d="deny">${esc(L("Decline", "拒绝"))}</button><button class="b ghost" data-elicit="${esc(b.rid)}" data-d="cancel">${esc(L("Cancel", "取消"))}</button></div></div>`;
+}
+function elicitContent(card, b) {
+  const out = {}, req = new Set(b.elicit.schema?.required || []);
+  card.querySelectorAll("[data-ek]").forEach(i => {
+    const k = i.dataset.ek, ty = i.dataset.et;
+    if (ty === "boolean") out[k] = i.checked;
+    else if (ty === "array") { if (i.checked) (out[k] ||= []).push(i.value); else out[k] ||= []; }
+    else if (i.value !== "") out[k] = ty === "number" ? parseFloat(i.value) : ty === "integer" ? parseInt(i.value, 10) : i.value;
+  });
+  const miss = [...req].filter(k => out[k] == null || out[k] === "" || (Array.isArray(out[k]) && !out[k].length));
+  return { out, miss };
+}
 function permHtml(c, b) {
+  if (b.elicit) return elicitHtml(b);
   const who = ENG[b.engine];
   let what, body = "", why = "";
   if (b.resolved && (b.tool === "AskUserQuestion" || b.method === "item/tool/requestUserInput")) { what = t("tAsk"); }
@@ -2962,6 +3032,7 @@ function ctxUse(c) {
   const u = c.usage?.ctx || c.lastUsage;
   if (c.s.engine === "claude" && u) {
     const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
+    if (c.ctxMax) return { used, max: c.ctxMax };  // /context 或回合结束时问过 CLI 的真实上限
     return { used, max: /1m/i.test(c.model || "") || used > 200000 ? 1e6 : 200000 };  // 超过 200k 说明是 1M 上下文的模型
   }
   return null;
@@ -3484,8 +3555,24 @@ const CMDS = [
       : [[L("Cost", "费用"), u.cost != null ? "$" + u.cost.toFixed(3) : "–"], [L("Last turn input", "上一轮输入"), fmtN(u.in)], [L("Last turn output", "上一轮输出"), fmtN(u.out)], [L("Cache read", "缓存读取"), fmtN(u.cacheR)], [L("Cache write", "缓存写入"), fmtN(u.cacheW)]];
     note(c, "/cost", rows.map(([k, v]) => `- **${k}**: ${v}`).join("\n"));
   }],
-  ["context", [], "", "codex", ["Context window usage", "上下文占用"], () => {
-    const c = needConv(); if (!c) return; const x = ctxUse(c);
+  ["context", [], "", "both", ["Context window usage", "上下文占用"], async () => {
+    const c = needConv(); if (!c) return;
+    if (c.s.engine === "claude" && c.s.status !== "starting") {  // Claude：要一份明细（系统提示、工具、MCP、记忆文件、消息各占多少）
+      try {
+        const r = (await ctl(c, { action: "context" }))?.result || {};
+        c.ctxMax = r.maxTokens; c.ctxNow = { used: r.totalTokens, max: r.maxTokens, at: Date.now() };
+        const cats = (r.categories || []).filter(x => x.tokens > 0 && x.kind !== "free" && !/free/i.test(x.id || ""));
+        const mcp = {}; (r.mcpTools || []).forEach(x => { mcp[x.serverName] = (mcp[x.serverName] || 0) + 1; });
+        let m = `**${fmtN(r.totalTokens)} / ${fmtN(r.maxTokens)}** (${r.percentage ?? Math.round(r.totalTokens / r.maxTokens * 100)}%) · ${r.model || ""}` +
+          (r.isAutoCompactEnabled && r.autoCompactThreshold ? L(` · auto-compacts at ${fmtN(r.autoCompactThreshold)}`, ` · 到 ${fmtN(r.autoCompactThreshold)} 自动压缩`) : "") + "\n\n" +
+          `| ${L("Part", "部分")} | ${L("Tokens", "Token")} |\n|---|---:|\n` + cats.map(x => `| ${x.name} | ${fmtN(x.tokens)} |`).join("\n");
+        if ((r.memoryFiles || []).length) m += `\n\n**${L("Memory files", "记忆文件")}**: ` + r.memoryFiles.map(x => `\`${tilde(x.path)}\` (${fmtN(x.tokens)})`).join(", ");
+        if (Object.keys(mcp).length) m += `\n\n**${L("MCP servers", "MCP 服务器")}**: ` + Object.entries(mcp).map(([k, n]) => `${k} (${n})`).join(", ");
+        if (r.skills?.totalSkills) m += `\n\n**${L("Skills", "技能")}**: ${r.skills.totalSkills} (${fmtN(r.skills.tokens)})`;
+        return note(c, "/context", m);
+      } catch (e) { /* 旧版 CLI：退回到下面的估算 */ }
+    }
+    const x = ctxUse(c);
     note(c, "/context", x ? `**${fmtN(x.used)} / ${fmtN(x.max)}** (${(x.used / x.max * 100).toFixed(1)}%)` : L("No usage reported yet.", "还没有用量数据。"));
   }],
   ["rename", ["title"], "<title>", "both", ["Rename this chat", "重命名对话"], async a => {
@@ -3506,6 +3593,13 @@ const CMDS = [
     await ctl(c, { action: "goal", objective: clear ? "" : a }); toast(clear ? L("Goal cleared", "已清除目标") : L("Goal set — Codex keeps going until it's done", "已设定目标——Codex 会一直做到完成"));
   }],
   ["fork", ["branch", "duplicate"], "", "both", ["Copy this chat into a new one and continue there (this one stays as it is)", "把对话复制成一个新对话，在新对话里继续（原对话不变）"], () => { const c = needConv(); if (c) forkChat(c); }],
+  ["terminal", ["term", "shell"], "", "both", ["Open a terminal in this chat's folder (keeps running after you close it)", "在这个对话的文件夹里打开终端（关掉后继续运行）"], () => {
+    const c = S.conv[S.cur]; openTerm(c ? c.s.target : S.target, c ? (c.info?.cwd || c.s.cwd) : S.draft.cwd || "~", c?.s.id);
+  }],
+  ["config", ["memory", "skills", "mcp", "hooks", "agents-md"], "", "both", ["Instruction files (CLAUDE.md / AGENTS.md / GEMINI.md), skills, MCP servers and hooks", "说明文件（CLAUDE.md / AGENTS.md / GEMINI.md）、技能、MCP 服务器和钩子"], (a, raw) => {
+    const c = S.conv[S.cur], tab = { memory: "files", "agents-md": "files", skills: "skills", mcp: "mcp", hooks: "hooks" }[(raw || "").match(/^\/(\S+)/)?.[1]] || "files";
+    openConfig(c ? c.s.target : S.target, c ? (c.info?.cwd || c.s.cwd) : S.draft.cwd || "~", tab);
+  }],
   ["copy", [], "", "both", ["Copy the last reply", "复制最后一条回复"], () => {
     const c = needConv(); if (!c) return; const r = lastReply(c);
     if (!r) return toast(t("nothingToCopy")); navigator.clipboard?.writeText(cleanCmdTags(r)).then(() => toast(t("copiedLast")), () => toast("clipboard blocked"));
@@ -3887,6 +3981,7 @@ function chatMenu(anchor, c) {
   if (c.id && ms.every(m => m.movable !== false && m.engine !== "antigravity")) items.push({ v: "move", label: L("Move to…", "移动到…") });
   if (c.id) items.push({ v: "split", label: L("Split…", "拆分…"), desc: L("One chat per topic", "每个话题一个对话") });
   if (!multi && ms[0].sid && S.conv[ms[0].sid]?.s.native_id) items.push({ v: "fork", label: L("Fork", "分叉"), desc: L("Continue in a copy", "复制一份接着聊") });
+  if (c.cwd) items.push({ v: "term", label: L("Open in Terminal", "在终端中打开") });
   if (c.id && !ms.some(m => m.active)) items.push({ v: "archive", label: L("Archive", "归档"), desc: multi ? L(`In all ${ms.length} agents`, `在全部 ${ms.length} 个助手里`) : "" });
   const sids = ms.map(m => m.sid).filter(Boolean);
   if (sids.length) items.push({ v: "close", label: t("closeChat") });
@@ -3900,6 +3995,7 @@ function chatMenu(anchor, c) {
       if (v === "move") return moveMenu(anchor, c);
       if (v === "split") return splitSheet(c);
       if (v === "fork") return forkChat(S.conv[ms[0].sid]);
+      if (v === "term") return openTerm(S.target, c.cwd, c.sid || c.id);
       if (v === "rename") return formDialog(L("Rename Chat", "重命名对话"), multi ? L(`Renames it in all ${ms.length} agents.`, `会在全部 ${ms.length} 个助手里改名。`) : "", [{ value: c.title, ph: L("Title", "标题") }], L("Rename", "重命名"), async ([title]) => {
         try {
           await each(m => api("/chats/rename", { ...chatRef(m), title }));
@@ -3920,6 +4016,8 @@ function chatMenu(anchor, c) {
 function projMenu(anchor, p) {
   const items = [{ v: "new", label: L("New Chat Here", "在这里新建对话") },
     { v: "ask", label: L("Quick Question…", "临时提问…"), desc: L("A floating chat for quick questions about this project; it's deleted when you close it", "悬浮的小窗口，随手问问这个项目；关掉就删除，不进对话列表") }, { v: "rename", label: L("Rename…", "重命名…") }, { v: "copy", label: L("Copy Path", "复制路径") },
+    { v: "term", label: L("Open in Terminal", "在终端中打开") },
+    { v: "config", label: L("Agent Settings…", "助手配置…"), desc: L("Instruction files, skills, MCP servers and hooks for this folder", "这个文件夹的说明文件、技能、MCP 服务器和钩子") },
     { sep: 1 }, { v: "merge", label: L("Split & Merge…", "拆分合并…"), desc: L("Regroup these chats by topic into a few chats and write a project report", "把这些对话按话题重新归组成几个对话，并写出项目报告") },
     ...(p.report ? [{ v: "report", label: L("Open Report", "打开报告") }] : []),
     { v: "share", label: L("Share Across Agents", "所有助手共享"), on: !!p.shared, desc: L("One chat list for every agent; switching the agent keeps the chat and only changes who answers", "所有助手看到同一份对话列表；切换助手时对话不变，只换回答的助手") }];
@@ -3928,6 +4026,8 @@ function projMenu(anchor, p) {
   popMenu(anchor, items, async v => {
     if (v === "new") { S.draft.cwd = fpTilde(p.path, sideHome()); saveDraft(); return newChat(true); }
     if (v === "ask") return quickAsk(p);
+    if (v === "config") return openConfig(S.target, p.path);
+    if (v === "term") return openTerm(S.target, p.path);
     if (v === "copy") { await copyText(p.path); return toast(t("copied")); }
     if (v === "rename") return formDialog(L("Rename Project", "重命名项目"), tilde(p.path), [{ value: p.named ? p.name : "", ph: tilde(p.path) }], L("Rename", "重命名"), async ([name]) => {
       try { await api("/projects/rename", { target: S.target, path: p.path, name }); loadSidebar(); } catch (e) { toast(e.message, 5000); }
@@ -5477,6 +5577,13 @@ document.addEventListener("click", e => {
   if ((x = el.closest("[data-arc-restore]"))) { e.preventDefault(); return arcRestore(ARC[+x.dataset.arcRestore]); }
   if ((x = el.closest("[data-arc-del]"))) return arcDelete();
   if ((x = el.closest("[data-pnote-open]"))) { const w = x.closest(".perm")?.querySelector("[data-pwhy]"); if (w) { w.hidden = false; w.querySelector("textarea").focus(); } return; }
+  if ((x = el.closest("[data-elicit]"))) {
+    const c = convAt(x), b = c?.byKey["p" + x.dataset.elicit]; if (!b) return;
+    if (x.dataset.d !== "allow" || b.elicit.mode === "url") return resolvePerm(x.dataset.elicit, x.dataset.d, {}, c);
+    const { out, miss } = elicitContent(x.closest(".perm"), b);
+    if (miss.length) return toast(L(`Fill in: ${miss.join(", ")}`, `请填写：${miss.join("、")}`));
+    return resolvePerm(x.dataset.elicit, "allow", { content: out }, c);
+  }
   if ((x = el.closest("[data-perm]"))) {
     const note = x.dataset.d === "deny" ? x.closest(".perm")?.querySelector("[data-pnote]")?.value.trim() : "";
     return x.dataset.opt ? resolvePerm(x.dataset.perm, null, { option: x.dataset.opt, ...(note ? { message: note } : {}) }, convAt(x))
@@ -6086,6 +6193,97 @@ function loginDialog(eng, tg, acct) {
   if (!S.accounts[st.tg]) loadAccounts(st.tg);
 }
 
+// ======================================================================= 终端 / 网页预览
+// 终端：面板的网页终端（ttyd + tmux），在这个文件夹里开一个登录 shell；同一个对话 / 文件夹再点会接回同一个 tmux 会话
+function openTerm(target, cwd, key) {
+  const sess = "shell-" + (String(key || cwd || "home").replace(/[^A-Za-z0-9]/g, "").slice(-16) || "home");
+  const q = [target || "local", "shell", sess, (cwd || "~").replace(/[^\w./ +@~-]/g, "")].map(a => "arg=" + encodeURIComponent(a)).join("&");
+  window.open("/term/?" + q, "spark-term-" + sess);
+}
+// 回复里的 localhost 链接：从别的设备打开时把主机换成 Spark 的地址，在预览窗口里打开
+const LOCAL_URL = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/i;
+function previewUrl(href) {
+  const u = new URL(href);
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) u.hostname = location.hostname;
+  else if (u.hostname === "0.0.0.0") u.hostname = "localhost";
+  return u.toString();
+}
+function openPreview(href) {
+  const url = previewUrl(href);
+  const bg = modal(`<div class="pv-bar">${ic("i-web")}<span class="mono pv-url">${esc(url)}</span><span style="flex:1"></span>` +
+    `<button class="ibtn sm" data-pvr title="${esc(L("Reload", "重新载入"))}" aria-label="${esc(L("Reload", "重新载入"))}">${ic("i-refresh")}</button>` +
+    `<a class="b sm" href="${esc(url)}" target="_blank" rel="noopener">${esc(L("Open in New Tab", "在新标签页打开"))}</a><button class="b sm" data-x>${esc(L("Close", "关闭"))}</button></div>` +
+    `<iframe class="pv-frame" src="${esc(url)}" title="${esc(L("Preview", "预览"))}"></iframe>` +
+    `<p class="pv-hint">${esc(L("Blank? The server may only listen on localhost — start it with --host 0.0.0.0, or open it in a new tab.", "空白？服务器可能只监听 localhost：用 --host 0.0.0.0 启动，或在新标签页打开。"))}</p>`, "wide pv-modal", L("Preview", "预览"));
+  bg.onclick = e => {
+    if (e.target.closest("[data-x]")) return bg._close();
+    if (e.target.closest("[data-pvr]")) { const f = bg.querySelector("iframe"); f.src = f.src; }
+  };
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest?.(".md a[href]");
+  if (!a || !LOCAL_URL.test(a.getAttribute("href")) || e.metaKey || e.ctrlKey) return;
+  e.preventDefault(); openPreview(a.getAttribute("href"));
+}, true);
+// ======================================================================= 助手配置：说明文件 / 技能 / MCP / 钩子
+const SCOPE = { user: ["Everywhere", "所有项目"], project: ["This project", "本项目"], local: ["This project, only you", "本项目（仅自己）"] };
+async function openConfig(target, cwd, tab = "files") {
+  const bg = modal(`<h3 class="plain">${esc(L("Agent Settings", "助手配置"))}</h3><p class="sc-sub mono">${esc(tname(target))} · ${esc(tilde(cwd || "~"))}</p>
+    <div class="seg cfg-tabs" role="tablist">${[["files", L("Instructions", "说明文件")], ["skills", L("Skills", "技能")], ["mcp", "MCP"], ["hooks", L("Hooks", "钩子")]].map(([k, n]) =>
+      `<button role="tab" data-cfgtab="${k}" class="${k === tab ? "on" : ""}" aria-selected="${k === tab}">${esc(n)}</button>`).join("")}</div>
+    <div id="cfg-body" class="cfg-body"><div class="empty-note">${esc(t("loading"))}</div></div>
+    <div class="acts"><button class="b primary" data-x>${esc(L("Done", "完成"))}</button></div>`, "wide", L("Agent Settings", "助手配置"));
+  let d = null;
+  const engOf = e => `${engIc(e)}<span class="cfg-eng">${esc(ENG[e] || e)}</span>`;
+  const draw = () => {
+    const box = bg.querySelector("#cfg-body");
+    if (!d) return;
+    if (d.error) { box.innerHTML = `<div class="empty-note">${esc(d.error)}</div>`; return; }
+    let h = "";
+    if (tab === "files") h = `<p class="cfg-hint">${esc(L("Agents read these files at the start of every chat. Put build commands, conventions and things to avoid here.", "助手在每个对话开始时都会读这些文件。适合写构建命令、约定和要避免的事。"))}</p>` +
+      d.files.map((f, i) => `<button class="cfg-row" data-cfgf="${i}">${engOf(f.engine)}<span class="cfg-main"><span class="mono">${esc(f.short || f.path)}</span><small>${esc(L(...SCOPE[f.scope]))}</small></span>` +
+        `<span class="cfg-meta">${f.exists ? esc(fmtBytes(f.size)) : esc(L("Create", "新建"))}</span></button>`).join("");
+    else if (tab === "skills") h = d.skills.length ? d.skills.map((x, i) => `<button class="cfg-row" data-cfgs="${i}">${engOf(x.engine)}<span class="cfg-main"><b>${esc(x.name)}</b><small>${esc(x.description || x.short)}</small></span><span class="cfg-meta">${esc(L(...SCOPE[x.scope]))}</span></button>`).join("")
+      : `<div class="empty-note">${esc(L("No skills found. A skill is a folder with a SKILL.md in ~/.claude/skills, .claude/skills, ~/.codex/skills or .agents/skills.", "没有找到技能。技能是放在 ~/.claude/skills、.claude/skills、~/.codex/skills 或 .agents/skills 里、带 SKILL.md 的文件夹。"))}</div>`;
+    else if (tab === "mcp") h = d.mcp.length ? d.mcp.map(x => `<div class="cfg-row ro">${engOf(x.engine)}<span class="cfg-main"><b>${esc(x.name)}</b><small class="mono">${esc(tilde(x.run))}</small></span><span class="cfg-meta">${x.off ? esc(L("Off", "已关闭")) : esc(L(...SCOPE[x.scope]))}</span></div>`).join("") +
+      `<p class="cfg-hint">${esc(L("Add or remove servers with claude mcp add / codex mcp add in a terminal.", "在终端里用 claude mcp add / codex mcp add 添加或删除服务器。"))}</p>`
+      : `<div class="empty-note">${esc(L("No MCP servers configured.", "没有配置 MCP 服务器。"))}</div>`;
+    else h = d.hooks.length ? d.hooks.map(x => `<div class="cfg-row ro">${engOf(x.engine)}<span class="cfg-main"><b>${esc(x.event)}${x.matcher ? ` · ${esc(x.matcher)}` : ""}</b><small class="mono">${esc(tilde(x.command))}</small></span><span class="cfg-meta">${esc(L(...SCOPE[x.scope]))}</span></div>`).join("")
+      : `<div class="empty-note">${esc(L("No hooks configured. Hooks run your own commands at points like before a tool runs; they live in .claude/settings.json.", "没有配置钩子。钩子会在工具运行前等时机执行你自己的命令，写在 .claude/settings.json 里。"))}</div>`;
+    box.innerHTML = h;
+  };
+  const load = async () => { try { d = await api(`/config?${new URLSearchParams({ target, cwd: cwd || "~" })}`); } catch (e) { d = { error: e.message }; } draw(); };
+  load();
+  bg.onclick = e => {
+    let x;
+    if (e.target.closest("[data-x]")) return bg._close();
+    if ((x = e.target.closest("[data-cfgtab]"))) { tab = x.dataset.cfgtab; bg.querySelectorAll("[data-cfgtab]").forEach(b => { b.classList.toggle("on", b === x); b.setAttribute("aria-selected", b === x); }); return draw(); }
+    if ((x = e.target.closest("[data-cfgf]"))) { const f = d.files[+x.dataset.cfgf]; return editCfgFile(target, cwd, f.path, f.short || f.path, load); }
+    if ((x = e.target.closest("[data-cfgs]"))) { const f = d.skills[+x.dataset.cfgs]; return editCfgFile(target, cwd, f.path, f.short || f.path, load); }
+  };
+}
+const fmtBytes = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
+async function editCfgFile(target, cwd, path, label, done) {
+  const bg = modal(`<h3 class="plain mono cfg-path">${esc(label)}</h3><textarea class="cfg-ed mono" spellcheck="false" placeholder="${esc(t("loading"))}" disabled></textarea>
+    <div class="acts"><span class="cfg-st"></span><span style="flex:1"></span><button class="b" data-x>${t("cancel")}</button><button class="b primary" data-ok disabled>${esc(L("Save", "保存"))}</button></div>`, "wide cfg-edm", label);
+  const ta = bg.querySelector(".cfg-ed"), ok = bg.querySelector("[data-ok]"), st = bg.querySelector(".cfg-st");
+  let orig = "";
+  try {
+    const r = await api(`/config/file?${new URLSearchParams({ target, cwd: cwd || "~", path })}`);
+    orig = r.content || ""; ta.value = orig; ta.disabled = false; ok.disabled = false; ta.placeholder = r.exists ? "" : L("This file doesn't exist yet. Write something and save to create it.", "这个文件还不存在。写点内容保存后就会创建。");
+    st.textContent = r.exists ? "" : L("New file", "新文件"); ta.focus();
+  } catch (e) { st.textContent = e.message; }
+  const save = async () => {
+    ok.disabled = true;
+    try { await api("/config/file", { target, cwd: cwd || "~", path, content: ta.value }); orig = ta.value; toast(L("Saved — new chats pick it up", "已保存，新对话会读到")); bg._close(); done?.(); }
+    catch (e) { toast(e.message, 6000); ok.disabled = false; }
+  };
+  ta.onkeydown = e => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(); } };
+  bg.onclick = e => {
+    if (e.target.closest("[data-x]")) { if (ta.value !== orig && !confirm(L("Discard your changes?", "放弃修改？"))) return; return bg._close(); }
+    if (e.target.closest("[data-ok]")) save();
+  };
+}
 // ======================================================================= 定时任务
 // 服务器按时间新开一个对话（或接着上次那个）发出提示；无人值守，所以默认用不需要审批的模式
 const SCHED_DAYS = () => lang === "zh" ? ["一", "二", "三", "四", "五", "六", "日"] : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];

@@ -21,6 +21,7 @@
   agent_hist.py read <id> [--upto <uuid>]  同 read，只读到这条用户消息之前（分叉出来的对话显示的历史）
   agent_hist.py git                        stdin {"op", "cwd", ...}：改动面板的 git 操作（见 git_op）
   agent_hist.py search <claude|codex|all> <词>   在 Claude / Codex 的对话记录里搜消息内容：[{engine, id, cwd, title, snippet, mtime}]
+  agent_hist.py cfg | cfgfile              stdin {"cwd", "claude", "codex"[, "op", "path", "content"]}：说明文件 / 技能 / MCP / 钩子；读写说明文件和 SKILL.md
 """
 import glob, hashlib, json, os, re, shutil, subprocess, sys, time
 
@@ -973,8 +974,136 @@ def search_chats(q, engines=("claude", "codex"), limit=60):
     return out
 
 
+# ---------------------------------------------------------------- 配置：说明文件、技能、MCP、钩子（只列出，说明文件和 SKILL.md 可编辑）
+def _rj(p):
+    try:
+        with open(p) as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _front(p):
+    """SKILL.md 开头的 name / description。"""
+    try:
+        with open(p, errors="replace") as f:
+            head = f.read(4000)
+    except OSError:
+        return {}
+    m = re.match(r"---\s*\n(.*?)\n---", head, re.S)
+    out, key, block = {}, None, None
+    for line in (m.group(1).splitlines() if m else []):
+        if block is not None and (line.startswith((" ", "\t")) or not line.strip()):  # description: > / | 的续行
+            block.append(line.strip())
+            out[key] = " ".join(x for x in block if x)
+            continue
+        block = None
+        if ":" in line and not line.startswith(" "):
+            key, v = line.split(":", 1)
+            key, v = key.strip(), v.strip()
+            if v in (">", "|", ">-", "|-", ">+", "|+"):
+                block, v = [], ""
+            out[key] = v.strip('"').strip("'")
+    return out
+
+
+def _cmdline(x):
+    """MCP 服务器的启动方式：命令或网址（不带环境变量和请求头，里面常有密钥）。"""
+    if not isinstance(x, dict):
+        return ""
+    if x.get("url"):
+        return x["url"].split("?")[0]
+    return " ".join([str(x.get("command") or "")] + [str(a) for a in (x.get("args") or [])])[:300]
+
+
+def cfg_paths(req):
+    home = os.path.expanduser("~")
+    cwd = os.path.expanduser(req.get("cwd") or "~")
+    cdir = os.path.expanduser(req.get("claude") or os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
+    xdir = os.path.expanduser(req.get("codex") or os.environ.get("CODEX_HOME") or "~/.codex")
+    return home, cwd, cdir, xdir
+
+
+def cfg_list(req):
+    home, cwd, cdir, xdir = cfg_paths(req)
+    proj = cwd != home
+    ins = [("claude", "user", os.path.join(cdir, "CLAUDE.md")), ("codex", "user", os.path.join(xdir, "AGENTS.md")),
+           ("antigravity", "user", os.path.join(home, ".gemini", "GEMINI.md"))]
+    if proj:
+        ins += [("claude", "project", os.path.join(cwd, "CLAUDE.md")), ("claude", "local", os.path.join(cwd, "CLAUDE.local.md")),
+                ("codex", "project", os.path.join(cwd, "AGENTS.md")), ("antigravity", "project", os.path.join(cwd, "GEMINI.md"))]
+    files = [{"engine": e, "scope": sc, "path": p, "exists": os.path.isfile(p), "size": os.path.getsize(p) if os.path.isfile(p) else 0} for e, sc, p in ins]
+    skills = []
+    for eng, sc, d in [("claude", "user", os.path.join(cdir, "skills")), ("claude", "project", os.path.join(cwd, ".claude", "skills")),
+                       ("codex", "user", os.path.join(xdir, "skills")), ("codex", "project", os.path.join(cwd, ".agents", "skills")),
+                       ("codex", "user", os.path.join(home, ".agents", "skills"))]:
+        if sc == "project" and not proj:
+            continue
+        for sp in sorted(glob.glob(os.path.join(d, "*", "SKILL.md")))[:200]:
+            fm = _front(sp)
+            skills.append({"engine": eng, "scope": sc, "path": sp, "name": fm.get("name") or os.path.basename(os.path.dirname(sp)),
+                           "description": (fm.get("description") or "")[:300]})
+    mcp = []
+    cj = _rj(os.path.join(cdir, ".claude.json")) or _rj(os.path.join(home, ".claude.json")) or {}
+    for n, x in (cj.get("mcpServers") or {}).items():
+        mcp.append({"engine": "claude", "scope": "user", "name": n, "run": _cmdline(x)})
+    for n, x in (((cj.get("projects") or {}).get(cwd) or {}).get("mcpServers") or {}).items():
+        mcp.append({"engine": "claude", "scope": "local", "name": n, "run": _cmdline(x)})
+    if proj:
+        for n, x in ((_rj(os.path.join(cwd, ".mcp.json")) or {}).get("mcpServers") or {}).items():
+            mcp.append({"engine": "claude", "scope": "project", "name": n, "run": _cmdline(x)})
+    try:
+        import tomllib
+        with open(os.path.join(xdir, "config.toml"), "rb") as f:
+            ct = tomllib.load(f)
+        for n, x in (ct.get("mcp_servers") or {}).items():
+            mcp.append({"engine": "codex", "scope": "user", "name": n, "run": _cmdline(x), "off": x.get("enabled") is False})
+    except Exception:
+        pass
+    for n, x in ((_rj(os.path.join(home, ".gemini", "settings.json")) or {}).get("mcpServers") or {}).items():
+        mcp.append({"engine": "antigravity", "scope": "user", "name": n, "run": _cmdline(x)})
+    hooks = []
+    for sc, sp in [("user", os.path.join(cdir, "settings.json")), ("project", os.path.join(cwd, ".claude", "settings.json")),
+                   ("local", os.path.join(cwd, ".claude", "settings.local.json"))]:
+        if sc != "user" and not proj:
+            continue
+        for ev, groups in ((_rj(sp) or {}).get("hooks") or {}).items():
+            for g in groups if isinstance(groups, list) else []:
+                for h in g.get("hooks") or []:
+                    hooks.append({"engine": "claude", "scope": sc, "event": ev, "matcher": g.get("matcher") or "", "command": str(h.get("command") or h.get("url") or h.get("type"))[:300], "file": sp})
+    return {"cwd": cwd, "files": files, "skills": skills, "mcp": mcp, "hooks": hooks}
+
+
+def cfg_file(req):
+    """读 / 写一个说明文件或 SKILL.md（只允许 cfg_list 列出的那些路径）。"""
+    lst = cfg_list(req)
+    p = os.path.realpath(os.path.expanduser(req.get("path") or ""))
+    ok = {os.path.realpath(x["path"]) for x in lst["files"]} | {os.path.realpath(x["path"]) for x in lst["skills"]}
+    if p not in ok:
+        return {"error": "only instruction files and SKILL.md files can be edited here"}
+    if req.get("op") == "write":
+        txt = req.get("content")
+        if not isinstance(txt, str) or len(txt) > 1_000_000:
+            return {"error": "bad content"}
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".spark-tmp"
+        with open(tmp, "w") as f:
+            f.write(txt)
+        os.replace(tmp, p)
+        return {"ok": True, "path": p, "size": len(txt.encode())}
+    try:
+        with open(p, errors="replace") as f:
+            return {"path": p, "content": f.read(1_000_000), "exists": True}
+    except FileNotFoundError:
+        return {"path": p, "content": "", "exists": False}
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
+    if cmd in ("cfg", "cfgfile"):
+        req = json.loads(sys.stdin.read() or "{}")
+        print(json.dumps(cfg_list(req) if cmd == "cfg" else cfg_file(req)))
+        return
     files = glob.glob(os.path.join(ROOT, "*", "*.jsonl"))
     if cmd == "list":
         limit = int(sys.argv[2]) if len(sys.argv) > 2 else 60
