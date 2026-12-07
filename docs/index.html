@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spark: your coding agents, on your own machines</title>
+<meta name="description" content="Spark runs Claude Code, Codex, opencode and Antigravity on your own hardware, with one window for all of them on the web, Mac and iPhone. Open source.">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website"><meta property="og:title" content="Spark: your coding agents, on your own machines"><meta property="og:description" content="One window for Claude Code, Codex, opencode and Antigravity, running on hardware you own.">
+<meta property="og:url" content="https://zyyangzy.github.io/spark-dashboard/"><meta property="og:image" content="https://zyyangzy.github.io/spark-dashboard/site/og.png"><meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://zyyangzy.github.io/spark-dashboard/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2376b900'/%3E%3Cpath d='M16 7l2.4 6.6L25 16l-6.6 2.4L16 25l-2.4-6.6L7 16l6.6-2.4z' fill='%23fff'/%3E%3C/svg%3E">
+<script>if (/Mac|iPhone|iPad/.test(navigator.platform)) document.documentElement.classList.add("apple")</script>
+<link rel="stylesheet" href="site/site.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="g-antigravity" viewBox="11.9 13.2 88 88"><defs><filter id="agx_f0" x="2.49348" y="-26.5423" width="69.0899" height="61.2525" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="3.89034"/></filter><filter id="agx_f1" x="28.7524" y="-32.0333" width="135.477" height="134.313" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="18.8078"/></filter><filter id="agx_f2" x="-62.2884" y="-21.9253" width="142.637" height="127.18" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="15.9884"/></filter><filter id="agx_f3" x="-52.5697" y="-20.8346" width="127.582" height="127.452" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="15.9884"/></filter><filter id="agx_f4" x="17.3619" y="45.4646" width="116.786" height="118.715" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="15.1937"/></filter><filter id="agx_f5" x="-7.44765" y="-60.4737" width="125.303" height="122.858" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="13.7698"/></filter><filter id="agx_f6" x="-27.7086" y="13.3597" width="157.119" height="162.029" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="12.297"/></filter><filter id="agx_f7" x="50.4638" y="16.981" width="87.3973" height="83.7738" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="11.0036"/></filter><filter id="agx_f8" x="34.2604" y="-28.457" width="116.701" height="104.506" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="9.29385"/></filter><filter id="agx_f9" x="-15.1522" y="-15.9493" width="77.2941" height="91.076" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="11.5027"/></filter></defs><path d="M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z" fill="#3186FF"/><mask id="agx_m" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="13" y="18" width="85" height="78"><path d="M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z" fill="black"/></mask><g mask="url(#agx_m)"><g filter="url(#agx_f0)"><ellipse cx="22.7873" cy="26.8098" rx="22.7873" ry="26.8098" transform="matrix(-0.112784 0.99362 -0.99362 -0.112781 66.2473 -15.5344)" fill="#FFE432"/></g><g filter="url(#agx_f1)"><ellipse cx="96.491" cy="35.1231" rx="29.5007" ry="30.1492" transform="rotate(76.9243 96.491 35.1231)" fill="#FC413D"/></g><g filter="url(#agx_f2)"><ellipse cx="9.02988" cy="41.6647" rx="30.832" ry="39.9417" transform="rotate(74.1257 9.02988 41.6647)" fill="#00B95C"/></g><g filter="url(#agx_f3)"><ellipse cx="11.2212" cy="42.8915" rx="30.22" ry="33.2695" transform="rotate(45.6065 11.2212 42.8915)" fill="#00B95C"/></g><g filter="url(#agx_f4)"><ellipse cx="75.7546" cy="104.822" rx="29.0177" ry="27.943" transform="rotate(76.9243 75.7546 104.822)" fill="#3186FF"/></g><g filter="url(#agx_f5)"><ellipse cx="33.5661" cy="35.4043" rx="33.5661" ry="35.4043" transform="matrix(-0.409539 0.912293 -0.912294 -0.409537 101.25 -15.1674)" fill="#FBBC04"/></g><g filter="url(#agx_f6)"><path d="M2.56802 149.695C-15.8116 142.48 15.5987 83.1163 23.4093 63.2203C31.22 43.3244 52.4514 33.0447 70.831 40.26C89.2107 47.4753 110.996 87.2162 103.185 107.112C95.3742 127.008 20.9477 156.91 2.56802 149.695Z" fill="#3186FF"/></g><g filter="url(#agx_f7)"><path d="M113.934 75.8079C109.013 81.5509 96.1724 78.6224 85.253 69.2667C74.3335 59.911 69.4704 47.6711 74.391 41.928C79.3116 36.185 92.1525 39.1136 103.072 48.4692C113.991 57.8249 118.855 70.0648 113.934 75.8079Z" fill="#749BFF"/></g><g filter="url(#agx_f8)"><ellipse cx="92.611" cy="23.7962" rx="44.2411" ry="27.5016" transform="rotate(34.0763 92.611 23.7962)" fill="#FC413D"/></g><g filter="url(#agx_f9)"><ellipse cx="23.4949" cy="29.5887" rx="23.7071" ry="13.7869" transform="rotate(112.516 23.4949 29.5887)" fill="#FFEE48"/></g></g></symbol>
+<symbol id="g-claude" viewBox="0 0 24 24"><path d="M12 2.5l1.6 6.2 5.5-3.3-3.3 5.5 6.2 1.6-6.2 1.6 3.3 5.5-5.5-3.3-1.6 6.2-1.6-6.2-5.5 3.3 3.3-5.5-6.2-1.6 6.2-1.6-3.3-5.5 5.5 3.3z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="g-codex" viewBox="0 0 24 24"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="m8 10 3 2.2L8 14.4M13 15h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="g-opencode" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9 3.5v17" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 8.2v7.6M18 10.2c0 4-6 3-11 6"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 3"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M10 9v6l5-3z"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-port" viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+<symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/></symbol>
+<symbol id="i-term" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12 17h7"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+</svg>
+<a class="skip" href="#main" data-zh="跳到正文">Skip to content</a>
+<nav class="nav" aria-label="Main" data-zh-label="主导航">
+  <a class="home" href="#top" aria-label="Spark"><span class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/></svg></span><span>Spark</span></a>
+  <a class="sec" href="#story" data-zh="智能体">Agents</a><a class="sec" href="#models" data-zh="模型">Models</a><a class="sec" href="#machines" data-zh="机器">Machines</a><a class="sec" href="#own" data-zh="自托管">Self-hosted</a>
+  <button id="lang" type="button" lang="zh-CN">中文</button>
+  <a class="cta" href="#get" data-zh="安装">Install</a>
+</nav>
+
+<main id="main">
+<section class="hero wrap" id="top">
+  <h1 data-zh="你的编程智能体，<br>跑在你自己的机器上。">Your coding agents, on&nbsp;your own machines.</h1>
+  <p class="lead" data-zh="Spark 让 Claude Code、Codex、opencode 和 Antigravity 在你自己的电脑和服务器上干活，并把它们放进同一个窗口。网页、Mac、iPhone 都能用。">Spark runs Claude Code, Codex, opencode and Antigravity on the computers and servers you already have, and puts them all in one window. On the web, Mac and iPhone.</p>
+  <div class="btns"><a class="btn p" href="#get" data-zh="安装 Spark">Install Spark</a><a class="btn" href="https://github.com/zyyangzy/spark-dashboard" data-zh="在 GitHub 上查看">View on GitHub</a></div>
+  <div class="stage big ui" id="hero" style="--c3:var(--a3);--c4:var(--a4)">
+    <div class="app">
+      <div class="pane side" aria-hidden="true">
+        <div class="row" style="padding:2px 8px"><span class="logo"><svg viewBox="0 0 32 32"><path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/></svg></span><b>Spark Agents</b></div>
+        <div class="row nw"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span data-zh="新对话">New Chat</span></div>
+        <div class="row" style="gap:6px;padding:0 4px"><span class="pill" style="background:var(--pane-2)"><i class="dot"></i><span data-zh="这台机器">This Spark</span></span><span class="pill"><i class="dot"></i>lab-server</span></div>
+        <h4>bird-calls</h4><div class="c on el" data-zh="训练鸟鸣分类器">Train the bird-call classifier</div><div class="c el" data-zh="清理录音里的风噪">Remove wind noise from clips</div>
+        <h4>field-notes</h4><div class="c el" data-zh="把手写笔记转成表格">Turn handwritten notes into a table</div><div class="c el" data-zh="修复地图导出">Fix the map export</div>
+        <h4>website</h4><div class="c el" data-zh="改写首页文案">Rewrite the home page</div>
+      </div>
+      <div class="pane chat">
+        <header><b class="el" data-zh="训练鸟鸣分类器">Train the bird-call classifier</b>
+          <div class="eng" role="group" aria-label="Agent" data-zh-label="智能体"><button type="button" aria-pressed="true" data-m="Opus 5.5" aria-label="Claude Code" style="--k:1"><svg class="i" aria-hidden="true"><use href="#g-claude"/></svg><span>Claude Code</span></button><button type="button" aria-pressed="false" data-m="GPT Codex" aria-label="Codex"><svg class="i" aria-hidden="true"><use href="#g-codex"/></svg><span>Codex</span></button><button type="button" aria-pressed="false" data-m="Qwen3.8-27B" aria-label="opencode"><svg class="i" aria-hidden="true"><use href="#g-opencode"/></svg><span>opencode</span></button><button type="button" aria-pressed="false" data-m="Gemini" aria-label="Antigravity"><svg class="i" aria-hidden="true"><use href="#g-antigravity"/></svg><span>Antigravity</span></button></div>
+        </header>
+        <div class="talk">
+          <div class="bub h" data-zh="用新录音训练鸟鸣分类器，然后给我一个页面，让我确认它拿不准的那些。">Train the bird-call classifier on the new recordings, then give me a page to check the ones it isn’t sure about.</div>
+          <p class="h" data-zh="好。我先看一下录音和现有的训练脚本，再开始训练。">On it. I’ll look at the recordings and the training script first, then start the run.</p>
+          <div class="h"><div class="step"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><b data-zh="查看录音">Looked through the recordings</b><span class="t num" data-zh="12,480 段">12,480 clips</span></div></div>
+          <div class="h"><div class="step"><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg><b class="mono">train.py</b><span class="t num"><span style="color:var(--ok)">+18</span> <span style="color:var(--bad)">−4</span></span></div></div>
+          <div class="h"><div class="step"><svg class="i" aria-hidden="true"><use href="#i-term"/></svg><b data-zh="在 lab-server 上开始训练">Started training on lab-server</b><span class="t" data-zh="后台">Background</span></div></div>
+          <p class="h" data-zh="训练已经开始，大约 1 小时 10 分钟。你不用守着：进度会出现在「任务」里，审核页好了我把链接发给你。">Training is running and needs about an hour and ten minutes. No need to wait here: progress shows up in Jobs, and I’ll post the link when the review page is ready.</p>
+        </div>
+        <div class="comp" aria-hidden="true"><div class="in">Ask anything, or describe a task…</div><div class="row"><span class="row"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span data-zh="改动前询问">Ask Before Edits</span></span><span class="row"><svg class="i" aria-hidden="true"><use href="#i-cpu"/></svg><span id="model">Opus 5.5</span></span><span class="grow"></span><span class="send"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></span></div></div>
+      </div>
+      <div class="pane" id="planp">
+        <div class="ptab" aria-hidden="true"><span class="on"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg><span data-zh="计划">Plan</span></span><span><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg></span><span><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg></span><span><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg></span></div>
+        <div class="plan"><span class="mut num"><span data-zh="已完成">Done</span> <span id="pn">2</span> / 4</span>
+          <ol><li class="done"><span class="ck"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span><span data-zh="检查 12,480 段录音">Check the 12,480 recordings</span></li><li class="done"><span class="ck"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span><span data-zh="更新训练脚本">Update the training script</span></li><li class="now"><span class="ck"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span><span data-zh="训练 10 轮">Train for 10 epochs</span></li><li><span class="ck"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span><span data-zh="搭审核页，并做一份结果幻灯片">Build the review page and a results deck</span></li></ol></div>
+        <div class="pj h"><div class="row"><i class="dot"></i><b class="grow" data-zh="训练">Training</b><span class="mut">lab-server</span></div><div class="bar"><i style="width:4%"></i></div><div class="row mut num"><span class="grow"><span data-zh="轮次">Epoch</span> 1 / 10</span><span data-zh="剩 1 小时 10 分">1 h 10 min left</span></div></div>
+      </div>
+    </div>
+    <button class="pill again" id="again" type="button"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span data-zh="重播">Replay</span></button>
+  </div>
+</section>
+
+<section class="sect wrap mid" id="story">
+  <h2 data-zh="跟着这个请求，看它怎么做完。">Now follow that request all the way through.</h2>
+  <p class="lead" style="margin-bottom:0" data-zh="下面的窗口是同一件事的后续。按钮可以点，随便试。">The windows below pick up the same job, step by step. The buttons work, so try them.</p>
+</section>
+
+<section class="sect wrap split" style="padding-top:clamp(64px,8vw,112px)">
+  <div class="say"><h2 data-zh="动手之前，先问你。">It asks before it acts.</h2><p class="lead" data-zh="看清楚要改什么、要跑什么命令，再决定放不放行。信得过的事可以让它自己做，拿不准的就留给你。">See the exact change or command, then decide. Let an agent run freely on work you trust, and keep the rest for yourself.</p></div>
+  <div class="stage ui" style="--c1:var(--a4);--c2:var(--a3)">
+    <div class="pane ask" data-ask data-live>
+      <div class="row"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><h3 data-zh="允许修改 train.py 吗？">Allow changes to train.py?</h3></div>
+      <div class="diff" role="img" aria-label="Two lines removed, three added" data-zh-label="删除两行，新增三行"><div>  clips = load("recordings/")</div><div class="d">- model = BirdNet(classes=41)</div><div class="d">- epochs = 5</div><div class="a">+ model = BirdNet(classes=48)</div><div class="a">+ epochs = 10</div><div class="a">+ unsure = clips.where(score &lt; 0.6)</div></div>
+      <div class="row acts"><button type="button" class="pill p" data-a="y" data-zh="允许">Allow</button><button type="button" class="pill" data-a="y" data-zh="本次对话都允许">Allow for This Chat</button><span class="grow"></span><button type="button" class="pill" data-a="n" data-zh="拒绝">Deny</button></div>
+      <div class="row res" hidden role="status"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span class="grow"></span><button type="button" class="pill" data-zh="再试一次">Try Again</button></div>
+    </div>
+  </div>
+</section>
+
+<section class="sect wrap split r">
+  <div class="say"><h2 data-zh="要跑很久的活，自己报进度。">Long jobs keep you posted.</h2><p class="lead" data-zh="训练、下载、批量处理，一开始跑 Spark 就自动跟上。一个请求一张卡片，告诉你到哪了、还要多久。">Training, downloads, batch runs: Spark notices when one starts and follows it. One card per request, with where it is and how long is left.</p></div>
+  <div class="stage ui" style="--c1:var(--a2);--c2:var(--a1)">
+    <div class="pane job" id="job" data-live>
+      <div class="row"><i class="dot"></i><h3 class="grow" data-zh="训练鸟鸣分类器">Train the bird-call classifier</h3><span class="mut">lab-server</span></div>
+      <div class="row" style="align-items:baseline"><span class="big num jp">64%</span><span class="grow"></span><span class="mut" data-zh="剩余">Left:</span><span class="num jt">25 min</span></div>
+      <div class="bar"><i class="jb" style="width:64%"></i></div>
+      <div class="kv"><div><small data-zh="轮次">Epoch</small><b class="num je">7 / 10</b></div><div><small data-zh="损失">Loss</small><b class="num" id="jl">0.229</b></div><div><small data-zh="显卡">GPU</small><b class="num">2</b></div></div>
+      <div class="subs"><div class="row"><span style="color:var(--ok)"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span><span class="grow" data-zh="编码录音">Encode recordings</span><span class="mut num">12,480</span></div><div class="row mut"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span class="grow" data-zh="生成审核页">Build the review page</span><span data-zh="等待训练">After training</span></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="sect wrap mid">
+  <h2 data-zh="它搭的网页，在哪都能打开。">Every page it builds opens anywhere.</h2>
+  <p class="lead" data-zh="智能体在哪台机器上开了网页，Spark 都会给它一个 https 链接，Tailscale 网络里的设备点开就能用。别的端口也一样，点一下「转发」就行。">When an agent starts a page on any of your machines, Spark gives it an https link that opens on every device in your Tailscale network. Any other port is one click away.</p>
+  <div class="stage ui" style="--c1:var(--a1);--c2:var(--a3);--c3:var(--a2)">
+    <div class="two">
+      <div class="pane ports"><h3><svg class="i" aria-hidden="true"><use href="#i-port"/></svg><span data-zh="端口">Ports</span></h3>
+        <ul><li><span class="grow"><b data-zh="鸟鸣审核">Bird-call review</b><small class="num">8420 · lab-server</small></span><button type="button" class="pill" data-show="0" data-zh="打开">Open</button><button type="button" class="pill ic" data-copy="https://spark.example.ts.net:8420/" aria-label="Copy link to Bird-call review" data-zh-label="拷贝鸟鸣审核的链接"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></li>
+        <li><span class="grow"><b>Qwen3.8-27B</b> <span class="tag">vLLM</span><small class="num"><span>8000</span> · <span data-zh="这台机器">This Spark</span></small></span><button type="button" class="pill" data-fwd data-zh="转发">Forward</button><span class="row got" hidden><button type="button" class="pill" data-show="1" data-zh="打开">Open</button><button type="button" class="pill ic" data-copy="https://spark.example.ts.net:8000/" aria-label="Copy link to Qwen3.8-27B" data-zh-label="拷贝 Qwen3.8-27B 的链接"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></span></li>
+        <li><span class="grow"><b>TensorBoard</b><small class="num">6006 · lab-server</small></span><button type="button" class="pill" data-fwd data-zh="转发">Forward</button><span class="row got" hidden><button type="button" class="pill" data-show="2" data-zh="打开">Open</button><button type="button" class="pill ic" data-copy="https://spark.example.ts.net:6006/" aria-label="Copy link to TensorBoard" data-zh-label="拷贝 TensorBoard 的链接"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></span></li></ul></div>
+      <div class="pane web"><div class="url"><span><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span><span class="el">https://spark.example.ts.net:<span id="wp">8420</span></span></div><div class="rev" id="rev" data-live><h3>Which bird is this?</h3><div class="wave" aria-hidden="true"><i style="--v:74"></i><i style="--v:80"></i><i style="--v:73"></i><i style="--v:55"></i><i style="--v:34"></i><i style="--v:14"></i><i style="--v:19"></i><i style="--v:23"></i><i style="--v:18"></i><i style="--v:12"></i><i style="--v:22"></i><i style="--v:27"></i><i style="--v:22"></i><i style="--v:12"></i><i style="--v:33"></i><i style="--v:56"></i><i style="--v:75"></i><i style="--v:83"></i><i style="--v:78"></i><i style="--v:58"></i><i style="--v:29"></i><i style="--v:25"></i><i style="--v:57"></i><i style="--v:78"></i><i style="--v:86"></i><i style="--v:80"></i><i style="--v:62"></i><i style="--v:38"></i><i style="--v:14"></i><i style="--v:23"></i><i style="--v:31"></i><i style="--v:29"></i><i style="--v:20"></i><i style="--v:11"></i><i style="--v:18"></i><i style="--v:18"></i><i style="--v:12"></i><i style="--v:29"></i><i style="--v:49"></i><i style="--v:67"></i><i style="--v:76"></i><i style="--v:73"></i><i style="--v:56"></i><i style="--v:28"></i></div><div class="two-b"><button data-v="">Wood thrush</button><button data-v="">Hermit thrush</button></div><span class="mut num" aria-live="polite">37 clips left to check</span></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="sect wrap split">
+  <div class="say"><h2 data-zh="点一下地址，文件就在眼前。">Click a path. There’s the file.</h2><p class="lead" data-zh="回复里的每个文件地址都能点，旁边的文件栏会直接定位过去。幻灯片、视频、代码都能先预览，再下载到手边。">Every path in a reply is a link, and the file browser beside the chat goes straight to it. Preview slides, video or code, then download what you need.</p></div>
+  <div class="stage ui" style="--c1:var(--a3);--c2:var(--a1)">
+    <div class="fm">
+      <div class="pane msg"><p data-zh="训练完成，准确率 94%。结果做成了幻灯片：">Training finished at 94% accuracy. The results are in a deck:</p><p><button type="button" class="path" data-go="deck"><code>outputs/results.pptx</code></button></p><p data-zh="拿不准的 37 段列在这里：">The 37 clips it wasn’t sure about are listed here:</p><p><button type="button" class="path" data-go="csv"><code>outputs/unsure.csv</code></button></p></div>
+      <div class="pane flist"><div class="top"><span style="color:var(--ink)"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg></span>outputs</div>
+        <button type="button" class="fr" data-k="deck" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg>results.pptx<small>2.4 MB</small></button><button type="button" class="fr" data-k="csv" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg>unsure.csv<small>3 KB</small></button><button type="button" class="fr" data-k="wav" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>0412.wav<small>860 KB</small></button><button type="button" class="fr" data-k="py" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg>train.py<small>5 KB</small></button>
+        <div class="look" id="look" data-live><h4>Accuracy by species</h4><div class="bars"><div><span>Wood thrush</span><span class="bar"><i style="width:96%"></i></span><span class="num">96%</span></div><div><span>Veery</span><span class="bar"><i style="width:93%"></i></span><span class="num">93%</span></div><div><span>Hermit thrush</span><span class="bar"><i style="width:88%"></i></span><span class="num">88%</span></div><div><span>Robin</span><span class="bar"><i style="width:97%"></i></span><span class="num">97%</span></div></div></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="sect wrap mid">
+  <h2 data-zh="离开桌子，也能接着来。">Leave your desk. Keep going.</h2>
+  <p class="lead" data-zh="Mac 和 iPhone 版都是原生 App，对话、任务和文件和网页版是同一份。路上看一眼进度，顺手批准下一步。">The Mac and iPhone apps are native, and share the same chats, jobs and files as the web. Check progress on the way home, and approve the next step while you’re there.</p>
+  <div class="stage ui" style="--c1:var(--a2);--c2:var(--a4);--c3:var(--a1);padding-bottom:clamp(16px,4vw,56px)">
+    <div class="devs">
+      <div class="pane mac" aria-hidden="true"><div class="ms"><div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div><h4>bird-calls</h4><div class="c on el" data-zh="训练鸟鸣分类器">Train the bird-call classifier</div><div class="c el" data-zh="清理录音里的风噪">Remove wind noise from clips</div><h4>field-notes</h4><div class="c el" data-zh="修复地图导出">Fix the map export</div></div>
+        <div class="mc"><h3 data-zh="训练鸟鸣分类器">Train the bird-call classifier</h3><p data-zh="审核页好了，有 37 段需要你听一下：">The review page is ready. There are 37 clips for you to listen to:</p><p><span class="path">https://spark.example.ts.net:8420</span></p><div class="bub" data-zh="审核完了，用这些结果再训练一次。">I’ve checked them all. Train once more with my answers.</div><p data-zh="好的。37 段新标注已经加进去，可以重新训练了。">Thanks. Your 37 answers are in, and I’m ready to retrain.</p><div class="box"><div class="row"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><b class="grow" data-zh="允许运行这条命令吗？">Allow this command?</b></div><code>python train.py --epochs 3</code><div class="row"><span class="pill p" data-zh="允许">Allow</span><span class="pill" data-zh="拒绝">Deny</span></div></div></div></div>
+      <div class="ph"><div class="scr"><div class="isl"></div><h3 data-zh="训练鸟鸣分类器">Bird-call classifier</h3><div class="bub" data-zh="审核完了，用这些结果再训练一次。">I’ve checked them all. Train once more with my answers.</div><p style="margin:0" data-zh="好的。37 段新标注已经加进去，可以重新训练了。">Thanks. Your 37 answers are in, and I’m ready to retrain.</p>
+        <div class="box" data-ask data-live><div class="row"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><b data-zh="允许运行这条命令吗？">Allow this command?</b></div><code>python train.py --epochs 3</code><div class="two-b acts"><button type="button" data-a="n" data-zh="拒绝">Deny</button><button type="button" class="p" data-a="y" data-zh="允许">Allow</button></div><div class="row res" hidden role="status"><span class="grow"></span><button type="button" class="pill" data-zh="再试一次">Try Again</button></div></div></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="sect wrap split r" id="models">
+  <div class="say"><h2 data-zh="大模型，量好尺寸再上。">Big models, sized to fit.</h2><p class="lead" data-zh="从 Hugging Face 或 Ollama 挑一个模型，Spark 会先算好内存够不够、参数怎么设，再一键部署。所有在跑的 vLLM 模型共用一个地址。">Pick a model from Hugging Face or Ollama. Spark works out the memory and the settings before you deploy, and all your running vLLM models answer at one address.</p></div>
+  <div class="stage ui" style="--c1:var(--a1);--c2:var(--a3)">
+    <div class="pane dep"><div class="row"><h3 class="grow" data-zh="部署 Qwen3.8-27B">Deploy Qwen3.8-27B</h3><span class="tag">vLLM</span></div>
+      <div><div class="row"><label for="ctx" class="grow" data-zh="上下文长度">Context length</label><b class="num" id="ck">64K</b></div><input id="ctx" type="range" min="0" max="3" step="1" value="1" data-live></div>
+      <div class="mem" aria-hidden="true"><i class="m1" style="width:26.4%"></i><i class="m2" style="width:7.3%"></i><i class="m3" style="width:5.5%"></i></div>
+      <div class="leg num"><span><i class="m1l" style="background:#0071e3"></i><span data-zh="权重">Weights</span> 29 GB</span><span><i style="background:#8944ab"></i><span data-zh="上下文缓存">Context cache</span> <span id="kg">8 GB</span></span><span><i style="background:#8e8e93"></i><span data-zh="运行开销">Overhead</span> 6 GB</span></div>
+      <div class="row" role="status"><span style="color:var(--ok)"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span><span class="grow num" id="fit">Uses 43 GB of the 110 GB free</span></div></div>
+  </div>
+</section>
+
+<section class="sect wrap mid" id="machines">
+  <h2 data-zh="每一块显卡，一眼看全。">Every GPU you have, in one view.</h2>
+  <p class="lead" data-zh="手边这台和远处的服务器放在一起看：谁空着，谁在忙，哪块是你在用。服务器只要能用 SSH 登录就能加进来。">The machine beside you and the servers down the hall, together: which are free, which are busy, which are yours. If you can reach a server over SSH, you can add it.</p>
+  <div class="stage ui" style="--c1:var(--a2);--c2:var(--a1);--c4:var(--a3)">
+    <div class="ov">
+      <div class="pane tile"><h3>GPU</h3><span class="v num">78<small>%</small></span><span class="mut num">64°C</span><svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 30C8 28 12 34 20 26S32 10 42 12 56 20 64 11 82 8 100 9"/><path d="M0 30C8 28 12 34 20 26S32 10 42 12 56 20 64 11 82 8 100 9V40H0Z"/></svg></div>
+      <div class="pane tile"><h3 data-zh="内存">Memory</h3><span class="v num">83<small> / 120 GB</small></span><span class="mut" data-zh="CPU 和 GPU 共用">Shared by CPU and GPU</span><div class="bar" style="margin-top:34px"><i style="width:69%"></i></div></div>
+      <div class="pane tile"><h3>CPU</h3><span class="v num">21<small>%</small></span><span class="mut num">58°C</span><svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 33C10 30 16 35 26 31S40 24 50 29 66 34 76 27 90 31 100 29"/><path d="M0 33C10 30 16 35 26 31S40 24 50 29 66 34 76 27 90 31 100 29V40H0Z"/></svg></div>
+      <div class="pane tile"><h3 data-zh="存储">Storage</h3><span class="v num">1.2<small> TB</small></span><span class="mut" data-zh="可用">Available</span><div class="bar" style="margin-top:34px"><i style="width:38%"></i></div></div>
+      <div class="pane srv"><div class="row"><h3 class="grow">lab-server</h3></div><div class="gp"><div class="m"><small>GPU 0</small><b data-zh="我的">Mine</b><small class="num">92%</small></div><div class="m"><small>GPU 1</small><b data-zh="我的">Mine</b><small class="num">90%</small></div><div><small>GPU 2</small><b data-zh="占用">In use</b><small class="num">100%</small></div><div class="f"><small>GPU 3</small><b data-zh="空闲">Free</b><small class="num">0%</small></div><div class="f"><small>GPU 4</small><b data-zh="空闲">Free</b><small class="num">0%</small></div><div><small>GPU 5</small><b data-zh="占用">In use</b><small class="num">87%</small></div><div class="f"><small>GPU 6</small><b data-zh="空闲">Free</b><small class="num">0%</small></div><div class="f"><small>GPU 7</small><b data-zh="空闲">Free</b><small class="num">0%</small></div></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="sect wrap">
+  <h2 data-zh="还有这些，也都在里面。">The rest of the toolbox.</h2>
+  <dl class="more">
+    <div><dt><svg class="i" aria-hidden="true"><use href="#i-term"/></svg><span data-zh="终端">Terminals</span></dt><dd data-zh="同时开几个，分屏摆开。关掉网页，它们照样在跑。">Open several and split the screen. Close the browser and they keep running.</dd></div>
+    <div><dt><svg class="i" aria-hidden="true"><use href="#i-git"/></svg><span data-zh="Git">Git</span></dt><dd data-zh="看改动、提交、推送。每个对话可以有自己的工作区，互不干扰。">Review, commit and push. Give each chat its own worktree so they never collide.</dd></div>
+    <div><dt><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span data-zh="定时任务">Scheduled tasks</span></dt><dd data-zh="每天早上的检查、每周的整理，交给智能体按时去做。">Hand an agent the morning check or the weekly tidy-up, and it runs on time.</dd></div>
+    <div><dt><svg class="i" aria-hidden="true"><use href="#i-user"/></svg><span data-zh="多个账户">Several accounts</span></dt><dd data-zh="工作和个人账户并排用，用量和重置时间都看得到。">Use work and personal side by side, with usage and reset times in view.</dd></div>
+    <div><dt><svg class="i" aria-hidden="true"><use href="#i-history"/></svg><span data-zh="对话记录">Chat history</span></dt><dd data-zh="按内容搜索以前的对话，从停下的地方接着聊。">Search old chats by what was said, then pick up where you stopped.</dd></div>
+    <div><dt><svg class="i" aria-hidden="true"><use href="#i-server"/></svg><span data-zh="Docker、JupyterLab、VS Code">Docker, JupyterLab, VS Code</span></dt><dd data-zh="常用的开发工具都在同一个入口，不用记端口。">The tools you already use, behind the same front door.</dd></div>
+  </dl>
+</section>
+
+<section class="sect wrap own" id="own">
+  <h2 data-zh="Spark 没有自己的云。">Spark has no cloud of its own.</h2>
+  <div><p data-zh="<b>它就装在你的机器上。</b>对话记录、文件和密钥都留在原来的机器里。不用注册 Spark 账户，也没有订阅。"><b>It lives on your machine.</b> Chats, files and keys stay on the computers they came from. There’s no Spark account and no subscription.</p>
+  <p data-zh="<b>默认只对本机开放。</b>从别的设备访问，走你自己的 SSH 或 Tailscale 网络。面板本身没有登录页，所以只放在你完全信任的网络里。"><b>It’s closed by default.</b> Services listen on the machine itself, and you reach them over SSH or your own Tailscale network. The dashboard has no login page, so keep it on a network you fully trust.</p>
+  <p data-zh="<b>智能体还是原来的智能体。</b>Claude Code、Codex 这些工具仍用你自己的账户，照常连接各自的服务。想完全在本地跑，就让 opencode 用你部署的模型。"><b>Agents stay themselves.</b> Claude Code, Codex and the others use your own accounts and talk to their own services as usual. To keep everything local, point opencode at a model you run.</p></div>
+</section>
+
+<section class="sect wrap get" id="get">
+  <span class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/></svg></span>
+  <h2 data-zh="三行命令，装好 Spark。">Three lines to install.</h2>
+  <div class="code"><pre tabindex="0">git clone https://github.com/zyyangzy/spark-dashboard.git
+cd spark-dashboard
+./scripts/install.sh</pre><button type="button" class="pill ic" data-copy="git clone https://github.com/zyyangzy/spark-dashboard.git
+cd spark-dashboard
+./scripts/install.sh" aria-label="Copy install commands" data-zh-label="拷贝安装命令"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+  <p class="note" data-zh="需要一台带 NVIDIA 显卡的 Linux 机器，以及 Python 3、Docker 和 Caddy。Mac 和 iPhone App 用 Xcode 从源码编译。这是个人项目，目前只在一台 RTX Spark 笔记本上完整测试过。">You’ll need Linux with an NVIDIA GPU, plus Python 3, Docker and Caddy. The Mac and iPhone apps build from source with Xcode. Spark is a personal project, fully tested on one RTX Spark laptop so far.</p>
+  <div class="btns"><a class="btn p" href="https://github.com/zyyangzy/spark-dashboard#install" data-zh="阅读安装说明">Read the Install Guide</a><a class="btn" href="https://github.com/zyyangzy/spark-dashboard/blob/main/docs/agents-guide.md" data-zh="使用教程">User Guide (Chinese)</a></div>
+</section>
+</main>
+
+<footer><div class="wrap"><div class="row"><a href="https://github.com/zyyangzy/spark-dashboard">GitHub</a><a href="https://github.com/zyyangzy/spark-dashboard/issues" data-zh="反馈问题">Report an Issue</a><a href="https://github.com/zyyangzy/spark-dashboard/blob/main/LICENSE" data-zh="MIT 许可">MIT License</a></div>
+<p data-zh="窗口里的项目、数值和地址都是示例。Spark 与 NVIDIA、Anthropic、OpenAI、Google、Apple、Tailscale 及其他被集成的项目没有隶属关系，各名称和商标归各自所有者。">Projects, figures and addresses shown in the windows are examples. Spark isn’t affiliated with NVIDIA, Anthropic, OpenAI, Google, Apple, Tailscale or the other projects it works with. Names and trademarks belong to their owners.</p></div></footer>
+<div class="sr" id="say" role="status"></div>
+<script src="site/site.js"></script>
+</body>
+</html>

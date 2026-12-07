@@ -1,5 +1,7 @@
 # Spark Dashboard
 
+**[Product page](https://zyyangzy.github.io/spark-dashboard/)** · [产品主页](https://zyyangzy.github.io/spark-dashboard/?lang=zh)
+
 A self-hosted control panel that turns an **NVIDIA RTX Spark (N1X) laptop** — or any GB10-class Linux box such as a DGX Spark — into a 24/7 local-AI server. It replaces the monitoring and one-click AI tooling of NVIDIA's DGX OS, adds remote GPU servers, a full-screen app for Claude Code and Codex, and browser terminals — and everything sits behind **one port (11000)**, so a single SSH tunnel or a Tailscale link is all you need.
 
 ![Overview](docs/screenshots/01-overview.png)
