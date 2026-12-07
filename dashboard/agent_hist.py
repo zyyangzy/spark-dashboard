@@ -453,6 +453,162 @@ def _alive(pid=None, match=None):
     return None
 
 
+def _run(*cmd, timeout=10):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout)
+        return r.returncode, r.stdout, r.stderr
+    except (OSError, subprocess.SubprocessError):
+        return None, "", ""
+
+
+def _pstart(pid):
+    """进程的启动时刻（/proc/<pid>/stat 第 22 项）：同一个 pid 被别的进程复用时能认出来。"""
+    try:
+        with open(f"/proc/{int(pid)}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[19]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _writers(paths):
+    """这些文件里，哪些正被某个进程打开着写（= 任务还在跑）。只读打开的（tail -f）不算。"""
+    want = {os.path.realpath(p): p for p in paths if os.path.exists(p)}
+    held = set()
+    if not want:
+        return held
+    if os.path.isdir("/proc/self/fd"):
+        for d in os.listdir("/proc"):
+            if not d.isdigit():
+                continue
+            try:
+                fds = os.listdir(f"/proc/{d}/fd")
+            except OSError:
+                continue
+            for fd in fds:
+                try:
+                    q = want.get(os.readlink(f"/proc/{d}/fd/{fd}"))
+                    if q and q not in held:
+                        with open(f"/proc/{d}/fdinfo/{fd}") as f:
+                            fl = next((x.split()[1] for x in f if x.startswith("flags:")), "0")
+                        if int(fl, 8) & 3:
+                            held.add(q)
+                except (OSError, ValueError, IndexError):
+                    continue
+        return held
+    for rp, p in want.items():
+        _, out, _ = _run("lsof", "-Fa", "--", rp)
+        if re.search(r"^a[wu]", out, re.M):
+            held.add(p)
+    return held
+
+
+def _unit(name, user):
+    base = ["systemctl", *(["--user"] if user else [])]
+    rc, out, _ = _run(*base, "show", name, "-p", "LoadState,ActiveState,Result")
+    if rc is None or not out:
+        return None, None
+    v = dict(x.split("=", 1) for x in out.splitlines() if "=" in x)
+    if v.get("ActiveState") in ("active", "activating", "reloading", "deactivating"):
+        return True, None
+    if v.get("LoadState") == "not-found":   # --collect：跑完就没了，结果不知道
+        return False, None
+    return False, "failed" if v.get("ActiveState") == "failed" or v.get("Result") not in ("success", None, "") else "done"
+
+
+def _docker(name):
+    rc, out, err = _run("docker", "inspect", "-f", "{{.State.Running}} {{.State.ExitCode}}", name)
+    if rc == 0 and out.split():
+        x = out.split()
+        return (True, None) if x[0] == "true" else (False, "done" if x[1] == "0" else "failed")
+    return (False, None) if re.search("no such", err, re.I) else (None, None)
+
+
+def _tmux_busy(name):
+    """tmux 会话还在、而且里面真有东西在跑（只剩一个空闲的 shell 就算跑完了）。"""
+    rc, out, _ = _run("tmux", "list-panes", "-s", "-t", name, "-F", "#{pane_pid} #{pane_dead} #{pane_current_command}")
+    if rc is None:
+        return None
+    if rc:
+        return False
+    for l in out.splitlines():
+        pid, dead, cmd = (l.split(None, 2) + ["", "", ""])[:3]
+        if dead == "1":
+            continue
+        if cmd.lstrip("-") not in ("bash", "zsh", "fish", "sh", "dash"):
+            return True
+        if _run("pgrep", "-P", pid)[0] == 0:
+            return True
+        _, args, _ = _run("ps", "-o", "args=", "-p", pid)
+        if [x for x in args.split()[1:] if not x.startswith("-")]:   # bash run.sh：脚本本身
+            return True
+    return False
+
+
+# 常见进度写法。只认得出来的才算进度；认不出来就显示"运行中 + 最后一行"，不猜。
+_N = r"(\d[\d,]*)"
+AUTO_LOOP = re.compile(r"\b(epoch|round|fold)s?\b[\s:=\[(#]*" + _N + r"\s*(?:/|\bof\b)\s*" + _N, re.I)
+AUTO_STEP = re.compile(r"\b(step|iter(?:ation)?|batch|chunk|shard|sample|episode|trial|task|test|file|image|item|page|part|case|run|job|unit)s?\b[\s:=\[(#]*"
+                       + _N + r"\s*(?:/|\bof\b)\s*" + _N, re.I)
+AUTO_TQDM = re.compile(r"(\d{1,3})%\|[^|\n]*\|\s*([\d.]+[kMGT]?)/([\d.]+[kMGT]?)")
+AUTO_BRKT = re.compile(r"[\[(]\s*" + _N + r"\s*/\s*" + _N + r"\s*[\])]")
+AUTO_UNIT = re.compile(r"(?<![\d/.:-])" + _N + r"\s*(?:/|\bof\b)\s*" + _N + r"\s+(?:\w+\s+)?(files?|tests?|items?|images?|samples?|steps?|pages?|tasks?|examples?|batches|shards?|done|complete[d]?|finished|processed)\b", re.I)
+AUTO_HEAD = re.compile(r"^\s*(?:progress\W*)?" + _N + r"\s*/\s*" + _N + r"(?![\d/:.-])", re.I)
+AUTO_PCT = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d+)?)\s?%")
+PCT_NOT = re.compile(r"gpu|cpu|mem|util|disk|acc|usage|used|cache|loss|battery|coverage|precision|recall|packet", re.I)
+AUTO_METRIC = re.compile(r"\b((?:val(?:id(?:ation)?)?|train(?:ing)?|eval|test)?[_ /]?(?:loss|acc(?:uracy)?|reward|f1|bleu|mae|rmse|auc|perplexity))\b['\"]?\s*[:=]?\s*(-?\d+(?:\.\d+)?(?:e[-+]?\d+)?)(%?)", re.I)
+AUTO_FAIL = re.compile(r"^(?:Traceback \(most recent|[\w.]*(?:Error|Exception)\b(?::|$)|(?:\S+:\s+)*(?:fatal|error)(?: error)?:|Killed\b|Segmentation fault|.*\b(?:CUDA out of memory|core dumped|command not found|No such file or directory)\b|.*\bBUILD FAILED\b)", re.I)
+
+
+def _auto(text):
+    """从输出末尾认出一个主进度（和最多一个指标）：{kind, label, cur, total, pct, metric}。"""
+    lines = [x for x in text[-64000:].splitlines() if x.strip()][-400:]
+    out, loop, inner = {}, None, None
+
+    def frac(m, g=1):
+        a, b = _num(m.group(g)), _num(m.group(g + 1))
+        return (a, b) if a is not None and b and b > 1 and a <= b else None
+    for i in range(len(lines) - 1, -1, -1):
+        l = lines[i][-2000:]
+        if not loop:
+            m = (list(AUTO_LOOP.finditer(l)) or [None])[-1]
+            if m and frac(m, 2):
+                loop = (i, m.group(1).lower(), *frac(m, 2))
+        if not inner:
+            m = (list(AUTO_TQDM.finditer(l)) or [None])[-1]
+            if m and int(m.group(1)) <= 100:
+                a, b = _num(m.group(2)), _num(m.group(3))
+                inner = (i, "", a if a is not None and b is not None else None, b if a is not None else None, int(m.group(1)) / 100)
+        if not inner:
+            for rx, g, lab in ((AUTO_STEP, 2, 1), (AUTO_UNIT, 1, 3), (AUTO_BRKT, 1, 0), (AUTO_HEAD, 1, 0)):
+                m = (list(rx.finditer(l)) or [None])[-1]
+                f = m and frac(m, g)
+                if f:
+                    w = m.group(lab).lower() if lab else ""
+                    inner = (i, "" if w in ("done", "complete", "completed", "finished", "processed") else w, *f, f[0] / f[1])
+                    break
+        if not inner and i >= len(lines) - 6 and not PCT_NOT.search(l):
+            m = (list(AUTO_PCT.finditer(l)) or [None])[-1]
+            if m and float(m.group(1)) <= 100:
+                inner = (i, "", None, None, float(m.group(1)) / 100)
+        if "metric" not in out:
+            m = (list(AUTO_METRIC.finditer(l)) or [None])[-1]
+            if m:
+                out["metric"] = {"label": m.group(1).strip(" _/").lower(), "value": float(m.group(2)), **({"pct": True} if m.group(3) else {})}
+        if loop and inner and "metric" in out:
+            break
+    if loop:   # 第 k 轮进行中：前 k-1 轮已完成，加上这一轮里面的进度
+        _, lab, cur, tot = loop
+        part = inner[4] if inner and inner[0] >= loop[0] else 0
+        out.update(kind="train", label=lab, cur=cur, total=tot, pct=min(1, (max(0, cur - 1) + part) / tot))
+    elif inner:
+        _, lab, cur, tot, pct = inner
+        out.update(kind="train" if "metric" in out and lab in ("step", "iter", "iteration", "batch", "episode") else "batch" if tot else "percent",
+                   label=lab, cur=cur, total=tot, pct=pct)
+    elif "metric" in out:
+        out["kind"] = "train"
+    return out
+
+
 def _slurm(job):
     try:
         r = subprocess.run(["squeue", "-h", "-j", str(job), "-o", "%T"], capture_output=True, text=True, timeout=15)
@@ -583,7 +739,10 @@ def track_read(req):
             out["alive"] = _alive(match=pr["match"])
         return out
     res = {}
-    for it in req.get("items") or []:
+    items = req.get("items") or []
+    files = {_expand(it[k], it.get("cwd")) for it in items for k in ("log", "out") if it.get(k)}
+    held = _writers(files) if any(it.get("watch") for it in items) else set()
+    for it in items:
         r, text, full = {}, None, None
         try:
             if it.get("log"):
@@ -603,13 +762,46 @@ def track_read(req):
                 text = _tmux(it["tmux"])
                 if text is None:
                     r["missing"] = True
-            text = text or ""
+            if it.get("out") and not (text or "").strip():   # 命令自己没写日志：看助手记下来的输出
+                fp = _expand(it["out"], it.get("cwd"))
+                if os.path.isfile(fp):
+                    text, _ = _read_tail(fp)
+                    r["mtime"] = max(r.get("mtime") or 0, os.path.getmtime(fp))
+                    r.pop("missing", None)
+            end = None
             r["alive"] = _alive(it.get("pid"), it.get("match"))
+            if it.get("pid"):
+                ps = _pstart(it["pid"])
+                if it.get("pstart") and ps and ps != it["pstart"]:
+                    r["alive"] = False
+                r["pstart"] = it.get("pstart") or ps
             if it.get("tmux") and r["alive"] is None:
-                r["alive"] = not r.get("missing")
+                r["alive"] = _tmux_busy(it["tmux"])
+            if it.get("unit"):
+                r["alive"], end = _unit(it["unit"], it.get("user", True))
+                if not (text or "").strip():
+                    text = _clean(_run("journalctl", *(["--user"] if it.get("user", True) else []), "-u", it["unit"], "-n", "200", "-o", "cat", "--no-pager")[1])
+            if it.get("docker"):
+                r["alive"], end = _docker(it["docker"])
+                if not (text or "").strip():
+                    _, o, e = _run("docker", "logs", "--tail", "200", it["docker"])
+                    text = _clean(o + e)
+            if it.get("watch") and r["alive"] is None and not it.get("slurm"):   # 没有 pid：有没有进程正写着它的日志
+                fs = [f for f in (_expand(it[k], it.get("cwd")) for k in ("out", "log") if it.get(k)) if os.path.exists(f)]
+                if any(f in held for f in fs):
+                    r["alive"] = True
+                elif fs and (it["watch"] != "soft" or time.time() - max(os.path.getmtime(f) for f in fs) > 120):   # soft：sudo 起的进程看不到它打开的文件，按多久没输出判断
+                    r["alive"] = False
+            if end:
+                r["exit"] = end
+            text = text or ""
             if it.get("slurm"):
                 r["slurm"] = _slurm(it["slurm"])
-            r["lines"] = [x.strip() for x in text.splitlines() if x.strip()][-3:]
+            ls = [x.strip() for x in text.splitlines() if x.strip()]
+            r["lines"] = [x[-400:] for x in ls[-3:]]
+            if it.get("auto"):
+                r["prog"] = _auto(text)
+                r["err"] = next((x[:200] for x in reversed(ls[-15:]) if AUTO_FAIL.search(x)), None)
             cur = r.get("cursor")
             r["bars"] = {}
             for b in it.get("bars") or []:
@@ -1098,6 +1290,16 @@ def cfg_file(req):
         return {"path": p, "content": "", "exists": False}
 
 
+def drop_b64(v):
+    """toolUseResult 里的图片 base64：message 里已有同一份，页面也不用；截图多的对话能少一半。"""
+    if isinstance(v, dict):
+        img = "media_type" in v or "mimeType" in v
+        return {k: "" if isinstance(x, str) and len(x) > 2048 and (k == "base64" or (k == "data" and img)) else drop_b64(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [drop_b64(x) for x in v]
+    return v
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
     if cmd in ("cfg", "cfgfile"):
@@ -1227,6 +1429,8 @@ def main():
                     if d["type"] == "user" and isinstance(d.get("message", {}).get("content"), str) \
                             and not real_prompt(d["message"]["content"]):
                         continue
+                    if "toolUseResult" in d:
+                        d["toolUseResult"] = drop_b64(d["toolUseResult"])
                     print(json.dumps({k: d[k] for k in ("type", "message", "uuid", "timestamp", "toolUseResult") if k in d}))
 
 

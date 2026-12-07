@@ -278,6 +278,7 @@ class Session:
         self.watch, self.seen = 0, time.time()   # 正在看它的页面数 / 最后有人看的时间（临时提问没人看久了自动清理）
         self.queue = []           # 排队的消息：这一轮结束后按顺序发出（[{id, text, images}]）
         self.qlock = threading.Lock()
+        self.sent = {}            # 页面给每条消息的 id -> "busy" / "ok"：断线后重试不会发两遍
         self.fork = None          # 分叉出来的新对话：{"from": 原对话的原生 id, "at": 分叉点}，start 时用
 
     def emit(self, ev):
@@ -285,6 +286,11 @@ class Session:
             self.events.append(ev)
             self.updated = time.time()
             self.cond.notify_all()
+        try:
+            trk_observe(self, ev)   # 助手启动了后台任务：自动追踪
+            link_observe(self, ev)  # 助手给了一个本机 / 服务器上的网址：自动转发成能直接打开的
+        except Exception as e:
+            print("trackers:", repr(e)[:300], file=sys.stderr, flush=True)
 
     def set_status(self, st, error=None):
         self.status, self.error = st, error or self.error
@@ -4730,334 +4736,862 @@ def seed_text(topic, human, agent, ctx_path, sources, mode="merge", source_title
 
 # ---------------------------------------------------------------- 后台任务追踪
 #
-# 对话里起了训练 / 后台任务时，页面问要不要追踪；同意后请这个对话的助手按任务设计进度条（从几种模板里挑），
-# 服务器每 15 秒读一次日志 / 进程（agent_hist.py track-read，远程经 ssh），页面右侧栏显示。
-# 模板：fraction（a/b，如 epoch、step）、percent、counter（某行出现的次数 / 预计总数）、metric（loss 等数值的走势，
-#       可给目标值）、stages（几个阶段依次出现）、alive（只看是否还在跑、最后一行输出）。
+# 全自动、不询问：服务器在事件流里看到助手启动了后台任务（见 trk_observe），等 TRK_GRACE 秒，还在跑的才建卡片
+# （几秒就结束的、只是"等某件事完成"的循环不算）。同一个请求里启动的、或和正在跑的任务有关联的，都进同一张卡片；
+# 完全不相干的才另开一张。每张卡片只有一个主进度，按固定的几种模板显示（trk_view 的 tpl）：
+#   train 训练（第几轮 + 一个指标）、batch 批量（m / n 项）、percent 百分比（下载 / 构建）、steps 分阶段、
+#   service 常驻服务（在不在跑）、group 多个任务（完成了几个）、run 通用（跑了多久 + 最后一行输出，认不出进度时用它）。
+# 进度由 agent_hist.py 按常见写法直接认（不用模型、不花额度）；只有用户自己说"想看什么"时才请助手写规则（trk_design）。
 TRK_FILE = os.path.join(STATE, "trackers.json")
 TRK_POLL = 15
+TRK_GRACE = float(os.environ.get("SPARK_TRK_GRACE") or 20)
 TRK_KINDS = ("fraction", "percent", "counter", "metric", "stages", "alive")
-trk_lock = threading.Lock()
+TRK_LIVE = ("running", "stalled", "waiting", "designing")
+TRK_OVER = ("done", "failed", "ended")
+TRK_SRC = ("log", "out", "tmux", "pid", "match", "slurm", "unit", "docker")
+trk_lock = threading.RLock()
+trk_file_lock = threading.Lock()
+trk_poll_lock = threading.Lock()
 trackers = {}
+trk_pending = []      # 刚启动、还在观察期的：{"due", "card": 卡片的公共字段, "jobs": [...]}
+trk_muted = set()     # 用户停止追踪的请求：同一个请求里再启动的任务不再自动冒出来
 
 
 def trk_save():
-    with trk_lock:
-        data = list(trackers.values())
-    write_json(TRK_FILE, data)
+    with trk_file_lock:
+        with trk_lock:
+            data = json.loads(json.dumps(list(trackers.values())))
+        write_json(TRK_FILE, data)
+
+
+def trk_migrate(t):
+    """旧格式（一条命令一张卡片、最多 10 个进度条）换成新格式：一张卡片一个任务，只留主进度和一个指标。"""
+    if "jobs" in t:
+        return t
+    bars = t.get("bars") or []
+    main = next((b for b in bars if b["kind"] in ("fraction", "percent")), None) or next((b for b in bars if b["kind"] in ("counter", "stages")), None)
+    keep = [b for b in (main, next((b for b in bars if b["kind"] == "metric"), None)) if b]
+    state = t.get("state") if t.get("state") in TRK_LIVE + TRK_OVER else "ended"
+    job = {"id": "j0", "tool": t.get("tool"), "title": t.get("title"), "command": t.get("command") or "", "output": t.get("output") or "", "cwd": t.get("cwd"),
+           **(t.get("source") or {}), "bars": keep, "values": t.get("values") or {}, "done": t.get("done"), "fail": t.get("fail"),
+           "cursor": t.get("cursor"), "lines": t.get("lines") or [], "state": "ended" if state == "designing" else state,
+           "started": t.get("started") or t.get("created"), "finished": t.get("finished"), "mtime": t.get("log_mtime"), "err": t.get("fail_line")}
+    return {**{k: t.get(k) for k in ("id", "target", "engine", "acct", "chat", "sid", "cwd", "title", "created", "updated", "lang", "started", "finished", "_model")},
+            "state": job["state"], "jobs": [job]}
 
 
 def trk_restore():
-    for t in read_json(TRK_FILE, []):
+    old = read_json(TRK_FILE, [])
+    if any("jobs" not in t for t in old):
+        write_json(TRK_FILE + ".v1", old)   # 换格式前留一份
+    for t in old:
         if t.get("id"):
+            t = trk_migrate(t)
+            t.pop("redesigning", None)
             if t.get("state") == "designing":
-                t["state"], t["error"] = "failed", "Spark restarted while designing the tracker"
+                t["state"], t["error"] = "failed", "Spark restarted before it found the job"
             trackers[t["id"]] = t
     threading.Thread(target=trk_poller, daemon=True).start()
 
 
+# ---- 卡片怎么显示：页面和 app 都只画这里算好的东西
+
+def trk_job_view(j):
+    """一个任务的模板和主进度：{tpl, label, cur, total, pct (0–1), metric, eta, stage}。"""
+    v = {"tpl": "service" if j.get("service") else "run"}
+    live = j.get("state") in TRK_LIVE
+    if j.get("bars"):
+        for b in j["bars"]:
+            x = (j.get("values") or {}).get(b["id"]) or {}
+            k = b["kind"]
+            if k == "metric":
+                if x.get("value") is not None:
+                    v["metric"] = {"label": b["label"], "value": x["value"]}
+            elif k == "percent" and x.get("pct") is not None:
+                v.update(tpl="percent", label=b["label"], pct=x["pct"] / 100)
+            elif k in ("fraction", "counter"):
+                cur, tot = x.get("cur") if k == "fraction" else x.get("count"), x.get("total") or b.get("total")
+                if cur is not None:
+                    v.update(tpl="batch", label=b["label"], cur=cur, total=tot, pct=cur / tot if tot else None)
+            elif k == "stages" and b.get("stages"):
+                seen = (x.get("seen") or []) + [False] * len(b["stages"])
+                n = max([i + 1 for i in range(len(b["stages"])) if seen[i]] or [0])
+                fin = j.get("state") == "done"
+                v.update(tpl="steps", cur=n, total=len(b["stages"]), stage=b["stages"][max(0, n - 1)]["label"],
+                         pct=1 if fin else max(0, n - 1) / len(b["stages"]))
+        if v["tpl"] == "batch" and v.get("metric"):
+            v["tpl"] = "train"
+    elif not j.get("service"):
+        p = j.get("prog") or {}
+        if p.get("kind"):
+            v.update(tpl=p["kind"], **{k: p[k] for k in ("label", "cur", "total", "pct") if p.get(k) is not None})
+        if p.get("metric"):
+            v["metric"] = p["metric"]
+    if v.get("pct") is not None:
+        v["pct"] = round(max(0, min(1, v["pct"])), 4)
+        h = j.get("hist") or []
+        if live and len(h) >= 2 and h[-1][0] - h[0][0] >= 30 and h[-1][1] > h[0][1]:
+            v["eta"] = round((1 - v["pct"]) * (h[-1][0] - h[0][0]) / (h[-1][1] - h[0][1]))
+    if j.get("state") == "done" and v["tpl"] != "service":
+        v["pct"] = 1
+    return v
+
+
+def trk_view(t):
+    jobs = t.get("jobs") or []
+    work = [j for j in jobs if not j.get("service")] or jobs
+    vs = {j["id"]: trk_job_view(j) for j in jobs}
+    pin = next((j for j in jobs if j["id"] == t.get("pin")), None)
+    one = pin or (work[0] if len(work) == 1 else None)
+    last = one or next((j for j in reversed(work) if j.get("state") in TRK_LIVE), work[-1] if work else {})
+    if one:
+        v = dict(vs[one["id"]])
+    else:
+        over = [j for j in work if j.get("state") in ("done", "ended")]   # 失败的不算完成，单独说
+        parts = [1 if j in over else 0 if j.get("state") == "failed" else vs[j["id"]].get("pct") or 0 for j in work]
+        v = {"tpl": "group", "cur": len(over), "total": len(work), "pct": round(sum(parts) / len(parts), 4) if parts else None}
+        svc = work and all(j.get("service") for j in work)
+        if svc:   # 几个服务：没有进度可言，只说几个在跑
+            v = {"tpl": "service", "cur": sum(j.get("state") in TRK_LIVE for j in work), "total": len(work)}
+    bad = next((j for j in work if j.get("state") == "failed"), None)
+    v["line"] = ((bad or last).get("err") if bad else None) or ((last.get("lines") or [""])[-1])
+    v["failed"] = sum(j.get("state") == "failed" for j in work)
+    if len(jobs) > 1:
+        order = {"failed": 0, "running": 1, "stalled": 1, "waiting": 1}
+        v["rows"] = [{"id": j["id"], "title": j.get("title"), "state": j.get("state"), "started": j.get("started"), "finished": j.get("finished"), **vs[j["id"]]}
+                     for j in sorted(jobs, key=lambda j: (order.get(j.get("state"), 2), j.get("started") or 0))]
+    return v
+
+
 def trk_public(t):
-    return {k: v for k, v in t.items() if not k.startswith("_")}
+    """给页面 / app：公共字段 + view；另外带上旧版 app 认得的 bars / values / source（还没更新的 app 也能显示）。"""
+    with trk_lock:
+        v = trk_view(t)
+        j = next((x for x in reversed(t.get("jobs") or []) if x.get("state") in TRK_LIVE), (t.get("jobs") or [{}])[-1])
+        lines = [x for x in j.get("lines") or []]
+        out = {k: x for k, x in t.items() if not k.startswith("_") and k not in ("jobs", "words", "turn")}
+        out.update(view=v, tools=[x.get("tool") for x in t.get("jobs") or [] if x.get("tool")], tool=j.get("tool") or "", command=j.get("command") or "",
+                   commands=[x.get("command") or "" for x in t.get("jobs") or []][:12],
+                   source={k: j[k] for k in TRK_SRC if j.get(k)}, lines=lines, log_mtime=j.get("mtime"), fail_line=next((x.get("err") for x in t.get("jobs") or [] if x.get("state") == "failed" and x.get("err")), None))
+        name = {"train": v.get("label") or "progress", "group": f"{v.get('cur')} of {v.get('total')} finished"}.get(v["tpl"], v.get("label") or "progress")
+        out["bars"] = [{"id": "b0", "kind": "percent", "label": name.capitalize()} if v.get("pct") is not None else {"id": "b0", "kind": "alive", "label": "Running"}]
+        out["values"] = {"b0": {"pct": round(v["pct"] * 100, 1)}} if v.get("pct") is not None else {}
+        return json.loads(json.dumps(out))
 
 
-TRK_PATH_RX = [re.compile(r"Output is being written to:?\s*(\S+)"),
-               re.compile(r"(?:\d?>>?|\btee(?:\s+-a)?)\s*([~\w./+@-]+)"),
-               re.compile(r"((?:~|/)[\w./+@-]+\.(?:log|out|txt|output|err))\b"),
-               re.compile(r"(?<![\w/])([\w.+@-]+(?:/[\w.+@-]+)*\.(?:log|out|output))\b")]
+# ---- 从一条命令里找出它启动的后台任务
 
-
-def trk_candidates(cmd, out):
-    paths = []
-    for rx in TRK_PATH_RX:
-        for m in rx.finditer(f"{cmd}\n{out}"):
-            p = m.group(1).rstrip(".,;:)'\"")
-            if p and p not in paths and p not in ("/dev/null", "&1", "&2") and not p.startswith("&"):
-                paths.append(p)
-    if re.search(r"\bnohup\b", cmd) and not re.search(r">", cmd):
-        paths.append("nohup.out")
-    tmux = re.findall(r"tmux\s+new(?:-session)?\b[^|;&]*?-s\s*['\"]?([\w.-]+)", cmd)
-    return paths[:8], tmux[:4]
-
-
-TRK_PROMPT = """You design a live progress tracker for a background job that a coding agent just started. Spark will poll it every 15 s
-(read-only: it tails a log file or a tmux pane, checks whether a process is alive, and applies your regular expressions).
-
-Choose what to watch and design 1-10 progress bars (usually 1-6; more only when the job has that many targets) that fit THIS job, picking for each bar one template:
-- "fraction": current/total, e.g. epochs "Epoch 3/10", steps "12000/50000", tqdm "45/1000". "regex" has 2 groups (current, total),
-  or 1 group plus a fixed "total".
-- "percent": "regex" with 1 group = a percentage 0-100 (e.g. tqdm " 45%|").
-- "counter": counts how many times "regex" matches in the whole log toward a known "total" (e.g. files processed, checkpoints saved).
-- "metric": a number to watch (loss, accuracy, reward, throughput); "regex" with 1 group; optional "direction" ("down"|"up") and
-  "target" (the value that would mean done), shown as a sparkline.
-- "stages": ordered phases; "stages": [{{"label": "...", "regex": "..."}}] where a phase counts as reached once its regex appears in the log.
-- "alive": no numbers available; just show that it is running and the last output line.
-Prefer what a human would want to glance at: overall progress first (e.g. epochs), then the inner loop (steps), then 1-2 key metrics.
-If the job runs several targets (several models / datasets / seeds / files), give each its own bar.
-Regexes are Python `re` syntax, applied to the log with ANSI codes removed and carriage returns turned into newlines; the LAST match
-wins. Make them robust to the log lines you see below; do not invent formats that cannot appear.
-
-Answer with ONE JSON object only:
-{{"title": "short name of the job (in {lang})",
-  "source": {{"log": "absolute path of the log file, or null", "tmux": "tmux session name, or null", "pid": process id or null,
-             "match": "a distinctive substring of the job's command line to find its process, or null", "slurm": "job id or null"}},
-  "bars": [{{"kind": "...", "label": "short label (in {lang})", "regex": "...", "total": null, "direction": null, "target": null, "stages": null}}],
-  "done": "regex of a line that means the job finished successfully (look for an end marker the script prints), or null",
-  "fail": "regex of a line that means the job failed (e.g. Traceback|CUDA out of memory), or null"}}
-
-Working directory: {cwd}
-Command the agent ran:
-```
-{cmd}
-```
-Tool output:
-```
-{out}
-```
-{hint}{ctx}Files and tmux panes Spark could read now (tails):
-{probe}
-"""
-
-
-def trk_validate(d, probe):
-    if not isinstance(d, dict):
-        raise ValueError("not an object")
-    src = d.get("source") or {}
-    if not isinstance(src, dict):
-        raise ValueError("source must be an object")
-    s = {}
-    for k in ("log", "tmux", "match", "slurm"):
-        v = src.get(k)
-        if v not in (None, "", "null"):
-            s[k] = str(v)[:300]
-    if src.get("pid") not in (None, "", "null"):
+def trk_unwrap(cmd):
+    """Codex 的命令常是 bash -lc '…'：取出里面真正的脚本。"""
+    if isinstance(cmd, list):
+        cmd = shlex.join(str(x) for x in cmd)
+    cmd = str(cmd or "")
+    if re.match(r"\s*\S*\b(?:ba|z|da)?sh\s+-\w*c\s", cmd):
         try:
-            s["pid"] = int(src["pid"])
-        except (TypeError, ValueError):
+            a = shlex.split(cmd)
+            if len(a) >= 3 and re.fullmatch(r"-\w*c", a[1]):
+                return a[2]
+        except ValueError:
             pass
-    if not (s.get("log") or s.get("tmux") or s.get("pid") or s.get("match") or s.get("slurm")):
-        raise ValueError("source needs a log, tmux session, pid, process match or slurm job")
-    bars = []
-    for i, b in enumerate((d.get("bars") or [])[:10]):
-        k = b.get("kind")
-        if k not in TRK_KINDS:
-            raise ValueError(f"unknown bar kind {k}")
-        x = {"id": f"b{i}", "kind": k, "label": str(b.get("label") or k)[:40]}
-        if k in ("fraction", "percent", "counter", "metric"):
-            try:
-                rx = re.compile(b.get("regex") or "")
-            except re.error as e:
-                raise ValueError(f"bad regex for {x['label']}: {e}")
-            if not b.get("regex"):
-                raise ValueError(f"bar {x['label']} needs a regex")
-            need = 2 if k == "fraction" and not b.get("total") else 1 if k != "counter" else 0
-            if rx.groups < need:
-                raise ValueError(f"regex for {x['label']} needs {need} group(s)")
-            x["regex"] = b["regex"]
-        for f in ("total", "target"):
-            if b.get(f) not in (None, "", "null"):
-                try:
-                    x[f] = float(b[f])
-                except (TypeError, ValueError):
-                    pass
-        if b.get("direction") in ("up", "down"):
-            x["direction"] = b["direction"]
-        if k == "stages":
-            st = [{"label": str(y.get("label") or "")[:40], "regex": str(y.get("regex") or "")} for y in (b.get("stages") or [])[:12] if isinstance(y, dict)]
-            for y in st:
-                re.compile(y["regex"])
-            if not st:
-                raise ValueError("stages bar needs stages")
-            x["stages"] = st
-        bars.append(x)
-    if not bars:
-        bars = [{"id": "b0", "kind": "alive", "label": "Running"}]
-    out = {"title": str(d.get("title") or "")[:80], "source": s, "bars": bars}
-    for k in ("done", "fail"):
-        if d.get(k) not in (None, "", "null"):
-            re.compile(d[k])
-            out[k] = d[k]
+    return cmd
+
+
+def trk_mask(cmd):
+    """把 heredoc 正文、引号里的字符串和注释换成等长的占位符：里面的 & 不算后台运行，位置仍和原文对得上。"""
+    fill = lambda m: re.sub(r"[^\n]", "_", m.group(0))
+    s = re.sub(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*\n)([\s\S]*?\n\s*\3)(?=\s*(?:\n|$))",
+               lambda m: m.group(1) + re.sub(r"[^\n]", "_", m.group(4)).replace("\n", "_"), cmd)
+    s = re.sub(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"", fill, s)
+    return re.sub(r"(?m)(^|\s)#[^\n]*", lambda m: m.group(1) + "_" * (len(m.group(0)) - len(m.group(1))), s)
+
+
+TRK_SERVICE = re.compile(r"\bhttp\.server\b|\b[\w-]*serve(?:r)?(?:\.(?:py|js|ts|mjs|sh))?(?=\s|$)|\buvicorn\b|\bgunicorn\b|\bflask\s+run\b|\brunserver\b|\bnpm\s+(?:run\s+)?(?:dev|start)\b|"
+                         r"\b(?:pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start)\b|\bvite\b(?!\s+build)|\bnext\s+(?:dev|start)\b|\bjupyter(?:-lab)?\b|\bstreamlit\b|\btensorboard\b|\bgradio\b|"
+                         r"\bssh\s[^|;&]*-\w*[NLRD]|\bcaddy\b|\bnginx\b|\bcloudflared\b|\bngrok\b|\bredis-server\b|\bpostgres\b|\bXvfb\b|\blaunch_server\b|--restart\b|--remote-debugging-port", re.I)
+TRK_WAIT = re.compile(r"^\s*(?:until\b[\s\S]*\bsleep\b|while\s+(?:!|\[+\s*!|true|:|kill\s+-0|pgrep|squeue|systemctl|docker|ps)[\s\S]*\bsleep\b|for\s[\s\S]*\bsleep\b[\s\S]*\b(?:break|exit)\b|"
+                      r"for\s[\s\S]*\b(?:break|exit)\b[\s\S]*\bsleep\b|docker\s+wait\b|docker\s+logs\b[^|;]*\s(?:-f|--follow)|tail\s[^|;]*(?:-\w*[fF]|--follow|--pid)|sleep\s+\S+\s*(?:$|[;&]|\n)|journalctl\b[^|;]*\s(?:-f|--follow)|"
+                      r"gh\s+run\s+watch\b|inotifywait\b|wait\b)")
+TRK_WAIT_DESC = re.compile(r"^\s*(?:wait|watch|monitor|poll|tail|follow|check)\b|^\s*(?:等待|等|监控|查看)", re.I)
+TRK_STOP = set("""bash python python3 nohup sleep echo done then else local home user null true false export source with from this that into after
+ before file files output outputs logs text json http https localhost curl grep head tail cat mkdir started background running command start run
+ test tests build make install setsid systemd systemctl docker tmux exec main script scripts projects project data usr bin env lib tmp opt var log txt out err
+ for and the while until wait check print""".split())
+
+
+def trk_words(*texts):
+    """判断两个任务有没有关系用的关键词：命令 / 路径 / 描述里有辨识度的词。"""
+    out = set()
+    for x in texts:
+        for w in re.findall(r"[A-Za-z][A-Za-z0-9]{2,}(?:[._-][A-Za-z0-9]+)*|[一-鿿]{2,}", str(x or "")):
+            w = w.lower()
+            for y in {w, *re.split(r"[._-]", w)}:
+                if len(y) >= (2 if y > "一" else 4) and y not in TRK_STOP and not re.fullmatch(r"[0-9a-f]{8,}", y):
+                    out.add(y)
     return out
 
 
-def track_start(body):
-    s = sessions.get(body.get("sid") or "")
-    if not s:
-        raise ValueError("open this chat first")
-    cmd = str(body.get("command") or "")[:4000]
-    if not cmd.strip() and not str(body.get("hint") or "").strip():
-        raise ValueError("nothing to track")
-    tid = uuid.uuid4().hex[:10]
-    t = {"id": tid, "target": s.target, "engine": s.engine, "acct": s.acct, "chat": s.native_id, "sid": s.id, "cwd": s.cwd,
-         "tool": str(body.get("tool") or "")[:80], "command": cmd, "title": " ".join(cmd.split())[:60] or "Background job",
-         "state": "designing", "created": time.time(), "updated": time.time(), "lang": "zh" if body.get("lang") == "zh" else "en",
-         "_model": s.model, "output": str(body.get("output") or "")[-6000:]}
-    with trk_lock:
-        trackers[tid] = t
-    trk_save()
-    threading.Thread(target=track_design, args=(t, s, str(body.get("output") or "")[-6000:], str(body.get("hint") or "")[:1000],
-                                                str(body.get("context") or "")[-3000:]), daemon=True).start()
-    return trk_public(t)
-
-
-def trk_spec(t, out, hint, ctx):
-    """请对话的助手按任务设计进度条，返回校验过的方案（失败抛异常）。"""
-    paths, tmux = trk_candidates(t["command"], out)
-    probe = {}
+def trk_title(seg):
+    """没有描述时给任务起个名字：脚本名 / 程序名 + 第一个有意义的参数。"""
+    s = re.sub(r"\d?&?>>?\s*\S+|<\s*\S+|\\\n", " ", seg).strip(" \n(){};&")
+    s = re.split(r"\n|;|&&|\|\|?", s)[-1 if re.match(r"\s*(?:cd|export|source|mkdir|\.)\b", s) else 0]
     try:
-        probe = hist_json(t["target"], "track-read", input=json.dumps({"probe": {"paths": paths, "tmux": tmux, "cwd": t["cwd"]}}), timeout=60)
-    except Exception as e:
-        probe = {"error": str(e)[:200]}
-    pv = []
-    for p, v in (probe.get("files") or {}).items():
-        pv.append(f"--- file {p}: " + ("(does not exist yet)" if v is None else f"{v['size']} bytes, modified {int(time.time() - v['mtime'])} s ago\n{v['tail']}"))
-    for n, v in (probe.get("tmux") or {}).items():
-        pv.append(f"--- tmux session {n}: " + ("(not found)" if v is None else "\n" + v))
-    prompt = TRK_PROMPT.format(lang="Simplified Chinese" if t["lang"] == "zh" else "English", cwd=t["cwd"], cmd=t["command"],
-                               out=out or "(none)", hint=f"What the user wants to track: {hint}\n" if hint else "",
-                               ctx=f"What the agent said about it:\n{ctx}\n" if ctx else "",
-                               probe="\n".join(pv) or "(no log file found yet; the job may write elsewhere, use your best judgement)")
-    err, spec = None, None
-    for _ in range(2):
-        reply = llm_once(t["target"], t["engine"], t["acct"], t["cwd"], t.get("_model"),
-                         prompt if not err else prompt + f"\n\nYour previous answer was invalid ({err}). Answer with the JSON object only.", timeout=300)
-        try:
-            spec = trk_validate(parse_json_reply(reply), probe)
-            break
-        except (ValueError, TypeError, re.error) as e:
-            err = str(e)[:200]
-    if not spec:
-        raise ValueError(f"the agent could not design a tracker ({err})")
-    return spec
+        a = shlex.split(s)
+    except ValueError:
+        a = s.split()
+    skip = {"nohup", "setsid", "env", "exec", "sudo", "time", "stdbuf", "nice", "do", "then", "uv", "run", "python", "python3", "bash", "sh", "node", "npx", "poetry", "torchrun", "accelerate", "launch", "-m"}
+    while a and (a[0] in skip or a[0].startswith("-") or re.match(r"\w+=", a[0]) or os.path.basename(a[0]) in skip):
+        a.pop(0)
+    if not a:
+        return ""
+    name = os.path.basename(a[0].rstrip("/")) or a[0]
+    if name in ("for", "while", "until", "if", "{", "("):
+        return "Background command"
+    arg = next((os.path.basename(x.rstrip("/")) for x in a[1:] if not x.startswith("-") and "$" not in x and len(x) < 60 and re.search(r"[^\W\d]{3}", x)), "")
+    return f"{name} {arg}".strip()[:60]
 
 
-def track_design(t, s, out, hint, ctx):
-    try:
-        spec = trk_spec(t, out, hint, ctx)
-        src = spec["source"]
-        dup = next((x for x in list(trackers.values()) if x is not t and x.get("state") in ("running", "stalled", "waiting", "designing")
-                    and (x.get("chat") == t["chat"] or x.get("sid") == t["sid"]) and x.get("source")
-                    and any(src.get(k) and x["source"].get(k) == src[k] for k in ("log", "tmux", "slurm"))), None)
-        if dup:  # 同一个对话已经在追踪同一个日志 / tmux / 作业：不重复建
-            with trk_lock:
-                trackers.pop(t["id"], None)
-            trk_save()
-            return
-        t.update(spec)
-        t["title"] = spec["title"] or t["title"]
-        t["state"], t["started"] = "running", time.time()
-        trk_save()
-        trk_poll([t])
-    except Exception as e:
-        t["state"], t["error"] = "failed", str(e)[:300]
-        t["updated"] = time.time()
-        trk_save()
+def trk_expand(text, env):
+    return re.sub(r"\$(?:\{(\w+)\}|(\w+))", lambda m: env.get(m.group(1) or m.group(2), m.group(0)), text)
 
 
-def trk_poll(items):
-    by = {}
-    for t in items:
-        by.setdefault(t["target"], []).append(t)
-    for target, ts in by.items():
-        req = {"items": [{"id": t["id"], "cwd": t["cwd"], **t.get("source", {}), "bars": t.get("bars") or [],
-                          "done": t.get("done"), "fail": t.get("fail"), "cursor": t.get("cursor")} for t in ts]}
-        try:
-            res = hist_json(target, "track-read", input=json.dumps(req), timeout=60).get("items") or {}
-        except Exception as e:
-            for t in ts:
-                t["poll_error"] = str(e)[:200]
+def trk_log(seg, cwd, env):
+    """这段命令把输出写到哪个文件（> / >> / tee），写成绝对路径；认不出返回 None。"""
+    for m in reversed(list(re.finditer(r"(?:(?<![<\d-])1?&?>>?(?!&)|\btee(?:\s+-a)?)\s*(\"[^\"\n]+\"|'[^'\n]+'|[^\s;&|()<>]+)", seg))):
+        p = trk_expand(m.group(1).strip("'\""), env)
+        if p.startswith(("/dev/", "&")) or "$" in p or "`" in p:
             continue
-        now = time.time()
-        for t in ts:
-            r = res.get(t["id"]) or {}
-            t.pop("poll_error", None)
-            t["polled"], t["lines"], t["alive"] = now, r.get("lines") or t.get("lines") or [], r.get("alive")
-            t["missing"] = bool(r.get("missing"))
-            if r.get("mtime"):
-                t["log_mtime"] = r["mtime"]
-            if "cursor" in r:
-                t["cursor"] = r["cursor"]
-            t["scanning"] = bool(r.get("scanning"))
-            if r.get("reset"):  # 日志被重写 / 换了文件：新的一轮，旧的进度不再算数
-                t["values"], t["runs"] = {}, (t.get("runs") or 1) + 1
-            vals = t.setdefault("values", {})
-            for b in t.get("bars") or []:
-                v = (r.get("bars") or {}).get(b["id"])
-                if not v:
-                    continue
-                old = vals.get(b["id"]) or {}
-                if b["kind"] == "metric":
-                    ser = (old.get("series") or [])
-                    if v.get("series"):
-                        ser = v["series"] if len(v["series"]) >= len(ser) or not ser else ser + v["series"][-1:]
-                    v = {"value": v.get("value"), "series": ser[-60:], "first": old.get("first", (v.get("series") or [v.get("value")])[0])}
-                elif b["kind"] == "fraction" and v.get("cur") is not None:
-                    hist = (old.get("hist") or []) + [[now, v["cur"]]]
-                    v["hist"] = [h for h in hist if now - h[0] < 1800][-40:]
-                vals[b["id"]] = v
-            state = "running"
-            sl = (r.get("slurm") or "").upper()
-            if t["missing"] and r.get("alive") is not True and not sl:
-                state = "waiting"   # 日志还没出现、也确认不了进程：等待，不说"运行中"
-            elif r.get("done"):
-                state = "done"
-            elif sl and sl not in ("RUNNING", "PENDING", "CONFIGURING", "COMPLETING"):
-                state = "done" if sl.startswith("COMPLETED") else "failed"
-            elif r.get("alive") is False:  # 进程退出：报错了算失败；所有 a/b 进度条都走满算完成；否则只说"已结束"
-                fr = [vals.get(b["id"]) or {} for b in t.get("bars") or [] if b["kind"] == "fraction"]
-                full = fr and all(v.get("cur") is not None and (v.get("total") or b_tot) and v["cur"] >= (v.get("total") or b_tot)
-                                  for v, b_tot in zip(fr, [b.get("total") for b in t.get("bars") or [] if b["kind"] == "fraction"]))
-                state = "failed" if r.get("fail") else "done" if full else "ended"
-            elif r.get("fail") and r.get("alive") is None:
-                state = "failed"
-            elif r.get("alive") is None and t.get("log_mtime") and now - t["log_mtime"] > 900:
-                state = "stalled"
-            t["fail_line"] = r.get("fail")
-            if sl:
-                t["slurm_state"] = sl
-            if state != t.get("state"):
-                t["state"] = state
-                if state in ("done", "failed", "ended"):
-                    t["finished"] = now
-            t["updated"] = now
+        return p if p.startswith(("/", "~")) else os.path.join(cwd, p)
+    return None
+
+
+def trk_segments(cmd, mask):
+    """每个「… &」前面的那段命令：[(开始, 结束)]。括号 / 花括号 / 循环整体放后台时取整个括号 / 循环。"""
+    out = []
+    for m in re.finditer(r"(?<![&>|<\\])&(?![&>])", mask):
+        e, i, depth = m.start(), m.start() - 1, 0
+        while i >= 0:
+            c = mask[i]
+            if c in ")}" and not (c == "}" and re.search(r"\$\{\w*$", mask[:i])):
+                depth += 1
+            elif c in "({" and not (c == "{" and i and mask[i - 1] == "$"):
+                if depth == 0:
+                    break
+                depth -= 1
+            elif depth == 0 and re.match(r"done\b", mask[i:]) and (i == 0 or not mask[i - 1].isalnum()):
+                k = [x.start() for x in re.finditer(r"(?:^|(?<=[\s;]))(?:for|while|until)\b", mask[:i])]
+                i = k[-1] if k else i
+                break
+            elif depth == 0 and (c in ";\n&|" and not (c == "\n" and i and mask[i - 1] == "\\") and not (c == "&" and i and mask[i - 1] == ">") and not (c == "&" and mask[i + 1:i + 2] == ">")
+                                 and not (c == "|" and mask[i - 1:i] != "|" and mask[i + 1:i + 2] != "|")):
+                i += 1
+                break
+            i -= 1
+        b = max(i, 0)
+        if mask[b:b + 1] in "({" and depth == 0 and not mask[b + 1:e].rstrip().endswith((")", "}")):
+            b += 1
+        b += len(re.match(r"\s*(?:(?:do|then|else)\b\s*)*", mask[b:e]).group(0))
+        if mask[b:e].strip():
+            out.append((b, e))
+    return out
+
+
+def trk_find(cmd, out, cwd, desc="", bg=False):
+    """这条命令启动了哪些后台任务：[{title, log / out / pid / unit / docker / tmux / slurm / match, service, wait}]。没有就是空列表。"""
+    cmd, out = trk_unwrap(cmd), str(out or "")
+    mask = trk_mask(cmd)
+    desc = " ".join(str(desc or "").split())[:80]
+    env = {"HOME": "~"}
+    for m in re.finditer(r"(?:^|[;\n&(]|\bexport)\s*(\w+)=(\"[^\"$`]*\"|'[^']*'|[^\s;&$`()]+)", cmd):
+        env.setdefault(m.group(1), m.group(2).strip("'\""))
+
+    def at(pos):   # 走到这里时的当前目录（只认写死的 cd）
+        d = cwd
+        for m in re.finditer(r"(?:^|[;\n&({])\s*cd\s+(\"[^\"]+\"|'[^']+'|[^\s;&|)]+)", cmd[:pos]):
+            p = trk_expand(m.group(1).strip("'\""), env)
+            if "$" not in p and p != "-":
+                d = p if p.startswith(("/", "~")) else os.path.normpath(os.path.join(d, p))
+        return d
+    strip = lambda s: re.sub(r"^\s*(?:(?:cd\s+\S+|export\s[^;\n&]*|source\s+\S+|set\s+\S+|\w+=\S*|sleep\s+\d+(?=\s*(?:;|&&)))\s*(?:;|&&|\n)\s*)+", "", s)
+
+    def job(seg, m, **kw):
+        s = strip(m).lstrip(" ({")
+        d = kw.pop("desc", "")
+        return {"command": cmd[:4000], "output": out[-6000:], "cwd": kw.pop("cwd", cwd), "title": (d or trk_title(seg) or " ".join(seg.split())[:60] or "Background job"),
+                **{k: v for k, v in kw.items() if v}, **({"service": True} if TRK_SERVICE.search(seg if len(seg) < 400 else m) else {}),
+                **({"wait": True} if TRK_WAIT.search(s) or (d and TRK_WAIT_DESC.search(d) and re.search(r"\bsleep\b|\bwait\b|\btail\b", m)) else {})}
+    of = re.search(r"Output is being written to:?\s*(\S+)", out)
+    if (bg or re.search(r"running in (?:the )?background with ID", out, re.I)) and of:   # 助手自己的后台命令：它会告诉我们输出在哪、什么时候结束
+        return [job(cmd, mask, desc=desc, cwd=at(len(cmd)), out=of.group(1).rstrip(".,"), log=trk_log(strip(cmd), at(len(cmd)), env), bg=True)]
+    jobs = []
+    units = [] if not re.search(r"\bsystemd-run\b", mask) else \
+        list(dict.fromkeys(re.findall(r"Running (?:as unit|scope as unit|as scope)[: ]+(\S+?)[;,]?(?:\s|$)", out)))
+    if re.search(r"\bsystemd-run\b", mask) and not units and not re.search(r"--on-\w+|--wait\b|--pipe\b|--pty\b|\s-[tP]\b|Will run service", mask + out):
+        units = [u for u in (trk_expand(x.strip("'\""), env) for x in re.findall(r"--unit[= ](\S+)", cmd)) if "$" not in u]
+    user = bool(re.search(r"\bsystemd-run\b[^;\n]*--user\b", mask))
+    for u in units[:12]:
+        n = re.sub(r"\.(?:service|scope)$", "", u)
+        m = re.search(r"\bsystemd-run\b(?:[^;\n&|]|\\\n|>&)*", mask)
+        seg = cmd[m.start():m.end()]
+        j = job(seg, m.group(0), desc=desc if len(units) == 1 else n, unit=u if "." in u else u + ".service", log=trk_log(seg, at(len(cmd)), env) if len(units) == 1 else None)
+        jobs.append({**j, "user": user, "title": desc if desc and len(units) == 1 else n})
+    for m in re.finditer(r"\bdocker\s+(?:container\s+)?run\b((?:[^;\n&|]|\\\n)*)", mask):
+        seg = cmd[m.start():m.end()]
+        if re.search(r"\s(?:-[a-ce-z]*d[a-z]*|--detach)(?=\s)", mask[m.start():m.end()]):
+            n = re.search(r"--name[= ]+['\"]?([\w.-]+)", trk_expand(seg, env))
+            ids = re.findall(r"(?m)^([0-9a-f]{12,64})$", out)
+            if n or ids:
+                name = n.group(1) if n else ids[0]
+                jobs.append({**job(seg, mask[m.start():m.end()], desc=desc, docker=name), "title": desc or (name if n else "docker container"),
+                             **({"service": True} if re.search(r"\s-p\s?\S+:\d|--publish|--network[= ]host", seg) else {})})
+    if re.search(r"\bdocker[ -]compose\b[^;\n]*\sup\b[^;\n]*\s(?:-d|--detach)", mask):
+        for n in list(dict.fromkeys(re.findall(r"Container\s+(\S+)\s+(?:Started|Running|Healthy)", out)))[:8]:
+            jobs.append({**job(n, mask, docker=n), "title": n, "service": True})
+    for n in list(dict.fromkeys(re.findall(r"tmux\s+(?:-\S+\s+\S+\s+)?new(?:-session)?\b[^|;&\n]*?\s-\w*s\s*['\"]?([\w.-]+)", trk_expand(cmd, env))))[:8]:
+        if re.search(r"\btmux\b", mask):
+            jobs.append({**job(cmd, mask, tmux=n, log=None), "title": desc or n})
+    for n in re.findall(r"Submitted batch job (\d+)", out)[:12]:
+        jobs.append({**job(cmd, mask, slurm=n), "title": desc or f"Slurm {n}", "log": None})
+    if jobs or re.search(r"(?:^|[\s;])wait\b", mask):   # 有 wait：命令返回时它们已经跑完了
+        return jobs
+    segs = []
+    for b, e in trk_segments(cmd, mask):
+        seg, loop = cmd[b:e], None
+        for f in re.finditer(r"\bfor\s+(\w+)\s+in\s+([^;\n]+?)\s*(?:;|\n)\s*do\b", mask[:b]):   # for x in a b c; do … & done：每项一个任务
+            if not re.search(r"\bdone\b", mask[f.end():b]):
+                ws = cmd[f.start(2):f.end(2)].split()
+                loop = (f.group(1), ws) if not re.search(r"[$`*({]", " ".join(ws)) else None
+        for w in (loop[1][:12] if loop else [None]):
+            en = {**env, **({loop[0]: w} if w else {})}
+            segs.append((trk_expand(seg, en), mask[b:e], trk_log(seg, at(b), en), at(b), w))
+    pids = []
+    if re.search(r"\becho\b[^;\n>]*\$!(?![^;\n&]*>)", cmd):   # 打印出来的才算（写进 pid 文件的不在输出里）
+        pids = re.findall(r"(?im)(?:^|pid\W{0,3}|\s)(\d{3,8})(?=\s|$|[,;.])", out)
+        pids = [int(x) for x in pids] if len(pids) == len(segs) else []
+    for i, (seg, m, log, d, w) in enumerate(segs):
+        x = job(seg, m, desc=desc if len(segs) == 1 else "", log=log, pid=pids[i] if pids else None, cwd=d)
+        if len(segs) > 1:
+            x["title"] = f"{trk_title(seg)} · {w}"[:70] if w and w not in trk_title(seg) else trk_title(seg) or x["title"]
+        if not log and "nohup" in m and ">" not in m:
+            x["log"] = os.path.join(d, "nohup.out")
+        if not x.get("log") and not x.get("pid"):   # 没有日志也没有 pid：按命令行找进程
+            s = re.sub(r"^\W*(?:(?:nohup|setsid|exec|sudo|env|\w+=\S*)\s+(?:-\S+\s+)?)*", "", strip(seg))
+            s = re.split(r"['\"$<>|;&()`\\\n]|\s\d>", s)[0].strip()
+            if len(s) >= 6:
+                x["match"] = s[:200]
+        jobs.append(x)
+    return jobs
+
+
+# ---- 事件流里发现后台任务（四种助手的工具事件写法不同，这里统一成 命令 / 输出 / 描述）
+
+def trk_observe(s, ev):
+    if ev.get("spark_history") or s.ephemeral:
+        return
+    ty, me = ev.get("type"), ev.get("method")
+    calls = s.__dict__.setdefault("_trk_calls", {})
+    if ty == "spark_user":
+        s._trk_turn, s._trk_ask = uuid.uuid4().hex[:10], " ".join(str(ev.get("text") or "").split())[:300]
+        return
+    if me == "item/completed":
+        it = (ev.get("params") or {}).get("item") or {}
+        if it.get("type") == "userMessage":
+            s._trk_turn = uuid.uuid4().hex[:10]
+            s._trk_ask = " ".join(" ".join(str(x.get("text") or "") for x in it.get("content") or [] if isinstance(x, dict)).split())[:300]
+        elif it.get("type") == "commandExecution" and it.get("status") == "completed" and not it.get("exitCode"):
+            trk_seen(s, it.get("id"), it.get("command"), it.get("aggregatedOutput"), cwd=it.get("cwd"))
+    elif ty == "assistant":
+        for b in (ev.get("message") or {}).get("content") or []:
+            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Bash":
+                calls[b.get("id")] = b.get("input") or {}
+    elif ty == "user":
+        c = (ev.get("message") or {}).get("content")
+        for b in c if isinstance(c, list) else []:
+            i = calls.pop(b.get("tool_use_id"), None) if isinstance(b, dict) and b.get("type") == "tool_result" else None
+            if i and not b.get("is_error"):
+                o = b.get("content")
+                o = o if isinstance(o, str) else "\n".join(str(x.get("text") or "") for x in o or [] if isinstance(x, dict))
+                trk_seen(s, b["tool_use_id"], i.get("command"), o, i.get("description"), bool(i.get("run_in_background")))
+    elif ty == "system" and ev.get("subtype") == "task_notification" and ev.get("tool_use_id"):
+        st = {"completed": "done", "failed": "failed"}.get(ev.get("status"), "ended")
+        threading.Thread(target=trk_task_over, args=(ev["tool_use_id"], st), daemon=True).start()
+    elif ty in ("session.tool.called", "session.tool.input.started"):
+        d = ev.get("data") or {}
+        x = calls.setdefault(d.get("id"), {})
+        x.update({k: v for k, v in (("name", d.get("name")), ("input", d.get("input"))) if v})
+    elif ty in ("session.tool.success", "session.tool.failed"):
+        d = ev.get("data") or {}
+        x = calls.pop(d.get("id"), None) or {}
+        i = x.get("input") or {}
+        if ty.endswith("success") and x.get("name") in ("bash", "shell") and isinstance(i, dict):
+            o = "\n".join(str(y.get("text") or "") for y in d.get("content") or [] if isinstance(y, dict)) if isinstance(d.get("content"), list) else d.get("content")
+            trk_seen(s, d.get("id"), i.get("command"), o, i.get("description"))
+    elif ty == "acp":
+        u = ev.get("update") or {}
+        if u.get("sessionUpdate") in ("tool_call", "tool_call_update"):
+            x = calls.setdefault(u.get("toolCallId"), {})
+            x.update({k: v for k, v in u.items() if v is not None})
+            if x.get("status") in ("completed", "failed"):
+                calls.pop(u.get("toolCallId"), None)
+                r = x.get("rawInput") if isinstance(x.get("rawInput"), dict) else {}
+                if x["status"] == "completed" and x.get("kind") == "execute":
+                    o = x.get("rawOutput")
+                    o = o if isinstance(o, str) else json.dumps(o, ensure_ascii=False).replace("\\n", "\n") if o else \
+                        "\n".join(str((y.get("content") or {}).get("text") or "") for y in x.get("content") or [] if isinstance(y, dict) and isinstance(y.get("content"), dict))
+                    trk_seen(s, u.get("toolCallId"), r.get("CommandLine") or r.get("command") or r.get("cmd") or x.get("title"), o, r.get("toolSummary"), cwd=r.get("Cwd"))
+    while len(calls) > 200:
+        calls.pop(next(iter(calls)))
+
+
+def trk_card(s):
+    ask = getattr(s, "_trk_ask", "") or ""
+    return {"target": s.target, "engine": s.engine, "acct": s.acct, "chat": s.native_id, "sid": s.id, "cwd": s.cwd, "_model": s.model,
+            "turn": getattr(s, "_trk_turn", None) or s.id, "ask": ask, "lang": "zh" if re.search(r"[一-鿿]", ask) else "en"}
+
+
+def trk_seen(s, tool, cmd, out, desc="", bg=False, cwd=None):
+    """一条命令跑完（或转到后台）：里面启动了后台任务就先记下，观察期过后还在跑的才建卡片。"""
+    cmd = trk_unwrap(cmd)
+    if not cmd.strip() or not (bg or "&" in cmd or re.search(r"tmux|sbatch|docker|systemd-run", cmd) or "in background with ID" in str(out or "")[:300]):
+        return
+    jobs = trk_find(cmd, str(out or "")[-20000:], cwd or s.cwd or "~", desc, bg)
+    if not jobs:
+        return
+    now = time.time()
+    for j in jobs:
+        j.update(id="j" + uuid.uuid4().hex[:7], tool=str(tool or "")[:80], state="running", started=now)
+    card = trk_card(s)
+    if card["turn"] in trk_muted:
+        return
+    with trk_lock:
+        trk_pending.append({"due": now + TRK_GRACE, "card": card, "jobs": jobs})
+
+
+def trk_task_over(tool, state):
+    hit = None
+    with trk_lock:
+        for j in [j for p in trk_pending for j in p["jobs"]]:
+            if j.get("tool") == tool and j.get("bg"):
+                j["state"] = state
+        for t in trackers.values():
+            for j in t.get("jobs") or []:
+                if j.get("tool") == tool and j.get("bg") and (j.get("state") in TRK_LIVE or j.get("state") == "ended"):
+                    hit = t
+    if hit:
+        trk_poll([hit])   # 先把最后几行输出读回来，再记结果
+        with trk_lock:
+            for j in hit["jobs"]:
+                if j.get("tool") == tool and j.get("bg"):
+                    j["state"], j["finished"] = state, j.get("finished") or time.time()
+            trk_settle(hit)
+        trk_save()
+
+
+def trk_same(a, b):
+    """同一个任务又启动了一次（同一个日志 / 单元 / 容器…，或同名而且上一次已经结束）：替换，不另加一行。"""
+    if any(a.get(k) and a.get(k) == b.get(k) for k in ("log", "unit", "docker", "tmux", "slurm", "pid")):
+        return True
+    return a.get("title") == b.get("title") and a.get("state") in TRK_OVER
+
+
+def trk_join(card, jobs):
+    """放进哪张卡片：同一个请求 → 同一张；和正在跑的有共同的关键词 → 同一张；完全不相干 → 新卡片。返回卡片。"""
+    words = trk_words(*[x for j in jobs for x in (j.get("title"), j["command"])]) - trk_words(card["cwd"], HOME)
+    now = time.time()
+    with trk_lock:
+        mine = sorted((t for t in trackers.values() if t.get("sid") == card["sid"] or (card["chat"] and t.get("chat") == card["chat"])),
+                      key=lambda t: -(t.get("updated") or 0))
+        live = [t for t in mine if t.get("state") in TRK_LIVE]
+        real = [j for j in jobs if not j.get("wait")]
+        t = next((t for t in mine if t.get("turn") == card["turn"]), None) or next((t for t in live if words & set(t.get("words") or ())), None)
+        if not real:   # 只是在等别的任务：已经有卡片在跑就不用再显示
+            if live:
+                return None
+            real = jobs[:1]
+        if not t:
+            t = {"id": uuid.uuid4().hex[:10], **card, "title": "", "state": "running", "created": now, "started": min(j["started"] for j in real), "jobs": [], "words": [], "auto": True}
+            trackers[t["id"]] = t
+        for j in real:
+            t["jobs"] = [x for x in t["jobs"] if not trk_same(x, j) and not (x.get("wait") and not j.get("wait"))] + [j]
+        while len(t["jobs"]) > 12:   # 太多了：先去掉最早结束的
+            t["jobs"].remove(next((x for x in t["jobs"] if x.get("state") in TRK_OVER), t["jobs"][0]))
+        t["words"] = sorted(set(t.get("words") or ()) | words)[:300]
+        t["turn"], t["chat"], t["updated"] = card["turn"], card["chat"] or t.get("chat"), now
+        if not t.get("named"):
+            ask = t.get("ask") or ""   # 一个任务用它自己的名字；几个任务合在一起用当时的请求
+            t["title"] = t["jobs"][0]["title"] if len(t["jobs"]) == 1 or len(ask) < 4 or ask.startswith("/") else ask[:60] + ("…" if len(ask) > 60 else "")
+        trk_settle(t)
+        return t
+
+
+def trk_admit():
+    """观察期到了：还在跑的进卡片；已经结束的（几秒就完的小命令）不显示。"""
+    now = time.time()
+    with trk_lock:
+        due = [p for p in trk_pending if p["due"] <= now]
+        trk_pending[:] = [p for p in trk_pending if p["due"] > now]
+    by = {}
+    for p in due:
+        by.setdefault(p["card"]["target"], []).append(p)
+    for target, ps in by.items():
+        try:
+            res = trk_read(target, [j for p in ps for j in p["jobs"]])
+        except Exception:
+            res = None   # 机器一时连不上：先放进卡片，之后再读
+        for p in ps:
+            if res is not None:
+                for j in p["jobs"]:
+                    if j["state"] not in TRK_OVER:
+                        trk_apply(j, res.get(j["id"]) or {}, now)
+            jobs = [j for j in p["jobs"] if j["state"] not in TRK_OVER]
+            if jobs and p["card"]["turn"] not in trk_muted:
+                trk_join(p["card"], jobs)
+    if due:
+        trk_save()
+
+
+# ---------------------------------------------------------------- 对话里的网页自动转发
+#
+# 助手常把临时网页开在会话所在的机器上（http://127.0.0.1:12432/、http://10.x.x.x:12432/），别的设备打不开。
+# 回复里出现这种网址时，请面板（spark_ports.py）转发成 https://<这台 Spark>.ts.net:端口/，页面再把链接换过去。
+DASH = os.environ.get("SPARK_DASHBOARD_URL") or "http://127.0.0.1:11010"
+LINK_RX = re.compile(r"http://(?:localhost|[\w.-]+|\[::1?\]):\d{2,5}(?=[/\s?#)\]\"'`*<>，。；、）]|$)")
+
+
+def link_observe(s, ev):
+    if ev.get("spark_history") or s.ephemeral:
+        return
+    ty, text = ev.get("type"), ""
+    if ty == "assistant":
+        text = "\n".join(str(b.get("text") or "") for b in (ev.get("message") or {}).get("content") or [] if isinstance(b, dict) and b.get("type") == "text")
+    elif ev.get("method") == "item/completed":
+        it = (ev.get("params") or {}).get("item") or {}
+        text = it.get("text") or "" if it.get("type") == "agentMessage" else ""
+    elif ty == "session.text.ended":
+        text = (ev.get("data") or {}).get("text") or ""
+    elif ty == "acp" and (ev.get("update") or {}).get("sessionUpdate") == "agent_message_chunk":
+        s._link_buf = (getattr(s, "_link_buf", "") + str(((ev["update"].get("content") or {}).get("text")) or ""))[-60000:]
+    elif ty == "spark_acp_done":
+        text, s._link_buf = getattr(s, "_link_buf", ""), ""
+    urls = list(dict.fromkeys(LINK_RX.findall(text)))[:8] if "http://" in text else []
+    if urls:
+        threading.Thread(target=link_forward, args=(s, urls), daemon=True).start()
+
+
+def link_forward(s, urls):
+    for u in urls:
+        for wait in (0, 4):   # 刚启动的网页可能还没开始监听：过几秒再试一次
+            time.sleep(wait)
+            try:
+                rq = urllib.request.Request(DASH + "/api/ports/open", json.dumps({"target": s.target, "url": u + "/", "auto": True}).encode(), {"X-Spark": "1", "Content-Type": "application/json"})
+                with urllib.request.urlopen(rq, timeout=60) as r:
+                    d = json.load(r)
+            except (OSError, ValueError):
+                continue
+            if d.get("forwarded"):
+                s.emit({"type": "spark_forward", "from": u, "url": d["base"]})
+                break
+
+
+# ---- 读进度
+
+def trk_read(target, jobs):
+    keys = TRK_SRC + ("cwd", "bars", "done", "fail", "cursor", "pstart", "user")
+    req = {"items": [{"id": j["id"], **{k: j[k] for k in keys if j.get(k) is not None}, "watch": ("soft" if re.search(r"\bsudo\b", j.get("command") or "") else True) if not j.get("bars") or j.get("out") else False, "auto": not j.get("bars")} for j in jobs]}
+    return hist_json(target, "track-read", input=json.dumps(req), timeout=60).get("items") or {}
+
+
+def trk_apply(j, r, now):
+    j["lines"], j["missing"] = r.get("lines") or j.get("lines") or [], bool(r.get("missing"))
+    for a, b in (("mtime", "mtime"), ("cursor", "cursor"), ("pstart", "pstart")):
+        if r.get(a) is not None:
+            j[b] = r[a]
+    if r.get("reset"):   # 日志被重写：新的一轮，旧的进度不算数
+        j["values"], j["prog"], j["hist"] = {}, {}, []
+    vals = j.setdefault("values", {})
+    for b in j.get("bars") or []:
+        v = (r.get("bars") or {}).get(b["id"])
+        if v and any(x is not None for x in v.values()):
+            v.pop("series", None)
+            vals[b["id"]] = v
+    if r.get("prog"):
+        j["prog"] = {**({"metric": j["prog"]["metric"]} if (j.get("prog") or {}).get("metric") else {}), **r["prog"]}
+    alive, sl, end = r.get("alive"), (r.get("slurm") or "").upper(), r.get("exit")
+    quiet = now - max(j.get("mtime") or 0, j.get("started") or now)
+    pct = trk_job_view({**j, "state": "running"}).get("pct")
+    if r.get("done"):
+        st = "done"
+    elif sl:
+        st = "running" if sl in ("RUNNING", "PENDING", "CONFIGURING", "COMPLETING") else "done" if sl.startswith("COMPLETED") else "failed"
+    elif alive is True:
+        st = "running"
+    elif alive is False:   # 退出了：有退出码按退出码；没有就看最后几行有没有报错、进度走没走满；都看不出来只说"已结束"
+        full = pct is not None and ((j.get("prog") or {}).get("cur") or 0) >= ((j.get("prog") or {}).get("total") or 1e18) or (pct or 0) >= .999
+        st = end or ("failed" if r.get("fail") or r.get("err") else "done" if full else "ended")
+    elif r.get("fail"):
+        st = "failed"
+    elif r.get("missing"):
+        st = "waiting" if quiet < 1800 else "ended"
+    else:
+        st = "running" if quiet < 900 else "stalled" if quiet < 6 * 3600 else "ended"
+    j["err"] = (r.get("fail") or r.get("err")) if st == "failed" else None
+    if st in TRK_OVER and j.get("state") not in TRK_OVER:
+        j["finished"] = now
+    elif st in TRK_LIVE:
+        j.pop("finished", None)
+    j["state"] = st
+    if pct is not None and st in TRK_LIVE:
+        h = j.get("hist") or []
+        if h and pct < h[-1][1]:
+            h = []
+        j["hist"] = [x for x in h + [[now, pct]] if now - x[0] < 1800][-40:]
+
+
+def trk_settle(t):
+    """卡片的状态由任务决定；常驻服务只有在没有别的任务时才算数。"""
+    jobs = t.get("jobs") or []
+    work = [j for j in jobs if not j.get("service")] or jobs
+    if not work:
+        return
+    sts = [j.get("state") for j in work]
+    live = [x for x in sts if x in TRK_LIVE]
+    st = ("running" if "running" in live else live[0]) if live else "failed" if "failed" in sts else "done" if all(x == "done" for x in sts) else "ended"
+    if st in TRK_OVER:
+        if t.get("state") not in TRK_OVER or not t.get("finished"):
+            t["finished"] = max([j.get("finished") or 0 for j in work]) or time.time()
+    else:
+        t.pop("finished", None)
+    t["state"] = st
+
+
+def trk_poll(cards, force=False):
+    with trk_poll_lock:
+        by = {}
+        for t in cards:
+            by.setdefault(t["target"], []).append(t)
+        for target, ts in by.items():
+            with trk_lock:
+                jobs = [(t, j) for t in ts for j in t.get("jobs") or [] if (force or j.get("state") in TRK_LIVE) and any(j.get(k) for k in TRK_SRC)]
+            if not jobs:
+                continue
+            try:
+                res = trk_read(target, [j for _, j in jobs])
+            except Exception as e:
+                for t in ts:
+                    t["poll_error"] = str(e)[:200]
+                continue
+            now = time.time()
+            with trk_lock:
+                for t, j in jobs:
+                    if j["id"] in res and (force or j.get("state") in TRK_LIVE):
+                        was = j.get("state")
+                        trk_apply(j, res[j["id"]], now)
+                        if force and was in ("done", "failed") and j["state"] == "ended":
+                            j["state"] = was   # 已经知道的结果不要被"看不出来"盖掉
+                for t in ts:
+                    t.pop("poll_error", None)
+                    t["polled"] = t["updated"] = now
+                    trk_settle(t)
     trk_save()
 
 
 def trk_poller():
+    last = 0
     while True:
-        time.sleep(TRK_POLL)
+        time.sleep(min(TRK_GRACE, 5))
         try:
+            if trk_pending:
+                trk_admit()
             now = time.time()
-            live = [t for t in list(trackers.values()) if t.get("state") in ("running", "stalled", "waiting") and not t.get("paused")
-                    and now - t.get("created", now) < 14 * 86400]
+            if now - last < TRK_POLL:
+                continue
+            last = now
+            live = [t for t in list(trackers.values()) if any(j.get("state") in TRK_LIVE for j in t.get("jobs") or []) and now - t.get("created", now) < 14 * 86400]
             if live:
                 trk_poll(live)
-        except Exception:
-            pass
+            with trk_lock:   # 自动建的卡片结束 7 天后自己清掉
+                old = [i for i, t in trackers.items() if t.get("auto") and t.get("state") in TRK_OVER and now - (t.get("finished") or now) > 7 * 86400
+                       and not any(j.get("state") in TRK_LIVE for j in t.get("jobs") or [])]
+                for i in old:
+                    trackers.pop(i)
+            if old:
+                trk_save()
+        except Exception as e:
+            print("trackers:", repr(e)[:300], file=sys.stderr, flush=True)
 
 
-def track_redesign(t, hint):
-    """重新设计：旧的进度条和采样一直保留，新方案设计成功后才原地替换（失败只提示，不丢东西）。"""
+# ---- 用户自己说想看什么：请助手挑一个模板、填规则
+
+TRK_PROMPT = """You set up a minimal progress display for a background job. Spark polls it every 15 s (read-only: it tails a log file or a
+tmux pane and applies your regular expressions). The display shows ONE main progress and at most ONE number. Keep it that simple.
+
+Pick the main progress from these templates (or null if the output has no progress; then Spark shows "running" and the last line):
+- "fraction": "regex" with 2 groups (current, total), or 1 group plus a fixed "total". Overall progress, e.g. epochs "Epoch 3/10".
+- "percent": "regex" with 1 group = a percentage 0-100.
+- "counter": counts how many lines match "regex" toward a known "total".
+- "stages": ordered phases, "stages": [{{"label": "...", "regex": "..."}}]; a phase is reached once its regex appears in the log.
+The optional number is a "metric" (loss, accuracy, throughput): "regex" with 1 group.
+Regexes are Python `re`, applied to the log with ANSI codes removed and carriage returns turned into newlines; the LAST match wins.
+Do not invent formats that cannot appear in the log.
+
+Answer with ONE JSON object only:
+{{"job": number of the job below this is about (1 if there is only one or none),
+  "title": "short plain name of the job (in {lang})",
+  "source": {{"log": "absolute path of the log file, or null", "tmux": "tmux session name, or null", "pid": process id or null,
+             "match": "a distinctive substring of the job's command line to find its process, or null", "slurm": "job id or null"}},
+  "main": {{"kind": "...", "label": "one or two plain words (in {lang})", "regex": "...", "total": null, "stages": null}} or null,
+  "metric": {{"label": "...", "regex": "..."}} or null,
+  "done": "regex of a line that means the job finished successfully, or null",
+  "fail": "regex of a line that means the job failed, or null"}}
+
+{hint}Working directory: {cwd}
+{jobs}
+{ctx}Files and tmux panes Spark could read now (tails):
+{probe}
+"""
+
+
+def trk_candidates(jobs):
+    paths, tmux = [], []
+    for j in jobs:
+        paths += [j[k] for k in ("log", "out") if j.get(k)]
+        tmux += [j["tmux"]] if j.get("tmux") else []
+        for rx in (r"(?:\d?>>?|\btee(?:\s+-a)?)\s*([~\w./+@-]+)", r"((?:~|/)[\w./+@-]+\.(?:log|out|txt|output|err))\b"):
+            paths += [m.group(1).rstrip(".,;:)'\"") for m in re.finditer(rx, f"{j.get('command')}\n{j.get('output')}")]
+    return [p for p in dict.fromkeys(paths) if p and not p.startswith(("/dev/", "&"))][:8], list(dict.fromkeys(tmux))[:4]
+
+
+def trk_validate(d):
+    if not isinstance(d, dict):
+        raise ValueError("not an object")
+    src = d.get("source") if isinstance(d.get("source"), dict) else {}
+    s = {k: str(src[k])[:300] for k in ("log", "tmux", "match", "slurm") if src.get(k) not in (None, "", "null")}
     try:
-        spec = trk_spec(t, t.get("output") or "", hint, "")
-        old = {(b["kind"], b.get("regex"), str(b.get("stages"))): b["id"] for b in t.get("bars") or []}
-        vals = t.get("values") or {}
-        keep = {}
-        for b in spec["bars"]:  # 没变的进度条保留已采样的历史
-            oid = old.get((b["kind"], b.get("regex"), str(b.get("stages"))))
-            if oid and oid in vals:
-                keep[b["id"]] = vals[oid]
-        t.update(spec)
-        t["values"], t["title"] = keep, spec["title"] or t["title"]
-        if t.get("state") in ("done", "failed", "ended"):
-            t["state"] = "running"
-        t.pop("redesign_error", None)
-        trk_poll([t])
+        s["pid"] = int(src["pid"])
+    except (KeyError, TypeError, ValueError):
+        pass
+    bars = []
+    for b in (d.get("main"), {**d["metric"], "kind": "metric"} if isinstance(d.get("metric"), dict) else None):
+        if not isinstance(b, dict) or b.get("kind") in (None, "alive"):
+            continue
+        k = b["kind"]
+        if k not in TRK_KINDS:
+            raise ValueError(f"unknown kind {k}")
+        x = {"id": f"b{len(bars)}", "kind": k, "label": str(b.get("label") or k)[:24]}
+        if b.get("total") not in (None, "", "null"):
+            x["total"] = float(b["total"])
+        if k == "stages":
+            x["stages"] = [{"label": str(y.get("label") or "")[:40], "regex": str(y.get("regex") or "(?!)")} for y in (b.get("stages") or [])[:12] if isinstance(y, dict)]
+            for y in x["stages"]:
+                re.compile(y["regex"])
+            if not x["stages"]:
+                raise ValueError("stages needs stages")
+        else:
+            if not b.get("regex"):
+                raise ValueError(f"{x['label']} needs a regex")
+            need = 2 if k == "fraction" and not x.get("total") else 0 if k == "counter" else 1
+            if re.compile(b["regex"]).groups < need:
+                raise ValueError(f"regex for {x['label']} needs {need} group(s)")
+            x["regex"] = b["regex"]
+        bars.append(x)
+    out = {"title": str(d.get("title") or "")[:80], "source": s, "bars": bars, "job": d.get("job")}
+    for k in ("done", "fail"):
+        if d.get(k) not in (None, "", "null"):
+            re.compile(d[k])
+            out[k] = str(d[k])
+    return out
+
+
+def trk_design(t, hint, ctx=""):
+    """按用户说的重新设置。一直保留现在的显示，新规则可用才替换；失败只提示。"""
+    try:
+        jobs = t.get("jobs") or []
+        paths, tmux = trk_candidates(jobs + [{"command": hint}])
+        try:
+            probe = hist_json(t["target"], "track-read", input=json.dumps({"probe": {"paths": paths, "tmux": tmux, "cwd": t["cwd"]}}), timeout=60)
+        except Exception:
+            probe = {}
+        pv = [f"--- file {p}: " + ("(does not exist)" if v is None else f"{v['size']} bytes, modified {int(time.time() - v['mtime'])} s ago\n{v['tail']}") for p, v in (probe.get("files") or {}).items()]
+        pv += [f"--- tmux session {n}: " + ("(not found)" if v is None else "\n" + v) for n, v in (probe.get("tmux") or {}).items()]
+        prompt = TRK_PROMPT.format(lang="Simplified Chinese" if t.get("lang") == "zh" else "English", cwd=t["cwd"], hint=f"What the user wants to see: {hint}\n" if hint else "",
+                                   jobs="\n".join(f"Job {i + 1} ({j.get('title')}):\n```\n{j.get('command')}\n```\nTool output:\n```\n{(j.get('output') or '(none)')[-2000:]}\n```" for i, j in enumerate(jobs)),
+                                   ctx=f"What the agent said about it:\n{ctx}\n" if ctx else "", probe="\n".join(pv) or "(none found)")
+        spec = err = None
+        for _ in range(2):
+            reply = llm_once(t["target"], t["engine"], t["acct"], t["cwd"], t.get("_model"),
+                             prompt if not err else prompt + f"\n\nYour previous answer was invalid ({err}). Answer with the JSON object only.", timeout=300)
+            try:
+                spec = trk_validate(parse_json_reply(reply))
+                break
+            except (ValueError, TypeError, KeyError, re.error) as e:
+                err = str(e)[:200]
+        if not spec:
+            raise ValueError(f"the agent's answer could not be used ({err})")
+        with trk_lock:
+            if not jobs:
+                if not spec["source"]:
+                    raise ValueError("could not tell which log or process to follow")
+                jobs = t["jobs"] = [{"id": "j" + uuid.uuid4().hex[:7], "title": spec["title"], "command": "", "cwd": t["cwd"], "state": "running", "started": time.time()}]
+            n = spec["job"] if isinstance(spec["job"], int) and 1 <= spec["job"] <= len(jobs) else 1
+            j = jobs[n - 1]
+            src = spec["source"]
+            if any(j.get(k) for k in ("out", "unit", "docker", "pid", "slurm", "tmux")):   # 已经有可靠的办法知道它在不在跑：只换日志
+                src = {k: v for k, v in src.items() if k == "log"}
+            j.update(**src, bars=spec["bars"], done=spec.get("done"), fail=spec.get("fail"), values={}, hist=[], cursor=None, prog={})
+            j.pop("service", None) if spec["bars"] else None
+            t["pin"] = j["id"]
+            if spec["title"]:
+                t["title"], t["named"] = spec["title"], True
+            t.pop("redesign_error", None)
+            t.pop("error", None)
+            if t["state"] == "designing":
+                t["state"] = "running"
+        trk_poll([t], force=True)
     except Exception as e:
-        t["redesign_error"] = str(e)[:300]
+        if t.get("jobs"):
+            t["redesign_error"] = str(e)[:300]
+        else:
+            t["state"], t["error"], t["finished"] = "failed", str(e)[:300], time.time()
     finally:
         t.pop("redesigning", None)
         t["updated"] = time.time()
         trk_save()
+
+
+def track_start(body):
+    """手动追踪（/track，或还没更新的 app）：已经在追踪的直接返回那张卡片。"""
+    s = sessions.get(body.get("sid") or "")
+    if not s:
+        raise ValueError("open this chat first")
+    cmd, out, tool = str(body.get("command") or "")[:4000], str(body.get("output") or "")[-6000:], str(body.get("tool") or "")[:80]
+    hint = " ".join(str(body.get("hint") or "").split())[:1000]
+    if not cmd.strip() and not hint:
+        raise ValueError("nothing to track")
+    card, now = {**trk_card(s), "lang": "zh" if body.get("lang") == "zh" else "en"}, time.time()
+    trk_muted.discard(card["turn"])
+    with trk_lock:
+        t = next((t for t in trackers.values() if tool and any(j.get("tool") == tool for j in t.get("jobs") or [])), None)
+        if not t and cmd.strip():
+            jobs = next((p["jobs"] for p in trk_pending if tool and any(j.get("tool") == tool for j in p["jobs"])), None)
+            if jobs:
+                trk_pending[:] = [p for p in trk_pending if p["jobs"] is not jobs]
+            else:
+                jobs = trk_find(cmd, out, s.cwd or "~", "", "Output is being written to" in out) or \
+                    [{"command": cmd, "output": out, "cwd": s.cwd, "title": trk_title(cmd) or "Background job", "log": trk_log(cmd, s.cwd or "~", {"HOME": "~"})}]
+                for j in jobs:
+                    j.update(id="j" + uuid.uuid4().hex[:7], tool=tool, state="running", started=now)
+            for j in jobs:
+                j.pop("wait", None)   # 用户点名要看的：是等待循环也照样显示
+            t = trk_join(card, jobs)
+        elif not t:
+            t = {"id": uuid.uuid4().hex[:10], **card, "title": hint[:60], "state": "designing", "created": now, "started": now, "updated": now, "jobs": [], "words": []}
+            trackers[t["id"]] = t
+        if hint and not t.get("redesigning"):
+            t["redesigning"] = True
+            threading.Thread(target=trk_design, args=(t, hint, str(body.get("context") or "")[-3000:]), daemon=True).start()
+        elif not hint:
+            threading.Thread(target=trk_poll, args=([t],), daemon=True).start()
+    trk_save()
+    return trk_public(t)
 
 
 def track_edit(tid, action, body=None):
@@ -5065,22 +5599,21 @@ def track_edit(tid, action, body=None):
     if not t:
         raise ValueError("no such tracker")
     if action == "redesign":
-        if t.get("redesigning") or t.get("state") == "designing":
-            raise ValueError("already designing")
+        if t.get("redesigning"):
+            raise ValueError("already working on it")
         t["redesigning"] = True
         t.pop("redesign_error", None)
-        trk_save()
-        threading.Thread(target=track_redesign, args=(t, str((body or {}).get("hint") or "")[:1000]), daemon=True).start()
+        threading.Thread(target=trk_design, args=(t, str((body or {}).get("hint") or "")[:1000]), daemon=True).start()
         return trk_public(t)
     if action == "remove":
         with trk_lock:
             trackers.pop(tid, None)
+            if t.get("state") in TRK_LIVE and t.get("turn"):
+                trk_muted.add(t["turn"])
         trk_save()
         return {"ok": True}
-    if action == "refresh" and t.get("bars"):
-        if t["state"] in ("done", "failed", "ended"):
-            t["state"] = "running"
-        trk_poll([t])
+    if action == "refresh":
+        trk_poll([t], force=True)
     return trk_public(t)
 
 
@@ -6160,9 +6693,11 @@ def thread_send(body):
 
 
 def _wait_idle(s, timeout=120):
+    """等会话启动完（状态变化会唤醒 cond，不用轮询）。"""
     end = time.time() + timeout
-    while time.time() < end and s.status == "starting":
-        time.sleep(0.3)
+    with s.cond:
+        while s.status == "starting" and time.time() < end:
+            s.cond.wait(min(1, max(0.01, end - time.time())))
 
 
 def run_thread_send(job):
@@ -6507,6 +7042,7 @@ def move_native(target, engine, acct, hid, old, new):
 
 # ---------------------------------------------------------------- HTTP
 
+DATA_URL = re.compile(r"data:[\w.+-]+/[\w.+-]+(;[\w=.+-]+)*;base64,")
 REPLAY_STR_MAX = 16 << 10  # 历史里单个文本（工具输出、diff、文件内容）超过 16 KB 只留首尾；实时推送不受影响
 CODEX_DELTAS = {"item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta",
                 "item/reasoning/summaryPartAdded", "item/commandExecution/outputDelta", "item/fileChange/outputDelta"}
@@ -6539,6 +7075,41 @@ def search_messages(target, q):
         it["cwd"] = short_path(it.get("cwd") or "", home) if it.get("cwd") else it.get("cwd")
     items.sort(key=lambda x: -(x.get("mtime") or 0))
     return {"items": items[:80], "errors": errors}
+
+
+LOCAL_CMDS = {"usage"}  # 和对话无关的 Claude Code 命令：另起一个不留记录的进程跑，不占用、也不写进任何对话
+
+
+def local_cmd(body):
+    target, name = body.get("target") or "local", body.get("cmd")
+    if name not in LOCAL_CMDS:
+        raise ValueError("unknown command")
+    if target != "local":
+        server(target)
+    acct = acct_lookup(body["account"], "claude", target) if body.get("account") else active_acct("claude", target)
+    r = subprocess.run(tool_cmd(target, "claude", "~", ["-p", "--no-session-persistence", "--output-format", "text", "/" + name], acct),
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=90,
+                       env={**os.environ, "PATH": LOCAL_PATH, "TERM": "dumb"})
+    return {"ok": True, "text": local_out(r.returncode, r.stdout, r.stderr)}
+
+
+def local_out(code, stdout, stderr):
+    """命令的输出；失败时抛出真正的原因：启动器报的 spark_error，其次 stderr（去掉 bash -i 没有终端时的固定提示），再次 stdout。"""
+    out, err = [], ""
+    for l in stdout.splitlines():
+        if l.startswith('{"type":"spark_'):
+            try:
+                m = json.loads(l)
+            except ValueError:
+                m = {}
+            err = m.get("message") or err if m.get("type") == "spark_error" else err
+        else:
+            out.append(l)
+    out = "\n".join(out).strip()
+    if code or not out or err:
+        noise = "\n".join(l for l in stderr.splitlines() if "job control" not in l and "process group" not in l and l.strip() != "exit").strip()
+        raise RuntimeError(err or noise[-400:] or out[-400:] or f"exit {code}")
+    return out
 
 
 def agent_config(target, cwd, path=None, op=None, content=None):
@@ -6686,24 +7257,51 @@ def sched_loop():
         time.sleep(20)
 
 
-def _clip(v, key=""):
+def _img_mime(d):
+    """带内嵌 base64 图片的字典（Claude 的 source、ACP / MCP 的图片块）-> mime；不是图片返回 None。"""
+    m = d.get("media_type") or d.get("mimeType")
+    return m if m in IMG_MIME and isinstance(d.get("data"), str) else None
+
+
+def _img_key(data):
+    return f"{zlib.crc32(data.encode()):08x}{len(data):x}"
+
+
+def find_image(v, key):
+    """在一个事件里按 _img_key 找图片 -> (mime, base64)；没有返回 None。"""
+    if isinstance(v, dict):
+        m = _img_mime(v)
+        if m and _img_key(v["data"]) == key:
+            return m, v["data"]
+        v = list(v.values())
+    if isinstance(v, list):
+        return next((r for r in (find_image(x, key) for x in v if isinstance(x, (dict, list))) if r), None)
+    return None
+
+
+def _clip(v, key="", img=""):
+    """img：这个事件的取图地址前缀。历史里的图片不内嵌（截图多的对话会有上百 MB），换成 spark_img 地址，页面显示到时再取。"""
     if isinstance(v, str):
         if key in DROP_KEYS and len(v) > 256:
             return ""
-        if v.startswith("data:") or key == "data":  # 图片：不截断（截断就坏了）；很大的重放时不发（页面显示 [image]）
-            return "" if len(v) > 1_500_000 else v
+        if len(v) > 2048 and DATA_URL.match(v):
+            return ""
         if len(v) <= REPLAY_STR_MAX:
             return v
         head, tail = v[:REPLAY_STR_MAX * 2 // 3], v[-REPLAY_STR_MAX // 3:]
         return f"{head}\n\n… [{len(v) - len(head) - len(tail):,} characters omitted when reloading this chat] …\n\n{tail}"
     if isinstance(v, dict):
-        return {k: _clip(x, k) for k, x in v.items()}
+        blob = isinstance(v.get("media_type") or v.get("mimeType"), str)  # 只有带类型的 data 才是内嵌文件；别的 data（工具参数、curl 输出）是普通文字
+        out = {k: "" if blob and k == "data" and isinstance(x, str) and len(x) > 2048 else _clip(x, k, img) for k, x in v.items()}
+        if img and _img_mime(v) and len(v["data"]) > 2048:
+            out["spark_img"] = img + _img_key(v["data"])
+        return out
     if isinstance(v, list):
-        return [_clip(x, key) for x in v]
+        return [_clip(x, key, img) for x in v]
     return v
 
 
-def compact_replay(events, start, engine):
+def compact_replay(events, start, engine, sid=""):
     """重放历史时省掉浏览器不需要的部分，返回 [(原序号, 事件)]。
     Claude：已结束且已有完整 assistant 消息的那条消息，其 stream_event 增量全部省略（完整消息能重建同样的块）；
     Codex：已完成条目的增量省略（item/completed 里有全文），turn/diff/updated 只留最后一个（页面只用最新的）。"""
@@ -6764,7 +7362,7 @@ def compact_replay(events, start, engine):
                 last_diff = k
             elif e.get("type") == "spark_reset":
                 pending = {}
-    return [(start + k, _clip(e)) for k, e in enumerate(events) if k not in drop]
+    return [(start + k, _clip(e, img=f"/agents/api/sessions/{sid}/img/{start + k}/" if sid else "")) for k, e in enumerate(events) if k not in drop]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -6874,6 +7472,19 @@ class Handler(BaseHTTPRequestHandler):
                     evs = list(s.events)
                 cut = max((k for k, e in enumerate(evs) if e.get("type") == "spark_reset"), default=0)
                 self._json(evs[cut:])
+            elif m := re.fullmatch(r"/agents/api/sessions/(\w+)/img/(\d+)/(\w+)", p):  # 历史里的图片（见 _clip）
+                s, k = sessions.get(m.group(1)), int(m.group(2))
+                hit = find_image(s.events[k], m.group(3)) if s and k < len(s.events) else None
+                if not hit:
+                    return self._json({"error": "no such image"}, 404)
+                body = base64.b64decode(hit[1])
+                self.send_response(200)
+                self.send_header("Content-Type", hit[0])
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "private, max-age=86400, immutable")  # 地址里有内容校验，不会变
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(body)
             elif m := re.fullmatch(r"/agents/api/sessions/(\w+)/events", p):
                 self.stream(m.group(1), int(q.get("since", "0")))
             else:
@@ -6920,7 +7531,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             send(f"event: hello\ndata: {json.dumps({**s.summary(), 'n': n, 'since': i})}\n\n")
             if backlog:  # 历史一次发完：跳过可由完整消息重建的流式增量，超长输出截断
-                out, buf = compact_replay(backlog, i, s.engine), []
+                out, buf = compact_replay(backlog, i, s.engine, sid), []
                 for k, e in out:
                     buf.append(f"id: {k + 1}\ndata: {json.dumps(e)}\n\n")
                     if len(buf) >= 500:
@@ -6953,6 +7564,25 @@ class Handler(BaseHTTPRequestHandler):
     def _gone(sid, s):
         return sessions.get(sid) is not s or getattr(s, "closed", False)
 
+    @staticmethod
+    def _send_msg(s, text, body):
+        images = [x for x in body.get("images") or [] if isinstance(x, str) and x.startswith(("/", "~"))][:10]
+        if body.get("queue") and s.status in ("running", "waiting"):  # 排队：这一轮结束后再发
+            return {"queued": s.enqueue(text, images)}
+        _wait_idle(s, 180)  # 还在后台启动：等它好了再发
+        if s.status in ("disconnected", "error") and s.native_id:
+            s.revive()  # 断开了：先自动重连再发
+        if s.status in ("starting", "disconnected", "error"):
+            raise ValueError(s.error or "this session could not be started")
+        try:
+            s.send(text, images=images)
+        except ValueError as e:  # 发送时才发现进程已断开：重连一次再发
+            if "disconnected" not in str(e):
+                raise
+            s.revive()
+            s.send(text, images=images)
+        return {}
+
     def do_POST(self):
         if not self._host_ok():
             return
@@ -6972,6 +7602,8 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/agents/api/git":
                 return self._json(git_call(body.get("target") or "local", body.get("cwd") or "~", body.get("op"),
                                            **{k: body[k] for k in ("files", "message", "all", "force", "delete_branch") if k in body}))
+            if p == "/agents/api/localcmd":
+                return self._json(local_cmd(body))
             if p == "/agents/api/schedules":
                 return self._json(sched_edit(body))
             if p == "/agents/api/config/file":
@@ -7044,23 +7676,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "item": hit})
             elif m.group(2) == "send":
                 text = (body.get("text") or "").strip()
-                images = [x for x in body.get("images") or [] if isinstance(x, str) and x.startswith(("/", "~"))][:10]
                 if not text:
                     raise ValueError("empty message")
-                if body.get("queue") and s.status in ("running", "waiting"):  # 排队：这一轮结束后再发
-                    return self._json({"ok": True, "queued": s.enqueue(text, images), "session": s.summary()})
-                _wait_idle(s, 180)  # 还在后台启动：等它好了再发
-                if s.status in ("disconnected", "error") and s.native_id:
-                    s.revive()  # 断开了：先自动重连再发
-                if s.status in ("disconnected", "error"):
-                    raise ValueError(s.error or "this session could not be started")
+                cid = str(body.get("cid") or "")[:40]
+                if cid:
+                    with s.cond:
+                        while s.sent.get(cid) == "busy":  # 重试时上一次还没处理完：等它的结果
+                            s.cond.wait(1)
+                        if s.sent.get(cid) == "ok":
+                            return self._json({"ok": True, "dup": True, "n": len(s.events), "session": s.summary()})
+                        s.sent[cid] = "busy"
+                        for k in [k for k, v in s.sent.items() if v == "ok"][:-200]:
+                            del s.sent[k]
+                ok = False
                 try:
-                    s.send(text, images=images)
-                except ValueError as e:  # 发送时才发现进程已断开：重连一次再发
-                    if "disconnected" not in str(e):
-                        raise
-                    s.revive()
-                    s.send(text, images=images)
+                    r = self._send_msg(s, text, body)
+                    ok = True
+                finally:
+                    if cid:
+                        with s.cond:
+                            if ok:
+                                s.sent[cid] = "ok"
+                            else:
+                                s.sent.pop(cid, None)
+                            s.cond.notify_all()
+                return self._json({"ok": True, **r, "n": len(s.events), "session": s.summary()})
             elif m.group(2) == "control":
                 res = s.control(body)
                 if isinstance(res, dict):

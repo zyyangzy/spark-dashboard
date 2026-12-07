@@ -58,3 +58,24 @@ http://:11000 {
 		}
 	}
 }
+
+# 转发的网页（spark_ports.py）：https://<这台机器>.ts.net:<端口>/ -> localhost:<端口>
+# Host / Origin 改成 localhost：很多开发服务器只认本机地址
+http://:11006 {
+	bind 127.0.0.1
+	@fwd header_regexp f Host ^[\w.-]+\.ts\.net:(\d+)$
+	handle @fwd {
+		reverse_proxy localhost:{re.f.1} {
+			header_up Host {upstream_hostport}
+			header_up Origin "^https://[^/]+" "http://localhost:{re.f.1}"
+			header_down Location "^http://(localhost|127\.0\.0\.1|0\.0\.0\.0):\d+" ""
+			flush_interval -1
+		}
+	}
+	handle {
+		respond 404
+	}
+	handle_errors {
+		respond "Nothing is answering on this port right now. The page may have been stopped." 502
+	}
+}

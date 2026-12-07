@@ -32,7 +32,7 @@ SERVICES = {"webui": ("127.0.0.1", 8080), "opencode": ("127.0.0.1", 4096)}  # �
 KEEP_HOST_PREFIX = ("/code", "/term")  # 这些应用按 Host 生成地址：原样保留访问者的 Host / Origin
 
 FULL_ONLY_PREFIX = ("/term", "/agents", "/jupyter", "/code", "/open/")
-FULL_ONLY_GET = {"/api/opencode", "/api/agents", "/api/agents/file"}               # 含密码 / 本机路径
+FULL_ONLY_GET = {"/api/opencode", "/api/agents", "/api/agents/file", "/api/ports", "/api/ports/links", "/api/files"}               # 含密码 / 本机路径
 MANAGE_GET = {"/api/docker/logs", "/api/remote/logs"}           # 日志可能含敏感内容
 MANAGE_POST = {"/api/vllm/deploy", "/api/vllm/deploy-cancel", "/api/vllm/redeploy", "/api/vllm/recipe", "/api/vllm/pull-image", "/api/tf/deploy", "/api/tf/prepare",
                "/api/ollama/pull", "/api/ollama/load", "/api/ollama/unload", "/api/ollama/delete",

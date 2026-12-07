@@ -8,7 +8,7 @@ dashboard.
 
 | Area | Native | Notes |
 | --- | --- | --- |
-| Overview | ✓ | Same layout as the web page: GPU · CPU · Memory · Storage; Network · Services + GPU processes · Quick actions; Remote GPUs; running models and containers |
+| Overview | ✓ | Same layout as the web page: GPU · CPU · Memory · Storage; Network · Services + GPU processes · Quick actions; Remote GPUs; ports (running models included) and containers |
 | Models | ✓ | Ollama / vLLM / TensorFold, Hugging Face, downloads, local and remote deploy |
 | Docker | ✓ | Containers / Images / Volumes, logs, run, pull |
 | Agents | ✓ | Claude Code, Codex, opencode, Antigravity; conversation list, streaming, permissions, folder picker, accounts and usage |

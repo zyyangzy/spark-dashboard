@@ -375,6 +375,11 @@
   ul.rows li { border-top: 0; position: relative; min-height: 44px; padding: 9px 0; }
   ul.rows li + li::before { content: ""; position: absolute; top: 0; left: 0; right: 0; border-top: .5px solid var(--line-strong); }
   .proc b { font-weight: 500; }
+  .ports .pn { display: flex; align-items: center; gap: 8px; max-width: 100%; } .ports .pn b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; } .ports .pn .chip { flex: none; margin: 0; }
+  .ports .proc { flex: 1; } .ports .proc small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; } .ports .pa { flex: none; display: flex; align-items: center; gap: 6px; } .ports .ib { width: 28px; padding: 0; justify-content: center; } .ports .ib .i { margin: 0; }
+  .ports .psys button { margin-left: -11px; gap: 6px; color: var(--muted); } .ports .psys .chev { width: 11px; height: 11px; transition: transform .2s; } .ports .psys .chev.open { transform: rotate(90deg); }
+  .pmenu { position: fixed; z-index: 80; min-width: 170px; padding: 5px; border-radius: 12px; background: var(--elev); box-shadow: var(--shadow-pop); } .pmenu button { display: block; width: 100%; min-height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; } .pmenu button:is(:hover, :focus-visible) { background: var(--fill); outline: none; } .pmenu .bad { color: var(--bad); }
+  .pform { padding: 22px 24px 20px; } .pform h3 { margin: 0 0 6px; font-size: 17px; font-weight: 600; } .pform p { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.5; } .pform label { display: flex; align-items: center; gap: 12px; margin: 10px 0; font-size: 13px; } .pform label span { width: 64px; } .pform label > :last-child { flex: 1; min-width: 0; } .pfa { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
   ul.rows li > span.proc { display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
   .proc b, .proc small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .proc small { font-size: 12px; }
@@ -971,6 +976,9 @@
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
   <symbol id="i-nav" viewBox="0 0 24 24"><path d="M4.5 9h15M4.5 15h9"/></symbol>
+  <symbol id="i-port" viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6.5A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5h2"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5.500" cy="12" r="1.600"/><circle cx="12" cy="12" r="1.600"/><circle cx="18.500" cy="12" r="1.600"/></g></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-term" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12 17h7"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
@@ -1069,10 +1077,10 @@
   </div>
 
   <div class="row c2">
-    <div class="card">
-      <div class="card-h"><h2><svg class="i"><use href="#i-brain"/></svg><span data-i18n="activeModels"></span></h2><span class="grow"></span>
-        <button class="b sm ghost" onclick="showTab('models')" data-i18n="manage"></button></div>
-      <ul class="rows" id="ov-models"></ul>
+    <div class="card owner-full">
+      <div class="card-h"><h2><svg class="i"><use href="#i-port"/></svg><span data-i18n="ports"></span></h2><span class="grow"></span>
+        <button class="b sm ghost owner-full" onclick="portAdd()" data-i18n="portAdd"></button></div>
+      <ul class="rows ports" id="ov-ports"></ul>
     </div>
     <div class="card">
       <div class="card-h"><h2><svg class="i"><use href="#i-box"/></svg><span data-i18n="runningCtrs"></span></h2><span class="grow"></span>
@@ -1457,7 +1465,7 @@
 const I18N = {
   en: {
     overview: "Overview", memOther: "Other apps", deployShort: "Deploy…", tsOnS: "Reachable by Tailscale IP or name", tsSshS: "SSH in with a Tailscale identity", tsAdvExitS: "Route other devices' internet here", tsShieldsS: "Block incoming connections", tsServeS: "Dashboard and WebUI on the tailnet", qDesktopOn: "GNOME desktop", qDesktopOff: "Console only", qScreenOn: "Follows the lid", qScreenOff: "Always off", qBoostOn: "{0} W · {1} °C", qBoostOff: "Firmware default", qBoostHot: "Paused · {0} °C", qBoostNA: "Service not running", qShare: "Temporary public link", loadTip: "Load average over 1 / 5 / 15 minutes", tsOnlineS: "{0}/{1} online", models: "Models", memory: "Memory", unified: "CPU + GPU shared", storage: "Storage", network: "Network",
-    services: "Services", quick: "Quick Actions", gpuProcs: "GPU Processes", activeModels: "Running Models", runningCtrs: "Running Containers",
+    services: "Services", quick: "Quick Actions", gpuProcs: "GPU Processes", ports: "Ports", portAdd: "Forward a Port…", portFwd: "Forward", portOpen: "Open", portCopy: "Copy Link", portStop: "Stop Forwarding", portEnd: "End Process…", portEndCt: "Stop Container…", portMore: "More", portSys: "System & Background", portNone: "Nothing is using a port", portDown: "Not running", portLocal: "This Spark", portOff: "{0} can’t be reached", portBusy: "Forwarding…", portEndQ: "End “{0}”?\n\nIt’s using port {1} on {2}. Unsaved work in it will be lost.", portEndC: "Stop the container “{0}”?\n\nIt’s using port {1} on {2}.", portEnded: "Port {0} is free", portStopped: "Stopped forwarding port {0}", portCopied: "Link copied", portNum: "Port", portOn: "Device", portSub: "Get an https link that opens on any device signed in to your Tailscale network.", runningCtrs: "Running Containers",
     manage: "Manage", open: "Open", downloads: "Downloads", installedOllama: "Installed Models", refresh: "Refresh",
     model: "Model", params: "Params", quant: "Quant", size: "Size", status: "Status", searchOllama: "Search ollama.com",
     searchOllamaPh: "Search models, e.g. qwen, llama, gemma, deepseek…", loadMore: "Load More",
@@ -1644,7 +1652,7 @@ const I18N = {
   },
   zh: {
     overview: "概览", memOther: "其他程序", deployShort: "部署…", tsOnS: "可用 Tailscale IP 或名字访问", tsSshS: "用 Tailscale 身份免密码 SSH", tsAdvExitS: "让其他设备经这里上网", tsShieldsS: "阻止设备连入", tsServeS: "在私有网络中打开面板和 WebUI", qDesktopOn: "GNOME 桌面", qDesktopOff: "仅命令行", qScreenOn: "随合盖开关", qScreenOff: "始终关闭", qBoostOn: "{0} W · {1} °C", qBoostOff: "固件默认", qBoostHot: "已暂停 · {0} °C", qBoostNA: "服务未运行", qShare: "临时公网链接", loadTip: "1 / 5 / 15 分钟平均负载", tsOnlineS: "{0}/{1} 在线", models: "模型", memory: "内存", unified: "CPU + GPU 共享", storage: "存储", network: "网络",
-    services: "服务", quick: "快捷操作", gpuProcs: "GPU 进程", activeModels: "运行中的模型", runningCtrs: "运行中的容器",
+    services: "服务", quick: "快捷操作", gpuProcs: "GPU 进程", ports: "端口", portAdd: "转发端口…", portFwd: "转发", portOpen: "打开", portCopy: "拷贝链接", portStop: "停止转发", portEnd: "结束进程…", portEndCt: "停止容器…", portMore: "更多", portSys: "系统和后台", portNone: "没有程序占用端口", portDown: "已停止", portLocal: "这台 Spark", portOff: "连不上 {0}", portBusy: "正在转发…", portEndQ: "结束“{0}”？\n\n它占用着{2}的端口 {1}，没保存的内容会丢失。", portEndC: "停止容器“{0}”？\n\n它占用着{2}的端口 {1}。", portEnded: "端口 {0} 已释放", portStopped: "已停止转发端口 {0}", portCopied: "已拷贝链接", portNum: "端口", portOn: "设备", portSub: "生成一个 https 链接，登录了你的 Tailscale 网络的设备都能直接打开。", runningCtrs: "运行中的容器",
     manage: "管理", open: "打开", downloads: "下载任务", installedOllama: "已下载的模型", refresh: "刷新",
     model: "模型", params: "参数量", quant: "量化", size: "大小", status: "状态", searchOllama: "搜索 ollama.com",
     searchOllamaPh: "搜索模型，如 qwen、llama、gemma、deepseek…", loadMore: "加载更多",
@@ -2326,15 +2334,61 @@ function rerender() {
     </div>`);
   put("quick-note", ctl ? "" : `${t("needControl")} <code>~/.local/share/spark/install-power-control.sh</code>`);
 
-  // 运行中的模型（Ollama + vLLM）
-  put("ov-models", rowsOr([
-    ...s.models_loaded.map(x => `<li><span><i class="dot on"></i>${esc(x.name)}<span class="chip">Ollama</span></span><span class="muted small">${gib(x.size)}</span></li>`),
-    ...s.vllm.map(x => `<li><span title="${esc(x.model)}"><i class="dot on"></i>${esc(baseName(x.model))}<span class="chip a">${x.engine === "tensorfold" ? "TensorFold" : "vLLM"}</span></span><span>${portLinks(x.ports)}</span></li>`),
-    ...remoteData.filter(r => r.ready).map(r => `<li><span title="${esc(r.model)}"><i class="dot on"></i>${esc(baseName(r.model))}<span class="chip a">${r.engine === "vllm" ? "vLLM" : "Ollama"}</span><span class="chip" style="color:var(--mine)">@ ${esc(r.server)}</span></span><span>${portLinks([r.lport])}</span></li>`),
-  ], t("noModels")));
+  loadPorts();
   const running = s.containers.filter(c => c.state === "running");
   const OVN = 12;  // 总览只列前 12 个，剩下的给个数（完整列表在容器页）
   put("ov-containers", rowsOr(running.slice(0, OVN).map(c => `<li><span title="${esc(c.name)} · ${esc(c.image)}"><i class="dot on"></i>${esc(c.name)}</span><span>${portLinks(c.ports)}</span></li>`).concat(running.length > OVN ? [`<li class="muted small">${esc(lang === "zh" ? `还有 ${running.length - OVN} 个` : `${running.length - OVN} more`)}</li>`] : []), t("noCtrs")));
+}
+
+// ---------- 端口：谁占用着哪个端口、哪些已经有 https 链接；模型也在里面（spark_ports.py）
+const PT = { d: null, t: 0, sys: false, wait: new Set() };
+async function loadPorts(force) {
+  if (document.body.matches(".shared:not(.sh-full)") || !force && (PT.busy || document.hidden || Date.now() - PT.t < 15000)) return;
+  PT.busy = true;
+  try { const d = await api("/api/ports" + (force ? "?refresh=1" : "")); PT.d = d; PT.err = null; } catch (e) { PT.err = e.message; }
+  PT.busy = false; PT.t = Date.now(); drawPorts();
+}
+const portSrv = n => n === "local" ? t("portLocal") : n;
+function drawPorts() {
+  const d = PT.d; if (!d) return put("ov-ports", `<li class="empty">${esc(PT.err || "…")}</li>`);
+  const row = (p, i) => {
+    const k = p.server + ":" + p.port, w = PT.wait.has(k), ib = (a, ic, l) => `<button class="b sm ib" onclick="${a}" title="${l}" aria-label="${esc(l + " · " + p.title)}">${icon(ic)}</button>`;
+    return `<li><span class="proc" title="${esc([p.cmd, p.cwd].filter(Boolean).join("\n"))}"><span class="pn"><b>${esc(p.title)}</b>${p.engine ? `<span class="chip a">${esc(p.engine)}</span>` : ""}</span>` +
+      `<small>${p.port} · ${esc(portSrv(p.server))}${p.down && !p.unknown ? " · " + t("portDown") : ""}</small></span><span class="pa">` +
+      (w ? `<small class="muted">${t("portBusy")}</small>` : p.url ? `<a class="b sm" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(p.url)}">${t("portOpen")}</a>${ib(`portCopy(${i})`, "link", t("portCopy"))}` : p.can_forward && !p.minor ? `<button class="b sm owner-full" onclick="portFwd(${i})">${t("portFwd")}</button>` : "") +
+      (p.forwarded || p.can_end || p.can_forward && p.minor ? ib(`portMenu(event,${i})`, "dots", t("portMore")) : "") + `</span></li>`;
+  };
+  const all = d.ports.map((p, i) => [p, row(p, i)]), main = all.filter(([p]) => !p.minor), sys = all.filter(([p]) => p.minor);
+  put("ov-ports", (main.length ? main.map(x => x[1]).join("") : `<li class="empty">${t("portNone")}</li>`) + Object.keys(d.errors || {}).map(n => `<li class="muted small" title="${esc(d.errors[n])}">${esc(t("portOff", n))}</li>`).join("") +
+    (sys.length ? `<li class="psys"><button class="b sm ghost" aria-expanded="${PT.sys}" onclick="PT.sys=!PT.sys;drawPorts()">${icon("chev", "i chev" + (PT.sys ? " open" : ""))}${t("portSys")}<span class="muted">${sys.length}</span></button></li>` + (PT.sys ? sys.map(x => x[1]).join("") : "") : ""));
+}
+function portCopy(i) { navigator.clipboard.writeText(PT.d.ports[i].url).then(() => toast(t("portCopied")), e => toast(e.message)); }
+async function portRun(server, port) {
+  const k = server + ":" + port; PT.wait.add(k); drawPorts();
+  try { const r = await api("/api/ports/forward", { server, port }); navigator.clipboard?.writeText(r.url).then(() => toast(t("portCopied") + " · " + r.url, 5000), () => toast(r.url, 5000)); return true; }
+  catch (e) { toast(t("error") + e.message, 6000); } finally { PT.wait.delete(k); await loadPorts(true); }
+}
+const portFwd = i => portRun(PT.d.ports[i].server, PT.d.ports[i].port);
+function portMenu(ev, i) {
+  ev.stopPropagation(); const btn = ev.currentTarget, p = PT.d.ports[i], open = document.querySelector(".pmenu"); open?._x(); if (open?._b === btn) return;
+  const m = document.createElement("div"); m.className = "pmenu"; m.setAttribute("role", "menu"); m._b = btn;
+  const it = [...(p.can_forward && p.minor ? [[t("portFwd"), () => portFwd(i)]] : []),
+    ...(p.forwarded ? [[t("portStop"), () => act("/api/ports/unforward", { server: p.server, port: p.port }, t("portStopped", p.port), () => loadPorts(true))]] : []),
+    ...(p.can_end ? [[t(p.container ? "portEndCt" : "portEnd"), () => act("/api/ports/end", { server: p.server, port: p.port, pid: p.pid }, t("portEnded", p.port), () => loadPorts(true), t(p.container ? "portEndC" : "portEndQ", p.container || p.title, p.port, portSrv(p.server))), 1]] : [])];
+  it.forEach(([l, f, bad]) => { const b = document.createElement("button"); b.textContent = l; b.setAttribute("role", "menuitem"); if (bad) b.className = "bad"; b.onclick = () => { m._x(); f(); }; m.appendChild(b); });
+  const away = e => { if (!m.contains(e.target)) m._x(); }, key = e => { const bs = [...m.children], n = bs.indexOf(document.activeElement); if (e.key === "Escape") { m._x(); btn.focus(); } else if (e.key === "ArrowDown") bs[(n + 1) % bs.length].focus(); else if (e.key === "ArrowUp") bs[(n - 1 + bs.length) % bs.length].focus(); else return; e.preventDefault(); };
+  m._x = () => { m.remove(); removeEventListener("click", away); removeEventListener("keydown", key); removeEventListener("scroll", m._x, true); };
+  document.body.appendChild(m); const r = btn.getBoundingClientRect();
+  m.style.left = Math.max(8, r.right - m.offsetWidth) + "px"; m.style.top = (r.bottom + 6 + m.offsetHeight > innerHeight ? r.top - 6 - m.offsetHeight : r.bottom + 6) + "px";
+  addEventListener("click", away); addEventListener("keydown", key); addEventListener("scroll", m._x, true); m.firstChild.focus({ preventScroll: true });
+}
+function portAdd() {
+  const g = document.createElement("dialog"); g.className = "narrow";
+  g.innerHTML = `<form method="dialog" class="pform"><h3>${t("portAdd").replace("…", "")}</h3><p>${t("portSub")}</p><label><span>${t("portOn")}</span><select>${(PT.d?.servers || ["local"]).map(n => `<option value="${esc(n)}">${esc(portSrv(n))}</option>`).join("")}</select></label>` +
+    `<label><span>${t("portNum")}</span><input type="number" min="1" max="65535" required inputmode="numeric" placeholder="8000"></label><div class="pfa"><button type="button" class="b" value="x">${t("cancel")}</button><button class="b primary">${t("portFwd")}</button></div></form>`;
+  document.body.appendChild(g); g.onclose = () => g.remove(); g.querySelector("[value=x]").onclick = () => g.close();
+  g.querySelector("form").onsubmit = async e => { e.preventDefault(); const b = g.querySelector(".primary"); b.disabled = true; b.textContent = t("portBusy"); if (await portRun(g.querySelector("select").value, +g.querySelector("input").value)) g.close(); else { b.disabled = false; b.textContent = t("portFwd"); } };
+  g.showModal(); g.querySelector("input").focus();
 }
 
 async function killGpu(pid, name, container) {
@@ -3513,7 +3567,7 @@ function agentsShow() {
   const pg = $("page-agents");
   if (pg.querySelector("iframe")) return;
   const f = document.createElement("iframe");
-  f.src = "/agents/?embed=1"; f.title = "Spark Agents";
+  f.src = "/agents/?embed=1"; f.setAttribute("aria-label", "Spark Agents");  // 不用 title：鼠标停着会弹出提示
   f.allow = "clipboard-read; clipboard-write";
   pg.appendChild(f);
 }

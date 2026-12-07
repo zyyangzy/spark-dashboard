@@ -6,8 +6,10 @@ import base64, tempfile, urllib.parse, urllib.request, uuid, xml.etree.ElementTr
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote, urlencode
 
-HOST, PORT = "127.0.0.1", 11010
+HOST, PORT = "127.0.0.1", int(os.environ.get("SPARK_PORT") or 11010)
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE) if HERE not in sys.path else None
+import spark_files, spark_ports  # noqa: E402  文件管理 / 端口与转发
 HOME = os.path.expanduser("~")
 CONF = os.path.join(HOME, ".config/spark")
 TOKEN_FILE = os.path.join(CONF, "jupyter_token")
@@ -3698,26 +3700,63 @@ def agent_file(h, q):
     name = (os.path.basename(p.rstrip("/")) or "download") + (".tar.gz" if kind == "dir" else "")
     if q.get("check") == "1":
         return h._json({"name": name, "size": size, "dir": kind == "dir", "path": p})
+    if inline and kind == "file" and name.lower().endswith(spark_files.OFFICE):  # PPT / Word / Excel：转成 PDF 再看
+        def fetch(dst):
+            with open(dst, "wb") as f:
+                if cmd is None:
+                    with open(p, "rb") as g:
+                        shutil.copyfileobj(g, f, 1 << 20)
+                elif subprocess.run(cmd, stdout=f, stderr=subprocess.DEVNULL, timeout=600).returncode:
+                    raise RuntimeError(f"could not read the file from {target}")
+        try:
+            mt = os.path.getmtime(p) if cmd is None else subprocess.run(ssh_cmd(srv, f"stat -c %Y -- {shlex.quote(p)}"), capture_output=True, text=True, timeout=30).stdout.strip()
+            pdf = spark_files.office_pdf(name, size, mt, f"{target}:{p}", fetch)
+        except Exception as e:
+            return h._json({"error": str(e)[:300]}, 500)
+        p, cmd, size, name = pdf, None, os.path.getsize(pdf), os.path.splitext(name)[0] + ".pdf"
     ctype = "application/gzip" if kind == "dir" else "application/octet-stream"
     if inline and kind == "file":
         import mimetypes
         ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/json", "application/xml", "application/javascript"):
             ctype = "text/plain; charset=utf-8"  # 文本一律按纯文本显示，不在本站执行 HTML/JS
-    h.send_response(200)
+    # 视频拖动进度 / Safari 播放要按段取（Range）
+    start, stop = 0, None
+    rg = re.fullmatch(r"bytes=(\d*)-(\d*)", h.headers.get("Range") or "") if size else None
+    if rg and (rg.group(1) or rg.group(2)):
+        start = int(rg.group(1)) if rg.group(1) else max(0, size - int(rg.group(2)))
+        stop = min(size, int(rg.group(2)) + 1) if rg.group(1) and rg.group(2) else size
+        if start >= size or stop <= start:
+            h.send_response(416)
+            h.send_header("Content-Range", f"bytes */{size}")
+            h.send_header("Content-Length", "0")
+            h.end_headers()
+            return
+        if cmd is not None:
+            cmd = ssh_cmd(srv, f"tail -c +{start + 1} -- {shlex.quote(p)} | head -c {stop - start}")
+    h.send_response(206 if stop is not None else 200)
+    if stop is not None:
+        h.send_header("Content-Range", f"bytes {start}-{stop - 1}/{size}")
+    if size is not None:
+        h.send_header("Accept-Ranges", "bytes")
     h.send_header("Content-Type", ctype)
     h.send_header("Content-Disposition", f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(name)}")
     h.send_header("X-Content-Type-Options", "nosniff")
-    h.send_header("Content-Security-Policy", "sandbox")
+    if ctype != "application/pdf":  # 浏览器自带的 PDF 阅读器在 sandbox 里打不开
+        h.send_header("Content-Security-Policy", "sandbox")
     h.send_header("Cache-Control", "no-store")
     if size is not None:
-        h.send_header("Content-Length", str(size))
+        h.send_header("Content-Length", str(size if stop is None else stop - start))
     h.end_headers()
     proc = None
     try:
         if cmd is None:
             with open(p, "rb") as f:
-                shutil.copyfileobj(f, h.wfile, 1 << 20)
+                f.seek(start)
+                left = (size if stop is None else stop) - start
+                while left > 0 and (b := f.read(min(left, 1 << 20))):
+                    h.wfile.write(b)
+                    left -= len(b)
         else:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             shutil.copyfileobj(proc.stdout, h.wfile, 1 << 20)
@@ -3727,6 +3766,35 @@ def agent_file(h, q):
         if proc:
             proc.kill()
             proc.wait()
+
+
+def files_op(b):
+    def ssh(target, cmd):
+        return ssh_cmd(server_by_name(target), cmd)
+    return spark_files.run(b.get("target") or "local", {k: v for k, v in b.items() if k != "target"}, ssh)
+
+
+def port_models():
+    """本机哪些端口上是模型：{端口: {model, engine, container}}。"""
+    out = {}
+    for c in containers():
+        if is_model_container(c) and c["state"] == "running" and model_port(c):
+            m = c["labels"].get("spark.model") or c["name"]
+            out[model_port(c)] = {"model": m.rstrip("/").split("/")[-1], "engine": "TensorFold" if c["labels"].get("spark.engine") == "tensorfold" else "vLLM", "container": c["name"]}
+    ps = (try_ollama("/api/ps") or {}).get("models") or []
+    if ps:
+        out[11434] = {"model": ", ".join(m["name"] for m in ps), "engine": "Ollama", "container": None}
+    return out
+
+
+def port_remote_models():
+    return {(r["server"], r["rport"]): {"model": (r.get("model") or "").rstrip("/").split("/")[-1], "engine": "vLLM" if r["engine"] == "vllm" else "Ollama", "lport": r["lport"]}
+            for r in remote_deployments_view() if r.get("ready")}
+
+
+def ports_setup():
+    spark_ports.setup(conf=CONF, servers=servers, ssh_cmd=ssh_cmd, env=USER_ENV, containers=containers, models=port_models, remote_models=port_remote_models,
+                      stop_container=lambda cid: docker("POST", f"/containers/{cid}/stop?t=30", timeout=60))
 
 
 # ---------- Spark Agents 拖拽上传：文件临时放到会话所在机器，24 小时后自动删除 ----------
@@ -3756,6 +3824,22 @@ def _upload_name(raw):
     return name if name not in ("", ".", "..") else "file"
 
 
+def _upload_pipe(p, pump):
+    """把请求内容灌给命令，返回 (它打印的最终路径, 错误)。"""
+    try:
+        pump(p.stdin.write)
+        p.stdin.close()
+        p.stdin = None
+        out, err = p.communicate(timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        p.kill()
+        p.wait()
+        return None, str(e) or "interrupted"
+    if p.returncode or not out.strip():
+        return None, err.decode(errors="replace").strip()[-200:] or "could not write there"
+    return out.decode().strip().splitlines()[-1], None
+
+
 def agent_upload(h, q, length):
     target, name = q.get("target") or "local", _upload_name(q.get("name"))
     if length <= 0:
@@ -3763,6 +3847,9 @@ def agent_upload(h, q, length):
     if length > UPLOAD_MAX:
         return h._json({"error": f"file is larger than {UPLOAD_MAX >> 30} GB"}, 413)
     tok = secrets.token_hex(6)
+    folder = q.get("dir")  # 文件管理器：直接传到这个文件夹（绝对路径）；没有就是对话附件，放临时目录
+    if folder and not folder.startswith("/"):
+        return h._json({"error": "dir must be an absolute path"}, 400)
 
     def pump(write):
         left = length
@@ -3773,7 +3860,12 @@ def agent_upload(h, q, length):
             write(chunk)
             left -= len(chunk)
 
-    if target == "local":
+    if target == "local" and folder:
+        p = subprocess.Popen(["bash", "-c", spark_files.upload_script(folder, name), "_", str(length)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        dest, err = _upload_pipe(p, pump)
+        if err:
+            return h._json({"error": err}, 502)
+    elif target == "local":
         os.makedirs(UPLOAD_LOCAL, mode=0o700, exist_ok=True)
         os.chmod(UPLOAD_LOCAL, 0o700)
         clean_local_uploads()
@@ -3794,18 +3886,12 @@ def agent_upload(h, q, length):
         script = (f'r="${{TMPDIR:-/tmp}}/spark-uploads-$(id -u)"; umask 077; mkdir -p "$r" && chmod 700 "$r" || exit 1; '
                   f'find "$r" -mindepth 1 -maxdepth 1 -mmin +{UPLOAD_TTL_MIN} -exec rm -rf {{}} + 2>/dev/null; '
                   f'd="$r/{tok}"; mkdir "$d" && cat > "$d"/{qn} && printf "%s\\n" "$d"/{qn}')
+        if folder:
+            script = f"bash -c {shlex.quote(spark_files.upload_script(folder, name))} _ {length}"
         p = subprocess.Popen(ssh_cmd(srv, script), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            pump(p.stdin.write)
-            p.stdin.close()
-            out, err = p.communicate(timeout=120)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            p.kill()
-            p.wait()
-            return h._json({"error": f"upload to {target} failed: {e}"}, 502)
-        if p.returncode or not out.strip():
-            return h._json({"error": f"upload to {target} failed: " + err.decode(errors="replace").strip()[-200:]}, 502)
-        dest = out.decode().strip().splitlines()[-1]
+        dest, err = _upload_pipe(p, pump)
+        if err:
+            return h._json({"error": f"upload to {target} failed: {err}"}, 502)
     return h._json({"path": dest, "name": name, "size": length, "target": target})
 
 
@@ -5223,6 +5309,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(agents_view(refresh=q.get("refresh") == "1"))
             elif p == "/api/servers":
                 self._json(servers_view())
+            elif p == "/api/ports":
+                self._json(spark_ports.view(q.get("refresh") == "1"))
+            elif p == "/api/ports/links":
+                self._json(spark_ports.links())
+            elif p == "/api/files":
+                self._json(files_op({"op": "find" if q.get("q") else "list", "target": q.get("target"), "path": q.get("path"), "cwd": q.get("cwd"), "q": q.get("q"), "hidden": q.get("hidden") == "1"}))
             elif p == "/api/remote":
                 self._json(remote_deployments_view())
             elif p == "/api/remote/suggest":
@@ -5352,6 +5444,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(gpu_kill(body["pid"]))
             if path == "/api/servers/kill":
                 return self._json(remote_gpu_kill(body["server"], body["pid"]))
+            if path == "/api/ports/forward":
+                return self._json(spark_ports.forward(body["server"], body["port"], bool(body.get("auto"))))
+            if path == "/api/ports/unforward":
+                return self._json(spark_ports.unforward(body["server"], body["port"]))
+            if path == "/api/ports/end":
+                return self._json(spark_ports.end(body["server"], body["port"], body.get("pid")))
+            if path == "/api/ports/open":
+                return self._json(spark_ports.open_url(body.get("target") or "local", body["url"], bool(body.get("auto"))))
+            if path == "/api/files":
+                return self._json(files_op(body))
             if path == "/api/servers/add":
                 return self._json(server_add(body))
             if path == "/api/servers/remove":
@@ -5508,6 +5610,8 @@ if __name__ == "__main__":
     if os.path.exists(SERVERS_FILE):
         write_ssh_config(servers())
     threading.Thread(target=remote_poll_loop, daemon=True).start()
+    ports_setup()
+    threading.Thread(target=spark_ports.loop, daemon=True).start()
     threading.Thread(target=share_loop, daemon=True).start()
     threading.Thread(target=deploys_resume, daemon=True).start()
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", ROUTER_PORT), RouterHandler).serve_forever,
