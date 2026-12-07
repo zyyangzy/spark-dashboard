@@ -8,6 +8,14 @@ A self-hosted control panel that turns an **NVIDIA RTX Spark (N1X) laptop** — 
 
 > Personal project, tested on one machine: an HP OmniBook X 14 (RTX Spark N1X, 128 GB) running Omarchy (Arch Linux, aarch64). Not affiliated with NVIDIA, HP, Anthropic, OpenAI, or any of the projects it integrates.
 
+## What Spark does differently
+
+- **One project, shared by every agent.** Turn on *Share Across Agents* and Claude Code, Codex and Antigravity use one list of chats for the project (opencode too, on this machine). Switch who answers in the middle of a conversation: an agent that was there before gets only the turns it missed, a new one gets a summary plus the latest turns.
+- **Split & Merge.** Takes a project's scattered chats apart by topic, across agents, and regroups them into one chat per topic. You get `PROJECT_REPORT.md`, the new chats get the working context (paths, commands, parameters), your requirements are checked at the end, and the originals stay restorable in the Archive.
+- **Jobs that track themselves.** A background job still running after 20 seconds gets a progress card, whichever agent or machine started it. Progress is read from the job's own output, so it uses no model quota.
+- **Links that forward themselves.** A page an agent starts on `127.0.0.1` or a server's private address becomes an `https://` link for every device in your tailnet, and is withdrawn 15 minutes after the page stops.
+- **Deployments that fix themselves.** When a local vLLM deployment fails to start, Spark reads the log, corrects the cause (memory budget, unsupported flag or parser, wrong image), retries up to three times and saves the settings that worked.
+
 ## Features
 
 - **Overview** — live GPU / CPU / unified memory / storage / network charts, GPU processes (with an **End** button: your own processes get SIGTERM → SIGKILL, container processes stop the container, systemd services are stopped so they don't respawn), active models and containers, and a tile per GPU on every connected server. Quick actions: Open WebUI, JupyterLab, VS Code, opencode; desktop on/off (frees GPU memory), **real screen-off** for OLED panels (works on the console and under GNOME / Hyprland), restart, shut down.

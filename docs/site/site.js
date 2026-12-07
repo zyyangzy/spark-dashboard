@@ -14,62 +14,103 @@ function setLang(on) {
   $("#lang").textContent = zh ? "English" : "中文"; $("#lang").lang = zh ? "en" : "zh-CN";
   $$("[data-live]").forEach(e => e._draw?.());
 }
-$("#lang").onclick = () => { setLang(!zh); try { localStorage.setItem("spark-site-lang", zh ? "zh" : "en"); } catch {} hero.end(); };
+$("#lang").onclick = () => { setLang(!zh); try { localStorage.setItem("spark-site-lang", zh ? "zh" : "en"); } catch {} };
 
-// ---- Agents 窗口：请求发出去，计划一步步完成
-const hero = {
-  run: 0, steps: $$("#hero .h"), plan: $$("#hero .plan li"), box: $("#hero .in"),
-  mark(n) { this.plan.forEach((l, i) => { l.className = i < n ? "done" : i === n ? "now" : ""; }); $("#pn").textContent = n; },
-  idle() { this.box.classList.remove("on"); this.box.textContent = T("Ask anything, or describe a task…", "随便问，或者描述一个任务…"); },
-  end() { this.run++; this.steps.forEach(e => e.classList.add("in")); this.mark(2); this.idle(); },
-  async play() {
-    if (still.matches) return this.end();
-    const me = ++this.run, wait = ms => new Promise(r => setTimeout(r, ms)), ok = () => me === this.run;
-    this.steps.forEach(e => e.classList.remove("in")); this.mark(-1); $("#pn").textContent = 0;
-    const s = $("#hero .bub").textContent.trim(), n = zh ? 1 : 3; this.box.classList.add("on");
-    for (let i = 0; i <= s.length; i += n) { if (!ok()) return; this.box.textContent = s.slice(0, i + n); await wait(zh ? 42 : 34); }
-    await wait(350); if (!ok()) return; this.idle();
-    const at = { 2: 0, 4: 1, 5: 2 };
-    for (let i = 0; i < this.steps.length; i++) { if (!ok()) return; this.steps[i].classList.add("in"); if (i in at) this.mark(at[i]); await wait(i ? 720 : 500); }
-    if (ok()) this.mark(2);
-  }
-};
-$("#again").onclick = () => hero.play();
-$$(".eng button").forEach(b => b.onclick = () => { $$(".eng button").forEach(x => x.setAttribute("aria-pressed", x === b)); $("#model").textContent = b.dataset.m; });
+const ico = n => `<svg class="i" aria-hidden="true"><use href="#${n.startsWith("g-") ? n : "i-" + n}"/></svg>`;
+const ENG = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
+
+// ---- 场景：进入视野时从头放一遍（k = 0…n），可以重播；减少动态效果时直接停在最后
+function scene(id, n, ms, draw) {
+  const w = $(id), s = { k: n, n, run: 0 };
+  s.draw = w._draw = () => draw(s.k, s); w.dataset.live = "";
+  s.stop = () => { s.run++; s.k = n; s.draw(); };
+  s.play = async () => { const me = ++s.run; if (still.matches) return s.stop(); for (let k = 0; k <= n; k++) { s.k = k; s.draw(); await new Promise(r => setTimeout(r, typeof ms === "function" ? ms(k) : ms)); if (me !== s.run) return; } };
+  $("[data-again]", w)?.addEventListener("click", () => { s.reset?.(); s.play(); });
+  new IntersectionObserver((x, o) => { if (x[0].isIntersecting) { o.disconnect(); s.play(); } }, { threshold: .35 }).observe($(".stage", w));
+  return s;
+}
+
+// ---- 同一个对话，换人回答
+{ const base = [
+    ["claude", "Train the classifier on the new recordings.", "用新录音训练分类器。", "Done, at 94% accuracy. It still mixes up wood thrush and hermit thrush.", "训练完成，准确率 94%。棕林鸫和隐夜鸫还是会弄混。"],
+    ["codex", "Why does it mix up those two?", "为什么会弄混这两种？", "The clips are cut at 3 seconds, which drops the end of the hermit thrush’s song. I’ve changed the loader to keep 5.", "录音只截了 3 秒，隐夜鸫叫声的结尾被切掉了。我把加载脚本改成保留 5 秒。"],
+    ["antigravity", "Make me a page to check the unsure ones.", "做个页面，让我确认拿不准的那些。", "It’s ready, with 37 clips. Each one plays for 5 seconds, to match the change Codex made.", "做好了，一共 37 段。每段播放 5 秒，和 Codex 的改动一致。"]];
+  const more = {
+    claude: ["claude", "Train it again with my answers.", "用我的答案再训练一次。", "Training now, with your 37 answers from the review page and the 5-second clips.", "开始训练了，用上了审核页里你的 37 个答案，还有 5 秒的录音。"],
+    codex: ["codex", "Can you check the page’s export?", "帮我检查一下页面的导出。", "Antigravity’s export skipped clips with no answer. I’ve fixed that and added a test.", "Antigravity 写的导出会漏掉没有回答的录音。我修好了，还加了测试。"],
+    antigravity: ["antigravity", "Show the accuracy on the page too.", "页面上也显示准确率。", "Added. It reads the 94% from Claude’s training log, and updates after each run.", "加上了。94% 是从 Claude 的训练日志里读的，每次训练后会更新。"] };
+  let extra = [], sel = "antigravity";
+  const box = $("#talk");
+  const s = scene("#together", 6, k => k % 2 ? 1300 : k ? 1900 : 500, (k, s) => {
+    const turns = [...base, ...extra]; if (k < s.n) sel = base[Math.min(2, Math.max(0, Math.ceil(k / 2) - 1))][0]; else if (s.last !== s.n && !extra.length) sel = "antigravity"; s.last = k;
+    box.innerHTML = turns.map((t, i) => { const u = i > 2 || k > i * 2, a = i > 2 ? !t.wait : k > i * 2 + 1; return u ? `<div class="bub">${T(t[1], t[2])}</div><div class="ans"><div class="who">${ico("g-" + t[0])}<b>${ENG[t[0]]}</b></div>${a ? `<p>${T(t[3], t[4])}</p>` : `<p class="mut think">${T("Thinking…", "思考中…")}</p>`}</div>` : ""; }).join("");
+    box.scrollTop = box.scrollHeight; $$(".eng button").forEach(b => b.setAttribute("aria-pressed", b.dataset.g === sel)); $("#duoin").textContent = T(`Message ${ENG[sel]}…`, `发消息给 ${ENG[sel]}…`); });
+  s.reset = () => { extra = []; };
+  $$(".eng button").forEach(b => b.onclick = async () => { const g = b.dataset.g; s.stop(); sel = g; if (extra.some(t => t[0] === g)) return s.draw(); const t = [...more[g]]; t.wait = true; extra.push(t); s.draw(); await new Promise(r => setTimeout(r, still.matches ? 200 : 1200)); t.wait = false; s.draw(); }); }
+
+// ---- 拆分合并：每个色块是对话里的一段，合并时飞到自己的话题里
+{ const P = { d: ["Recordings", "录音数据"], m: ["Model and experiments", "模型与实验"], r: ["Review page", "审核页"], x: ["Left out", "未纳入"] };
+  const C = [["claude", "Train the classifier", "训练分类器", [["x", "Set up CUDA", "配置 CUDA"], ["m", "First model", "第一版模型"], ["d", "Clean the clips", "清理录音"]]],
+    ["codex", "The loader is slow", "加载太慢", [["d", "Faster loading", "加快加载"], ["m", "Batch size", "批大小"]]],
+    ["claude", "Thrushes get mixed up", "两种鸫弄混", [["m", "Why it happens", "原因分析"], ["d", "5-second clips", "改成 5 秒"]]],
+    ["antigravity", "A page to check clips", "确认录音的页面", [["r", "Page layout", "页面布局"], ["x", "Update Node", "升级 Node"]]],
+    ["codex", "Unsure clips", "拿不准的录音", [["r", "Shortcuts", "快捷键"], ["m", "Confidence score", "置信度"]]],
+    ["antigravity", "May recordings", "五月的录音", [["d", "Import May", "导入五月"], ["r", "Export answers", "导出答案"]]]];
+  const segs = C.flatMap((c, i) => c[3].map((s, j) => ({ id: `${i}-${j}`, c: i, k: s[0], en: s[1], cn: s[2] })));
+  let st = 0, run = 0; const w = $("#merge"); w.dataset.live = "";   // 0 之前，1–3 进行中，4 完成
+  const seg = s => `<span class="sg ${s.k}" data-sg="${s.id}">${T(s.en, s.cn)}</span>`;
+  w._draw = () => { const done = st === 4;
+    $("#mgn").textContent = done ? T("3 chats, one per topic", "3 个对话，每个话题一个") : T("6 chats, 3 agents", "6 个对话，3 家智能体");
+    $("#mgr").innerHTML = done ? ["d", "m", "r", "x"].map(k => { const l = segs.filter(s => s.k === k), n = new Set(l.map(s => s.c)).size; return `<div class="mr ${k === "x" ? "lo" : ""}"><div class="row"><b class="grow">${T(...P[k])}</b><small class="mut num">${k === "x" ? T("setup, not the project", "环境配置，与项目无关") : T(`from ${n} chats`, `来自 ${n} 个对话`)}</small></div><div class="sgs">${l.map(seg).join("")}</div></div>`; }).join("")
+      : C.map((c, i) => `<div class="mr"><div class="row">${ico("g-" + c[0])}<b class="grow el">${T(c[1], c[2])}</b></div><div class="sgs">${segs.filter(s => s.c === i).map(seg).join("")}</div></div>`).join("");
+    const steps = [["Split chats into topics", "按话题拆分对话"], ["Group parts by topic", "按话题归组"], ["Check against your requirements", "对照要求自检"]];
+    $("#mgs").innerHTML = done ? `<div class="rep"><small class="mono">PROJECT_REPORT.md</small><h4>${T("A classifier for bird calls", "鸟鸣分类器")}</h4><p>${T("Longer clips fixed most of the confusion between wood thrush and hermit thrush.", "把录音截得更长之后，棕林鸫和隐夜鸫的混淆大多解决了。")}</p><table><tr><th>${T("Clip length", "录音长度")}</th><th>${T("Accuracy", "准确率")}</th></tr><tr><td>${T("3 seconds", "3 秒")}</td><td>94%</td></tr><tr><td>${T("5 seconds", "5 秒")}</td><td>97%</td></tr></table></div><div class="okt">${ico("check")}${T("Recordings and model kept apart, as you asked", "按你的要求，录音和模型分开了")}</div><button type="button" class="pill" data-mg>${T("Start Over", "重来")}</button>`
+      : `<b class="big-t">${T("Split & Merge", "拆分合并")}</b><div class="req"><small class="mut">${T("Your requirements", "你的要求")}</small><p>${T("Keep the recordings and the model in separate chats.", "录音和模型分成两个对话。")}</p></div><div class="stp" role="status">${steps.map((x, i) => `<div class="row ${i + 1 > st ? "mut" : ""}">${i + 1 < st ? `<span class="okt">${ico("check")}</span>` : i + 1 === st ? `<i class="spin"></i>` : `<i class="dot off"></i>`}${T(...x)}</div>`).join("")}</div>${st ? "" : `<p class="mut">${T("One chat for each topic. The originals go to the Archive.", "每个话题一个对话，原对话移到归档。")}</p><button type="button" class="pill p" data-mg>${T("Split & Merge 6 Chats", "拆分合并 6 个对话")}</button>`}`; };
+  const fly = () => { const old = Object.fromEntries($$("[data-sg]", w).map(e => [e.dataset.sg, e.getBoundingClientRect()])); w._draw(); if (still.matches) return; $$("[data-sg]", w).forEach((e, i) => { const a = old[e.dataset.sg], b = e.getBoundingClientRect(); e.animate([{ transform: `translate(${a.x - b.x}px, ${a.y - b.y}px)` }, { transform: "none" }], { duration: 850, delay: i * 22, easing: "cubic-bezier(.32,.72,0,1)", fill: "backwards" }); }); };
+  const go = async () => { const me = ++run; for (st = 1; st < 4; st++) { w._draw(); await new Promise(r => setTimeout(r, still.matches ? 150 : 900)); if (me !== run) return; } st = 4; fly(); };
+  w.onclick = async e => { if (!e.target.closest("[data-mg]")) return; if (st === 4) { run++; st = 0; fly(); } else await go(); $("[data-mg]", w)?.focus({ preventScroll: true }); }; }
 
 // ---- 审批
 $$("[data-ask]").forEach(w => { const a = $(".acts", w), r = $(".res", w); let v = null;
   w._draw = () => { a.hidden = !!v; r.hidden = !v; if (v) $("span", r).textContent = v === "y" ? T("Allowed. The agent carries on.", "已允许，智能体继续干活。") : T("Denied. The agent looks for another way.", "已拒绝，智能体会换个办法。"); };
   a.onclick = e => { const b = e.target.closest("[data-a]"); if (b) { v = b.dataset.a; w._draw(); $("button", r).focus(); } }; $("button", r).onclick = () => { v = null; w._draw(); $("button", a).focus(); }; });
 
-// ---- 任务：看得见的时候才往前走
-{ const w = $("#job"); let p = 64, on = false;
-  w._draw = () => { const ep = Math.min(10, Math.floor(p / 10) + 1); $$(".jp").forEach(e => e.textContent = p + "%"); $$(".jb").forEach(e => e.style.width = p + "%"); $$(".je").forEach(e => e.textContent = `${ep} / 10`); $("#jl").textContent = (.92 * Math.exp(-p / 46)).toFixed(3); const m = Math.max(1, Math.round((100 - p) * .7)); $$(".jt").forEach(e => e.textContent = T(`${m} min`, `${m} 分钟`)); };
-  new IntersectionObserver(x => { on = x[0].isIntersecting; }, { threshold: .4 }).observe(w);
-  setInterval(() => { if (on && !still.matches && !document.hidden && p < 97) { p++; w._draw(); } }, 1600); }
+// ---- 任务：命令一跑起来，右边自己出现卡片
+{ const J = [["claude", "Train for 10 epochs", "训练 10 轮", "nohup python train.py &", "lab-server"], ["codex", "Encode the May recordings", "编码五月的录音", "./encode.sh may/ &", "render-box"], ["antigravity", "Serve the review page", "启动审核页", "python review.py &", "lab-server"]];
+  let p = 64, on = false;
+  const s = scene("#jobs", 6, 800, k => {
+    $("#jc").innerHTML = J.map((j, i) => `<div class="jr ${k > i * 2 ? "" : "off"}"><div class="row">${ico("g-" + j[0])}<b class="grow">${ENG[j[0]]}</b><small class="mut">${j[4]}</small></div><code>${j[3]}</code></div>`).join("");
+    const f = Math.round(3120 + (p - 64) * 90), m = Math.max(1, Math.round((100 - p) * .7)), body = [
+      `<div class="bar"><i style="width:${p}%"></i></div><div class="row mut num"><span class="grow">${T("Epoch", "轮次")} ${Math.min(10, Math.floor(p / 10) + 1)} / 10 · ${T("loss", "损失")} ${(.92 * Math.exp(-p / 46)).toFixed(3)}</span><span>${T(`${m} min left`, `剩 ${m} 分钟`)}</span></div>`,
+      `<div class="bar"><i style="width:${f / 84}%"></i></div><div class="row mut num"><span class="grow">${f.toLocaleString("en")} / 8,400 ${T("files", "个文件")}</span><span>${Math.round(f / 84)}%</span></div>`,
+      `<div class="row mut"><span class="grow">${T("Running", "运行中")}</span><span class="num">8420</span></div>`];
+    $("#jl2").innerHTML = J.map((j, i) => k > i * 2 + 1 ? `<div class="jk ${k === i * 2 + 2 && k < 6 ? "pop" : ""}"><div class="row"><i class="dot"></i><b class="grow el">${T(j[1], j[2])}</b>${ico("g-" + j[0])}</div>${body[i]}</div>` : `<div class="jk ph0"></div>`).join(""); });
+  new IntersectionObserver(x => { on = x[0].isIntersecting; }).observe($("#jobs .stage"));
+  setInterval(() => { if (on && s.k === s.n && !still.matches && !document.hidden && p < 97) { p++; s.draw(); } }, 1800); }
+
+// ---- 链接：127.0.0.1 自动换成 https
+scene("#links", 2, k => k ? 1200 : 1600, k => {
+  $("#lkl").innerHTML = `<div class="u0 ${k ? "gone" : ""}"><code>http://127.0.0.1:8420</code><small class="mut">${T("Opens only on lab-server", "只有 lab-server 能打开")}</small></div>` + (k === 1 ? `<div class="row mut"><i class="spin"></i>${T("Forwarding…", "正在转发…")}</div>` : k === 2 ? `<div class="u1"><div class="row"><span class="path grow el">https://spark.example.ts.net:8420</span></div><small class="okt">${ico("check")}${T("Opens on your phone, Mac and tablet", "手机、Mac、平板都能打开")}</small></div>` : "");
+  $("#links .web").classList.toggle("dim", k < 2); });
+
+// ---- 部署失败自己修
+scene("#heal", 5, k => k % 2 ? 1500 : 1300, k => {
+  const A = [[T("This engine image doesn’t support the model.", "这个引擎镜像不支持该模型。"), T("Switched to a newer image", "换成较新的镜像")], [T("Not enough memory for the context cache.", "内存不够放上下文缓存。"), T("Raised the memory budget from 36% to 42%", "内存预算从 36% 提高到 42%")]];
+  const row = (n, st, a, b) => `<div class="at"><span class="ai ${st}">${st === "ok" ? ico("check") : st === "run" ? `<i class="spin"></i>` : n}</span><span class="grow"><b>${a}</b>${b ? `<small>${b}</small>` : ""}</span></div>`;
+  let h = ""; for (let i = 0; i < 2; i++) { if (k >= i * 2 + 1) h += row(i + 1, "no", A[i][0], `${T("Fixed:", "已修正：")} ${A[i][1]}`); else if (k === i * 2) h += row(i + 1, "run", T("Starting…", "正在启动…")); }
+  if (k === 4) h += row(3, "run", T("Starting…", "正在启动…")); if (k === 5) h += row(3, "ok", T("Running", "运行中"), T("These settings are saved for next time", "这套设置已保存，下次直接用"));
+  $("#hll").innerHTML = h; });
 
 // ---- 端口：点 Forward 得到链接
 $$("[data-fwd]").forEach(b => b.onclick = () => { const s = b.parentElement; b.hidden = true; $(".got", s).hidden = false; $(".got .pill", s).focus(); });
-$$("[data-show]").forEach(b => b.onclick = () => page(+b.dataset.show));
 const bars = (n, seed) => Array.from({ length: n }, (_, i) => `<i style="--v:${Math.round(10 + 84 * Math.abs(Math.sin(i * .41 + seed) * Math.sin(i * .13 + seed * 2)))}"></i>`).join("");
-const pages = { 0: ["8420", () => review()], 1: ["8000", () => `<h3>Qwen3.6-35B-A3B</h3><p class="mut" style="margin:0">${T("An OpenAI-compatible endpoint. Point any client at this address.", "兼容 OpenAI 的接口，任何客户端填上这个地址就能用。")}</p><code>/v1/chat/completions</code>`], 2: ["6006", () => `<h3>TensorBoard</h3><svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" style="width:100%;height:140px"><path d="M0 4C12 22 22 27 36 30S70 35 100 36"/></svg>`] };
-let clip = 0, cur = 0, said = 0;
+let clip = 0, said = 0;
 const review = () => `<h3>${T("Which bird is this?", "这是哪种鸟？")}</h3><div class="wave" aria-hidden="true">${bars(44, 1 + clip * .7)}</div><div class="two-b"><button data-v>${T("Wood thrush", "棕林鸫")}</button><button data-v>${T("Hermit thrush", "隐夜鸫")}</button></div><span class="mut num" aria-live="polite">${T(`${37 - said} clips left to check`, `还有 ${37 - said} 段要确认`)}</span>`;
-function page(n) { cur = n; $("#wp").textContent = pages[n][0]; $("#rev").innerHTML = pages[n][1](); }
-$("#rev")._draw = () => page(cur);
-$("#rev").onclick = e => { const b = e.target.closest("[data-v]"); if (b) { const i = $$("[data-v]").indexOf(b); clip++; said = (said + 1) % 37; page(0); $$("[data-v]")[i].focus(); } };
+$("#rev")._draw = () => { $("#rev").innerHTML = review(); };
+$("#rev").onclick = e => { const b = e.target.closest("[data-v]"); if (b) { const i = $$("[data-v]").indexOf(b); clip++; said = (said + 1) % 37; $("#rev")._draw(); $$("[data-v]")[i].focus(); } };
 $$("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); } catch { return; } const u = $("use", b), o = u.getAttribute("href"); u.setAttribute("href", "#i-check"); $("#say").textContent = T("Copied", "已拷贝"); setTimeout(() => { u.setAttribute("href", o); $("#say").textContent = ""; }, 1500); });
 
-// ---- 文件：点地址定位，下面是预览
-const looks = {
-  deck: () => `<h4>${T("Accuracy by species", "各鸟种准确率")}</h4><div class="bars">${[[T("Wood thrush", "棕林鸫"), 96], [T("Veery", "棕夜鸫"), 93], [T("Hermit thrush", "隐夜鸫"), 88], [T("Robin", "旅鸫"), 97]].map(([n, v]) => `<div><span>${n}</span><span class="bar"><i style="width:${v}%"></i></span><span class="num">${v}%</span></div>`).join("")}</div>`,
-  csv: () => `<pre>clip,guess,score\n0412.wav,wood_thrush,0.51\n0977.wav,hermit_thrush,0.54\n1203.wav,veery,0.49</pre>`,
-  wav: () => `<div class="wave">${bars(40, 2.2)}</div>`, py: () => `<pre>model = BirdNet(classes=48)\nfor epoch in range(10):\n    loss = train(model, clips)\n    print(f"Epoch {epoch+1}/10")</pre>` };
-function pick(k) { $$(".fr[data-k]").forEach(b => b.setAttribute("aria-pressed", b.dataset.k === k)); $("#look")._k = k; $("#look").innerHTML = looks[k](); }
-$("#look")._draw = () => pick($("#look")._k || "deck"); $$("[data-k]").forEach(b => b.onclick = () => pick(b.dataset.k)); $$("[data-go]").forEach(b => b.onclick = () => pick(b.dataset.go));
-
 // ---- 服务器：每块显卡的状态。m = 我的，u = 别人在用，f = 空闲
-const ico = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const SV = {
   lab: { n: "lab-server", g: "RTX 6000 Ada", gb: 48, c: [["m", 92, 41, "train.py"], ["m", 90, 41, "train.py"], ["u", 100, 46, "mira"], ["f", 0, 0], ["f", 0, 0], ["u", 87, 33, "jonas"], ["f", 0, 0], ["f", 0, 0]] },
   render: { n: "render-box", g: "RTX 4090", gb: 24, c: [["u", 98, 21, "blender"], ["f", 0, 0], ["f", 0, 0], ["m", 34, 9, "export.py"]] },
@@ -128,5 +169,4 @@ $("#dk").onclick = e => { const b = e.target.closest("[data-ct]"); if (b) { b.da
 
 let pref; try { pref = localStorage.getItem("spark-site-lang"); } catch {}
 const q = new URLSearchParams(location.search).get("lang");
-setLang((q || pref || navigator.language || "en").toLowerCase().startsWith("zh")); hero.idle(); if (still.matches) hero.end();
-new IntersectionObserver((x, o) => { if (x[0].isIntersecting) { o.disconnect(); hero.play(); } }, { threshold: .25 }).observe($("#hero"));
+setLang((q || pref || navigator.language || "en").toLowerCase().startsWith("zh"));
