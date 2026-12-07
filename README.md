@@ -1,10 +1,13 @@
 # Spark Dashboard
 
-**[Product page](https://zyyangzy.github.io/spark-dashboard/)** · [产品主页](https://zyyangzy.github.io/spark-dashboard/?lang=zh)
+**[Product page](https://zyyangzy.github.io/spark-dashboard/)** · [产品主页](https://zyyangzy.github.io/spark-dashboard/?lang=zh) · [Updates](CHANGELOG.md) · [更新日志](CHANGELOG.zh-CN.md)
 
 A self-hosted control panel that turns an **NVIDIA RTX Spark (N1X) laptop** — or any GB10-class Linux box such as a DGX Spark — into a 24/7 local-AI server. It replaces the monitoring and one-click AI tooling of NVIDIA's DGX OS, adds remote GPU servers, a full-screen app for Claude Code and Codex, and browser terminals — and everything sits behind **one port (11000)**, so a single SSH tunnel or a Tailscale link is all you need.
 
-![Overview](docs/screenshots/01-overview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/02-overview-dark.webp">
+  <img alt="Overview: GPU, CPU, memory, storage, network and every GPU on the connected servers" src="docs/screenshots/01-overview.webp">
+</picture>
 
 > Personal project, tested on one machine: an HP OmniBook X 14 (RTX Spark N1X, 128 GB) running Omarchy (Arch Linux, aarch64). Not affiliated with NVIDIA, HP, Anthropic, OpenAI, or any of the projects it integrates.
 
@@ -38,13 +41,17 @@ A self-hosted control panel that turns an **NVIDIA RTX Spark (N1X) laptop** — 
 - **Developer tools** — JupyterLab with CUDA PyTorch, VS Code for the Web (the official `code serve-web`), and opencode with your running models (local and remote) configured as its backend automatically.
 - English / 中文 UI; light and dark appearance follow the system. UI follows Apple HIG ([design review](docs/design-review.md)).
 
+## Screenshots
+
+The real interface with sample data, made by [`scripts/screenshots.py`](scripts/screenshots.py).
+
 | | |
 |---|---|
-| ![Spark Agents](docs/screenshots/11-spark-agents.png) | ![Terminal](docs/screenshots/10-terminal.png) |
-| ![Servers](docs/screenshots/08-servers.png) | ![Agents](docs/screenshots/09-agents.png) |
-| ![vLLM deploy defaults](docs/screenshots/12-vllm-deploy.png) | ![vLLM](docs/screenshots/03-models-vllm.png) |
-| ![Ollama](docs/screenshots/02-models-ollama.png) | ![TensorFold](docs/screenshots/04-models-tensorfold.png) |
-| ![Docker](docs/screenshots/05-docker.png) | ![Network](docs/screenshots/06-network.png) |
+| ![Servers: every GPU, who is using it, and one-click deploys](docs/screenshots/03-servers.webp)<br>Servers: every GPU, who is using it, and one-click deploys | ![Ports: what is listening everywhere, with links that open on any device](docs/screenshots/07-ports.webp)<br>Ports: what is listening everywhere, with links that open on any device |
+| ![One chat shared by Claude Code, Codex and Antigravity](docs/screenshots/04-agents-shared.webp)<br>One chat shared by Claude Code, Codex and Antigravity | ![Jobs: progress cards for background work](docs/screenshots/05-agents-jobs.webp)<br>Jobs: progress cards for background work |
+| ![Split & Merge: a project's chats regrouped by topic](docs/screenshots/06-split-merge.webp)<br>Split & Merge: a project's chats regrouped by topic | ![vLLM: a deployment correcting its own settings](docs/screenshots/08-models-vllm.webp)<br>vLLM: a deployment correcting its own settings |
+| ![Deployment recipe for a model](docs/screenshots/09-vllm-recipe.webp)<br>Deployment recipe for a model | ![Ollama](docs/screenshots/10-models-ollama.webp)<br>Ollama |
+| ![Docker](docs/screenshots/11-docker.webp)<br>Docker | ![Network](docs/screenshots/12-network.webp)<br>Network |
 
 ## How it fits together
 
