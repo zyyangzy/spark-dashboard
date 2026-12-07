@@ -23,6 +23,7 @@ Features/Docker/DockerTables.swift
 Features/Agents/AgentsJSON.swift
 Features/Agents/AgentsModel.swift
 Features/Agents/AgentsStore.swift
+Features/Agents/AgentsOutbox.swift
 Features/Agents/AgentsMarkdown.swift
 Features/Agents/AgentsBlocks.swift
 Features/Agents/AgentsChatSafety.swift
@@ -40,3 +41,5 @@ Features/Agents/AgentsTeX.swift
 Features/Agents/AgentsJobs.swift
 Features/Agents/AgentsMerge.swift
 Features/Agents/AgentsProjects.swift
+Features/Agents/AgentsFiles.swift
+Features/Overview/PortsCard.swift

@@ -10,7 +10,6 @@ struct AgentsRootView: View {
     @AppStorage("agents.listWidth") private var listWidth: Double = 290
     @AppStorage("agents.panelOpen") private var panelOpen = false
     @AppStorage("agents.panelTab") private var panelTab: AgentsPanelTab = .plan
-    @State private var jobs = AgentsJobs.shared
 
     var body: some View {
         @Bindable var store = store
@@ -46,8 +45,7 @@ struct AgentsRootView: View {
         .toolbar(removing: .title)
         .onAppear { AgentsClickTest.run() }
         // 以前打开 Jobs / ⓘ 弹出框的地方（菜单、快捷键、任务条、斜杠命令）现在都打开右侧面板对应的标签
-        .onChange(of: jobs.showPopover) { if jobs.showPopover { openPanel(.jobs); jobs.showPopover = false } }
-        .onChange(of: store.showInfo) { if store.showInfo { openPanel(.info); store.showInfo = false } }
+        .modifier(AgentsPanelRequests(open: openPanel))
         .modifier(AgentsDropTarget())   // 整个区域（侧栏 + 对话）都能放文件 / 图片，见 AgentsDrop.swift
         .background { AgentsAmbientBackground() }
         .navigationTitle(title)
@@ -68,10 +66,7 @@ struct AgentsRootView: View {
             }
         }
         .modifier(AgentsAccountDialogs(signingOut: $store.signingOut, removing: $store.removing))
-        .environment(\.openURL, OpenURLAction { url in
-            if let p = Agents.MD.filePath(url) { store.download(p); return .handled }
-            return .systemAction
-        })
+        .modifier(AgentsLinks())
         .alert(store.renaming?.title ?? "", isPresented: Binding(get: { store.renaming != nil }, set: { if !$0 { store.renaming = nil } }),
                presenting: store.renaming) { r in
             TextField(r.placeholder, text: $renameText)
@@ -110,7 +105,7 @@ struct AgentsRootView: View {
     @ViewBuilder private var detail: some View {
         ZStack {
             if let c = store.conv {
-                AgentsChatView(conv: c).id(c.s.id)
+                AgentsChatView(conv: c).id(ObjectIdentifier(c))
             } else if store.showArchive {
                 AgentsArchiveView()
             } else {
@@ -167,6 +162,7 @@ struct AgentsRootView: View {
             .init("Copy Last Reply", key: "c", modifiers: [.command, .shift], disabled: c == nil) { Task { _ = await store.runCommand("/copy") } },
             .init("Export as Markdown…", key: "e", modifiers: [.command, .shift], disabled: c == nil) { if let c { store.exportMarkdown(c) } },
             .divider,
+            .init("Show Files", key: "f", modifiers: [.command, .control]) { AgentsFiles.shared.show = true },
             .init("Session Info", key: "i", modifiers: [.command, .control], disabled: c == nil) { store.showInfo = true },
             .init(store.planOpen ? "Collapse Plan" : "Expand Plan", disabled: c.flatMap(Agents.planSteps) == nil) { store.planOpen.toggle() },
             .init("Review Changes…", key: "d", modifiers: [.command, .shift], disabled: c == nil) { store.sheet = .review },
@@ -585,6 +581,7 @@ struct AgentsNewChatView: View {
                 VStack(spacing: 12) {
                     contextRow
                     signInNotice
+                    AgentsAsideCard(conv: nil)
                     AgentsComposer()
                     recentRow
                 }
@@ -702,6 +699,7 @@ struct AgentsChatView: View {
     @State private var shownFrom: Int?
     @State private var atBottom = true
     @State private var pos = ScrollPosition(edge: .bottom)
+    @State private var settled = false
 
     private let window = 60
 
@@ -752,7 +750,8 @@ struct AgentsChatView: View {
                 ForEach(blocks[from...]) { b in
                     AgentsBlockView(block: b, conv: conv, isFirstPending: b === first)
                 }
-                statusRow
+                AgentsOutboxView(conv: conv)
+                AgentsStatusRow(conv: conv)
             }
             .frame(maxWidth: 780, alignment: .leading)
             .padding(.horizontal, 28)
@@ -767,33 +766,12 @@ struct AgentsChatView: View {
             g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 80
         } action: { _, v in atBottom = v }
         .onChange(of: conv.version) { if atBottom { pos.scrollTo(edge: .bottom) } }
-    }
-
-    @ViewBuilder private var statusRow: some View {
-        let s = conv.s
-        if conv.reviving || s.status == "starting" {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                AgentsShimmerText(text: String(localized: conv.reviving ? "Reconnecting…" : "Starting…"))
-            }
-        } else if s.status == "disconnected" {
-            HStack(spacing: 8) {
-                Image(systemName: "bolt.horizontal.circle").foregroundStyle(.secondary)
-                Text("Disconnected from the agent" + (s.error.map { " — " + $0 } ?? ""))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
-                Spacer()
-                Button("Reconnect") { Task { await store.revive(conv) } }
-            }
-            .font(.callout)
-            .padding(12)
-            .background(.fill.quinary, in: .rect(cornerRadius: Radius.inner))
-        } else if conv.isBusy && !conv.hasLive {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                AgentsShimmerText(text: String(localized: conv.sysStatus == "compacting" ? "Compacting context…" : "Working…"))
-            }
+        .task(id: conv.loadedOnce) {   // 打开时等历史排好版，停到最新一条（每次打开只做一次，不打断往上翻）
+            guard conv.loadedOnce, !settled else { return }
+            settled = true
+            for ms in [50, 300] { try? await Task.sleep(for: .milliseconds(ms)); pos.scrollTo(edge: .bottom) }
         }
+        .onChange(of: conv.outbox.count) { old, new in if new > old { pos.scrollTo(edge: .bottom) } }   // 刚发了一条：滚到底，看得到它
     }
 }
 
@@ -820,3 +798,17 @@ struct AgentsColumnDivider: View {
 
 /// 顶栏图标按钮：细线（regular 字重）、次要颜色，和网页的 .top .ibtn 一致
 // AgentsTopIcon：见 AgentsWorkspace.swift（和 iPhone 共用）
+
+/// 打开右侧面板某个标签的请求（单独一个修饰器：放在 body 里编译器推不出类型）
+private struct AgentsPanelRequests: ViewModifier {
+    let open: (AgentsPanelTab) -> Void
+    @State private var store = AgentsStore.shared
+    @State private var jobs = AgentsJobs.shared
+    @State private var files = AgentsFiles.shared
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: jobs.showPopover) { if jobs.showPopover { open(.jobs); jobs.showPopover = false } }
+            .onChange(of: files.show) { if files.show { open(.files); files.show = false } }
+            .onChange(of: store.showInfo) { if store.showInfo { open(.info); store.showInfo = false } }
+    }
+}

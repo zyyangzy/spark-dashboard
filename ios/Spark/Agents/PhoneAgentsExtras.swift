@@ -16,12 +16,7 @@ enum AgentsExtras {
         }
         return false
     }
-
-    @MainActor static func didApply(_ c: Agents.Conversation) { AgentsJobs.shared.scan(c) }
-
-    @MainActor static func note(_ c: Agents.Conversation, _ head: String, _ text: String) { AgentsSideNotes.shared.note(c, head, text) }
 }
-
 
 
 @MainActor @Observable

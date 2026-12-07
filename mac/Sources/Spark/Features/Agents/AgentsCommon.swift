@@ -187,10 +187,25 @@ struct AgentsCommandPopup: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
+                    if items.first?.chat != nil || items.first?.tag == "none" {
+                        Text("Continue a chat — type to search").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.vertical, 4)
+                    }
                     ForEach(Array(items.enumerated()), id: \.element.id) { i, x in
                         Button { onPick(i) } label: {
                             HStack(spacing: 8) {
-                                if x.tag == "@" {
+                                if x.tag == "none" {
+                                    Text(x.detail).font(.callout).foregroundStyle(.secondary)
+                                    Spacer(minLength: 8)
+                                } else if let c = x.chat {
+                                    // /resume：助手图标 + 标题 + 项目 + 时间
+                                    AgentsEngineIcon(engine: c.engine, size: 16)
+                                    Text(x.detail).font(.callout.weight(.medium)).lineLimit(1)
+                                    Spacer(minLength: 8)
+                                    #if os(macOS)
+                                    Text(x.arg).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220, alignment: .trailing)
+                                    #endif
+                                    Text(AgentsFmt.agoShort(c.mtime)).font(.caption2.weight(.medium)).foregroundStyle(.tertiary).monospacedDigit()
+                                } else if x.tag == "@" {
                                     // @ 引用文件：图标 + 文件名 + 相对路径
                                     Image(systemName: x.name.isEmpty ? "hourglass" : x.name.hasSuffix("/") ? "folder" : "doc").foregroundStyle(.secondary).frame(width: 16)
                                     Text(x.detail).font(.callout.weight(.medium)).lineLimit(1)

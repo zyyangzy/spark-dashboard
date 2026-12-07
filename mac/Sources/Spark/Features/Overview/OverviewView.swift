@@ -51,7 +51,7 @@ struct OverviewView: View {
                         }
                         RemoteGPUsCard(servers: servers, open: { app.page = .servers })
                         EqualRows(columns: medium ? 2 : 1) {
-                            RunningModelsCard(stats: s, remote: servers.deployments, open: { app.page = .models })
+                            PortsCard()
                             ContainersCard(stats: s, open: { app.page = .docker })
                         }
                     }
@@ -767,50 +767,6 @@ struct GPUTile: View {
 }
 
 // MARK: - 最后一行
-
-struct RunningModelsCard: View {
-    let stats: Stats
-    let remote: [OverviewDeployment]
-    var open: () -> Void
-
-    var body: some View {
-        let ollama = stats.modelsLoaded ?? []
-        let local = stats.vllm ?? []
-        let rem = remote.filter { $0.ready == true }
-        Card(title: "Running Models", symbol: "cube.transparent") {
-            Button("Manage", action: open).buttonStyle(.link).font(.caption)
-        } content: {
-            if ollama.isEmpty && local.isEmpty && rem.isEmpty {
-                EmptyNote(text: "No models running")
-            }
-            VStack(spacing: 0) {
-                ForEach(ollama) { m in
-                    modelRow(m.name, engine: "Ollama", trailing: m.size.map { Fmt.gb($0) + " GB" } ?? "", ports: [])
-                }
-                ForEach(Array(local.enumerated()), id: \.offset) { _, m in
-                    modelRow(m.model ?? m.name ?? "–", engine: m.engine == "tensorfold" ? "TensorFold" : "vLLM", trailing: "", ports: m.ports ?? [])
-                }
-                ForEach(rem) { r in
-                    modelRow(r.model ?? "–", engine: r.engine == "vllm" ? "vLLM" : "Ollama", server: r.server, trailing: "", ports: r.lport.map { [$0] } ?? [])
-                }
-            }
-        }
-    }
-
-    private func modelRow(_ name: String, engine: String, server: String? = nil, trailing: String, ports: [Int]) -> some View {
-        HStack(spacing: 8) {
-            StatusDot(state: .ok)
-            Text(name).lineLimit(1).truncationMode(.middle)
-            Badge(text: engine, tint: .accentColor)
-            if let server { Badge(text: "@ \(server)", tint: RemoteGPUsCard.mine) }
-            Spacer(minLength: 8)
-            if !trailing.isEmpty { Text(trailing).foregroundStyle(.secondary).monospacedDigit() }
-            PortBadges(ports: ports)
-        }
-        .font(.callout)
-        .padding(.vertical, 6)
-    }
-}
 
 /// 端口：这些服务只在 Spark 本机监听，所以显示端口并能复制本机地址（和网页版的端口按钮对应）
 /// Overview 的容器卡片和 Docker 列表共用

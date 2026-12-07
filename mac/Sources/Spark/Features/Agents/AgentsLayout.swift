@@ -14,12 +14,13 @@ import AppKit
 // 右侧面板（计划 / 改动 / 任务 / 会话信息）取代以前工具栏上的 Jobs、ⓘ 弹出框。
 
 enum AgentsPanelTab: String, CaseIterable, Identifiable {
-    case plan, changes, jobs, info
+    case plan, changes, files, jobs, info
     var id: String { rawValue }
     var title: LocalizedStringKey {
         switch self {
         case .plan: "Plan"
         case .changes: "Changes"
+        case .files: "Files"
         case .jobs: "Jobs"
         case .info: "Info"
         }
@@ -28,6 +29,7 @@ enum AgentsPanelTab: String, CaseIterable, Identifiable {
         switch self {
         case .plan: Image(systemName: "list.bullet")
         case .changes: Image(systemName: "pencil")
+        case .files: Image(systemName: "folder")
         case .jobs: JobsGlyph().frame(width: 16, height: 16)
         case .info: Image(systemName: "cpu")
         }
@@ -137,13 +139,17 @@ struct AgentsSidePanel: View {
             .padding(.top, 14)       // 标签中线和对话区顶栏按钮的中线对齐（离窗口顶都是 37pt）
             .padding(.bottom, 10)
             Divider().opacity(0.5)
-            ScrollView {
-                content
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
+            if tab == .files {
+                AgentsFilesView()
+            } else {
+                ScrollView {
+                    content
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                }
+                .scrollIndicators(.automatic)
             }
-            .scrollIndicators(.automatic)
         }
         .task { await jobs.load() }
         .onAppear { AgentsClickTest.shownTab = tab.rawValue }
@@ -220,6 +226,7 @@ struct AgentsSidePanel: View {
                     }
                 }
             }
+        case .files: EmptyView()   // 自己滚动，见上面
         case .jobs:
             AgentsJobsPopover(embedded: true).padding(.horizontal, -16).padding(.top, -14)
         case .info:

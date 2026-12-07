@@ -13,6 +13,7 @@ struct PhoneAgentsChat: View {
     @State private var shownFrom: Int?
     @State private var atBottom = true
     @State private var pos = ScrollPosition(edge: .bottom)
+    @State private var settled = false
 
     private let window = 40
 
@@ -32,7 +33,6 @@ struct PhoneAgentsChat: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
                 AgentsAsideCard(conv: conv)
-                AgentsTrackOffer(conv: conv)
                 AgentsJobsBar(conv: conv)
                 AgentsWorkPanel(conv: conv)
                 PhoneAgentsComposer()
@@ -74,6 +74,7 @@ struct PhoneAgentsChat: View {
             }
         }
         ToolbarItemGroup(placement: .secondaryAction) {
+            Button("Files", systemImage: "folder") { AgentsFiles.shared.show = true }
             Button("Session Info", systemImage: "info.circle") { store.showInfo = true }
             Button("Changes", systemImage: "doc.badge.plus") { store.sheet = .review }
             Button("Rename…", systemImage: "pencil") { store.renameCurrent() }
@@ -122,7 +123,8 @@ struct PhoneAgentsChat: View {
                 ForEach(blocks[from...]) { b in
                     AgentsBlockView(block: b, conv: conv, isFirstPending: b === first)
                 }
-                statusRow
+                AgentsOutboxView(conv: conv)
+                AgentsStatusRow(conv: conv)
             }
             .frame(maxWidth: 760, alignment: .leading)
             .padding(.horizontal, size == .regular ? 24 : 16)
@@ -133,38 +135,17 @@ struct PhoneAgentsChat: View {
         }
         .scrollPosition($pos)
         .defaultScrollAnchor(.bottom)
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)   // 一滑就收；跟手收要一直拖到键盘上，很难触发
         .onScrollGeometryChange(for: Bool.self) { g in
             g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 80
         } action: { _, v in atBottom = v }
         .onChange(of: conv.version) { if atBottom { pos.scrollTo(edge: .bottom) } }
-    }
-
-    @ViewBuilder private var statusRow: some View {
-        let s = conv.s
-        if conv.reviving || s.status == "starting" {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                AgentsShimmerText(text: String(localized: conv.reviving ? "Reconnecting…" : "Starting…"))
-            }
-        } else if s.status == "disconnected" {
-            HStack(spacing: 8) {
-                Image(systemName: "bolt.horizontal.circle").foregroundStyle(.secondary)
-                Text("Disconnected from the agent" + (s.error.map { " — " + $0 } ?? ""))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
-                Spacer()
-                Button("Reconnect") { Task { await store.revive(conv) } }
-            }
-            .font(.callout)
-            .padding(12)
-            .background(.fill.quinary, in: .rect(cornerRadius: Radius.inner))
-        } else if conv.isBusy && !conv.hasLive {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                AgentsShimmerText(text: String(localized: conv.sysStatus == "compacting" ? "Compacting context…" : "Working…"))
-            }
+        .task(id: conv.loadedOnce) {   // 打开时等历史排好版，停到最新一条（每次打开只做一次，不打断往上翻）
+            guard conv.loadedOnce, !settled else { return }
+            settled = true
+            for ms in [50, 300] { try? await Task.sleep(for: .milliseconds(ms)); pos.scrollTo(edge: .bottom) }
         }
+        .onChange(of: conv.outbox.count) { old, new in if new > old { pos.scrollTo(edge: .bottom) } }   // 刚发了一条：滚到底，看得到它
     }
 }
 
@@ -198,9 +179,12 @@ struct PhoneAgentsNewChat: View {
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)   // 一滑就收；跟手收要一直拖到键盘上，很难触发
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            PhoneAgentsComposer()
+            VStack(spacing: 8) {
+                AgentsAsideCard(conv: nil)
+                PhoneAgentsComposer()
+            }
                 .frame(maxWidth: 760)
                 .padding(.horizontal, size == .regular ? 20 : 10)
                 .padding(.bottom, 8)
@@ -368,12 +352,16 @@ struct PhoneAgentsComposer: View {
 
     private var box: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let c = store.conv { AgentsResumedChip(conv: c) }
             if !store.attachments.isEmpty { attachmentsRow }
-            TextField(placeholder, text: Binding(get: { store.input }, set: { store.input = $0 }), axis: .vertical)
-                .lineLimit(1...8)
-                .focused($focused)
-                .padding(.horizontal, 6)
-                .padding(.top, 4)
+            HStack(alignment: .top, spacing: 4) {
+                TextField(placeholder, text: Binding(get: { store.input }, set: { store.input = $0 }), axis: .vertical)
+                    .lineLimit(1...8)
+                    .focused($focused)
+                    .padding(.leading, 6)
+                    .padding(.top, 4)
+                if focused { PhoneHideKeyboardButton { focused = false } }
+            }
             HStack(spacing: 2) {
                 plusMenu
                 modeMenu
@@ -390,6 +378,10 @@ struct PhoneAgentsComposer: View {
         .padding(.top, 12)
         .padding(.bottom, 8)
         .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        // 在输入框上往下一划也收键盘（文字很长时往下划是滚动文字，不收）
+        .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { g in
+            if focused, store.input.count < 160, g.translation.height > 24, g.translation.height > abs(g.translation.width) * 1.5 { focused = false }
+        })
     }
 
     private var placeholder: String {
@@ -572,18 +564,33 @@ struct PhoneAgentsComposer: View {
     // MARK: 斜杠命令（输入 / 时在输入框上方列出；点一下就填入 / 运行）
 
     private var commandItems: [Agents.SlashCommand] {
-        let v = store.input
-        guard v != cmdDismissed else { return [] }
-        if store.mentionToken() != nil { return store.mentionItems() }
-        guard v.hasPrefix("/"), v.range(of: #"^/[\w:.-]*$"#, options: .regularExpression) != nil else { return [] }
-        return store.commandList(String(v.dropFirst()))
+        store.popupItems(dismissed: cmdDismissed)
     }
 
     private func pick(_ items: [Agents.SlashCommand], _ i: Int) {
         guard items.indices.contains(i) else { return }
         let x = items[i]
+        if x.tag == "none" { return }
         if x.tag == "@" { store.pickMention(x.name); focused = true; return }
+        if let c = x.chat { store.pickResume(c); focused = true; return }
+        if x.name == "resume" { store.openResume(); focused = true; return }
         store.input = "/" + x.name + (x.arg.isEmpty ? "" : " ")
         if x.arg.isEmpty { Task { await store.send() } } else { focused = true }
+    }
+}
+
+/// 收起键盘（键盘开着时在输入框右上角）
+struct PhoneHideKeyboardButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "keyboard.chevron.compact.down")
+                .font(.system(size: 17))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 36)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Hide Keyboard")
     }
 }

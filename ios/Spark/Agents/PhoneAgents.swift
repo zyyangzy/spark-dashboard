@@ -25,6 +25,7 @@ struct PhoneAgents: View {
     @State private var ui = PhoneAgentsUI.shared
     @State private var export = AgentsExport.shared
     @State private var jobs = AgentsJobs.shared
+    @State private var files = AgentsFiles.shared
     @State private var qq = AgentsQuickQuestion.shared
     @State private var renameText = ""
 
@@ -33,6 +34,7 @@ struct PhoneAgents: View {
         @Bindable var ui = ui
         @Bindable var export = export
         @Bindable var jobs = jobs
+        @Bindable var files = files
         Group {
             if size == .regular {
                 NavigationSplitView {
@@ -51,6 +53,24 @@ struct PhoneAgents: View {
         .task { await jobs.run() }
         // 项目：New Project、Split & Merge、报告、Move To › Other Folder（和 Mac 共用）
         .modifier(AgentsProjectsSheets())
+        .sheet(isPresented: $jobs.showPopover) {
+            NavigationStack {
+                ScrollView { AgentsJobsPopover(embedded: true) }
+                    .navigationTitle("Jobs")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { jobs.showPopover = false } } }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $files.show) {
+            NavigationStack {
+                AgentsFilesView()
+                    .navigationTitle("Files")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { files.show = false } } }
+            }
+            .toastOverlay()
+        }
         .sheet(item: $jobs.sheet) { s in AgentsJobSheet(sheet: s) }
         .sheet(isPresented: Binding(get: { qq.project != nil }, set: { if !$0 { qq.close() } })) { PhoneQuickQuestionSheet() }
         .confirmationDialog(jobs.removing.map { ["running", "stalled", "waiting"].contains($0.state) ? "Stop tracking “\($0.title)”?" : "Remove “\($0.title)”?" } ?? "",
@@ -75,10 +95,7 @@ struct PhoneAgents: View {
             ShareLinkSheet(url: item.url)
         }
         .modifier(AgentsAccountDialogs(signingOut: $store.signingOut, removing: $store.removing))
-        .environment(\.openURL, OpenURLAction { url in
-            if let p = Agents.MD.filePath(url) { store.download(p); return .handled }
-            return .systemAction
-        })
+        .modifier(AgentsLinks())
         .alert(store.renaming?.title ?? "", isPresented: Binding(get: { store.renaming != nil }, set: { if !$0 { store.renaming = nil } }),
                presenting: store.renaming) { r in
             TextField(r.placeholder, text: $renameText)
@@ -104,8 +121,7 @@ struct PhoneAgents: View {
         }
         // 打开对话：服务器返回会话后结束"正在打开"
         .onChange(of: store.current) { if store.current != nil { ui.opening = nil } }
-        // /resume（Mac 上是显示对话列表）：手机上回到列表
-        // （手机上 showList 平时是 false，/resume 把它设成 true 时触发一次）
+        // 手机上 showList 平时是 false；共享代码要求显示列表时退回列表
         .onAppear { store.showList = false }
         .onChange(of: store.showList) {
             guard store.showList else { return }
@@ -425,9 +441,9 @@ struct PhoneAgentsList: View {
         ui.opening = c.id
         if size != .regular { ui.showDetail = true }
         Task {
-            await store.resume(c)
-            // 失败（报错已用 Toast 提示 / 被锁要确认）：不再转圈；外屏退回列表
-            if ui.opening == c.id && store.current == nil {
+            let ok = await store.resume(c)
+            // 失败（报错已用 Toast 提示 / 被锁要确认）：不再转圈；外屏退回列表（已经打了字的留在新对话页，文字在输入框里）
+            if !ok && store.current == nil && store.input.isEmpty {
                 ui.opening = nil
                 if size != .regular && store.lockPrompt == nil { ui.showDetail = false }
             }
@@ -443,7 +459,7 @@ struct PhoneAgentsDetail: View {
 
     var body: some View {
         if let c = store.conv {
-            PhoneAgentsChat(conv: c).id(c.s.id)
+            PhoneAgentsChat(conv: c).id(ObjectIdentifier(c))
         } else if ui.opening != nil {
             VStack(spacing: 10) {
                 ProgressView()

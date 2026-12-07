@@ -246,32 +246,49 @@ extension Agents {
             let opts = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                                failurePolicy: .returnPartiallyParsedIfPossible)
             var a = (try? AttributedString(markdown: s, options: opts)) ?? AttributedString(s)
-            // 代码片段：等宽 + 淡底；看起来像文件路径的变成可下载链接
+            // 代码片段：等宽 + 淡底；看起来像文件路径的变成链接（在 Files 里定位），临时网页的网址也能点
             for run in a.runs {
                 let r = run.range
                 if let intent = run.inlinePresentationIntent, intent.contains(.code) {
                     a[r].font = .system(size: Self.monoSize, design: .monospaced)
                     a[r].backgroundColor = Color.secondary.opacity(0.12)
                     let text = String(a[r].characters)
-                    if run.link == nil, looksLikePath(text, strict: true) { a[r].link = fileURL(text) }
+                    if run.link == nil {
+                        if text.range(of: #"^http://\S+:\d{2,5}([/?#]\S*)?$"#, options: .regularExpression) != nil { a[r].link = URL(string: text) }
+                        else if looksLikePath(text, strict: true) { a[r].link = fileURL(text) }
+                    }
                 } else if let url = run.link, url.scheme == nil || url.scheme == "file" {
                     // [app.py](/abs/path/app.py:12)
                     let p = url.scheme == "file" ? url.path : url.relativeString.removingPercentEncoding ?? url.relativeString
                     if p.hasPrefix("#") { a[r].link = nil } else if looksLikePath(p, strict: false) { a[r].link = fileURL(p) }
                 }
             }
-            // 裸 URL
+            // 裸 URL（系统的 Markdown 解析会自己认一部分，网址后面紧跟中文标点时会把中文也算进去：去掉，交给下面重新认）
+            for run in a.runs where run.link?.scheme?.hasPrefix("http") == true {
+                let text = String(a[run.range].characters)
+                if text.hasPrefix("http"), text.rangeOfCharacter(from: cjkStops) != nil { a[run.range].link = nil }
+            }
             let plain = String(a.characters)
             if plain.contains("http"), let det = linkDetector {
                 for m in det.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)) {
-                    guard let url = m.url, url.scheme?.hasPrefix("http") == true,
-                          let r = Range<AttributedString.Index>(m.range, in: a), a[r].link == nil else { continue }
+                    guard var url = m.url, url.scheme?.hasPrefix("http") == true else { continue }
+                    var range = m.range
+                    // 网址后面紧跟中文标点时，系统会把后面的中文也算进网址：在标点处截断
+                    let cut = (plain as NSString).substring(with: range) as NSString
+                    let stop = cut.rangeOfCharacter(from: cjkStops)
+                    if stop.location != NSNotFound {
+                        range.length = stop.location
+                        guard let u = URL(string: cut.substring(to: stop.location)) else { continue }
+                        url = u
+                    }
+                    guard let r = Range<AttributedString.Index>(range, in: a), a[r].link == nil else { continue }
                     a[r].link = url
                 }
             }
             return a
         }
 
+        private static let cjkStops = CharacterSet(charactersIn: "，。；：、！？（）【】《》“”‘’")
         private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
         static func fileURL(_ path: String) -> URL? {
@@ -287,19 +304,22 @@ extension Agents {
             return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "p" }?.value
         }
 
+        /// 名字带空格的文档（绝对路径）
+        private static let spacePath = #"^(~|\.{1,2}|file://)?/(?!.* (-\w|/))[^\n\t]*\.(pptx?|docx?|xlsx?|key|pages|numbers|pdf|odp|odt|ods|csv|txt|md|html?|zip|png|jpe?g|gif|webp|svg|heic|mp4|mov|webm|mp3|wav|m4a)$"#
         /// 与网页版 looksLikePath 相同的判断
         static func looksLikePath(_ p: String, strict: Bool) -> Bool {
             if p.isEmpty || p.count > 400 { return false }
             if p.range(of: #"^[a-z][\w+.-]*://(?!/)"#, options: [.regularExpression, .caseInsensitive]) != nil && !p.hasPrefix("file://") { return false }
             if p.range(of: #"^(mailto:|#|javascript:|data:)"#, options: [.regularExpression, .caseInsensitive]) != nil { return false }
             if p.replacingOccurrences(of: " ", with: "").range(of: #"[\s<>"'`|*?]"#, options: .regularExpression) != nil { return false }
-            if strict && p.contains(" ") { return false }
+            if strict && p.contains(" ") && p.range(of: spacePath, options: [.regularExpression, .caseInsensitive]) == nil { return false }
             let c = cleanPath(p)
             let hasExt = c.range(of: #"\.[A-Za-z0-9]{1,10}$"#, options: .regularExpression) != nil
             if p.hasPrefix("file://") || p.hasPrefix("~/") || p.hasPrefix("/") || c.hasPrefix("./") || c.hasPrefix("../") {
-                return c.count > 1 && (!strict || hasExt || c.hasSuffix("/"))
+                return c.count > 1 && (!strict || hasExt || c.hasSuffix("/") || c.range(of: #"^(~|/(home|data|scratch|mnt|tmp|opt|srv|export|Users|media|workspace))/[^/]"#, options: .regularExpression) != nil)
             }
             if hasExt && c.range(of: #"^[\w.@+-]+(/[\w.@+-]+)+$"#, options: .regularExpression) != nil { return true }
+            if c.range(of: #"^[\w.@+-]*[A-Za-z_][\w.@+-]*(/[\w.@+-]+)*/$"#, options: .regularExpression) != nil && (!strict || c.filter { $0 == "/" }.count > 1) { return true }
             return !strict && hasExt && !(c.first?.isNumber ?? false)
         }
 

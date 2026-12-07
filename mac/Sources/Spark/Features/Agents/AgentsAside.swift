@@ -8,7 +8,7 @@ final class AgentsSideNotes {
     static let shared = AgentsSideNotes()
 
     struct Item: Identifiable {
-        enum Kind { case btw, note }
+        enum Kind { case btw, note, cmd }
         let id: String
         let kind: Kind
         /// /btw 的问题，或本地命令名（"/status"）
@@ -44,10 +44,38 @@ final class AgentsSideNotes {
         return b
     }
 
-    /// 本地命令的结果（总是展开）
-    func note(_ c: Agents.Conversation, _ head: String, _ text: String) {
+    /// 正在跑的命令：先显示"运行中"，finish 填结果
+    func run(_ sid: String, _ head: String, open show: Bool) -> String {
         nextID += 1
-        push(c.s.id, Item(id: "n\(nextID)", kind: .note, head: head, status: "done", body: block(text)), open: true)
+        let id = "c\(nextID)"
+        push(sid, Item(id: id, kind: .cmd, head: head, status: "run", body: block("")), open: show)
+        return id
+    }
+
+    func finish(_ sid: String, _ id: String, _ text: String, error: Bool = false) {
+        // 命令跑的时候对话可能从"正在打开"换成了真的：按 id 找
+        guard let key = items[sid]?.contains(where: { $0.id == id }) == true ? sid : items.first(where: { $0.value.contains { $0.id == id } })?.key,
+              let i = items[key]?.firstIndex(where: { $0.id == id }) else { return }
+        items[key]![i].status = error ? "error" : "done"
+        let b = items[key]![i].body
+        b.text = [b.text, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    func remove(_ sid: String, _ id: String) {
+        items[sid]?.removeAll { $0.id == id }
+        if items[sid]?.isEmpty == true { clear(sid) }
+    }
+
+    func move(_ from: String, _ to: String) {
+        guard let l = items.removeValue(forKey: from) else { return }
+        items[to, default: []] += l
+        if open.remove(from) != nil { open.insert(to) }
+    }
+
+    /// 本地命令的结果（总是展开）
+    func note(_ sid: String, _ head: String, _ text: String) {
+        nextID += 1
+        push(sid, Item(id: "n\(nextID)", kind: .note, head: head, status: "done", body: block(text)), open: true)
     }
 
     /// spark_btw 事件：live = 正在发生的（打开对话时重放的历史只记下，不弹开卡片）
@@ -70,16 +98,17 @@ final class AgentsSideNotes {
 // MARK: - 卡片 / 胶囊
 
 struct AgentsAsideCard: View {
-    let conv: Agents.Conversation
+    /// nil = 新对话页（/usage、/help 的结果；还没有对话，不能追问）
+    let conv: Agents.Conversation?
+    private var sid: String { conv?.s.id ?? "new" }
     @State private var notes = AgentsSideNotes.shared
     @State private var asking = false
     @State private var question = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        let sid = conv.s.id
         let items = notes.list(sid)
-        if !items.isEmpty {
+        if !items.isEmpty && !AgentsStore.shared.input.hasPrefix("/") {   // 正在选命令 / 对话：让出位置给列表
             if notes.isOpen(sid) {
                 card(items)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -97,11 +126,11 @@ struct AgentsAsideCard: View {
                 Text("Side Notes").font(.callout.weight(.semibold))
                 Text("Not part of the conversation").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 8)
-                Button("Clear") { withAnimation(.smooth(duration: 0.2)) { notes.clear(conv.s.id) } }
+                Button("Clear") { withAnimation(.smooth(duration: 0.2)) { notes.clear(sid) } }
                     .buttonStyle(.borderless)
                     .controlSize(.small)
                     .help("Remove all side notes")
-                Button { withAnimation(.smooth(duration: 0.2)) { notes.setOpen(conv.s.id, false) } } label: {
+                Button { withAnimation(.smooth(duration: 0.2)) { notes.setOpen(sid, false) } } label: {
                     Image(systemName: "chevron.down").fontWeight(.semibold)
                 }
                 .buttonStyle(.borderless)
@@ -122,8 +151,8 @@ struct AgentsAsideCard: View {
                 }
                 .frame(maxHeight: 240)
                 .fixedSize(horizontal: false, vertical: true)
-                .onAppear { proxy.scrollTo(items.last?.id, anchor: .bottom) }
-                .onChange(of: items.count) { proxy.scrollTo(items.last?.id, anchor: .bottom) }
+                .onAppear { proxy.scrollTo(items.last?.id, anchor: .top) }
+                .onChange(of: items.map(\.status)) { proxy.scrollTo(items.last?.id, anchor: .top) }   // 最新一条从头看起
             }
 
             if asking {
@@ -141,7 +170,7 @@ struct AgentsAsideCard: View {
                 .padding(.horizontal, 10)
                 .padding(.bottom, 10)
                 .onAppear { focused = true }
-            } else {
+            } else if conv != nil {
                 Button("Ask a Follow-up") { asking = true }
                     .buttonStyle(.borderless)
                     .controlSize(.small)
@@ -167,10 +196,12 @@ struct AgentsAsideCard: View {
                 }
             }
             if it.status == "run" {
-                HStack(spacing: 6) { ProgressView().controlSize(.mini); AgentsShimmerText(text: String(localized: "Thinking…")) }
+                HStack(spacing: 6) { ProgressView().controlSize(.mini); AgentsShimmerText(text: String(localized: it.kind == .btw ? "Thinking…" : "Running…")) }
                     .font(.callout)
             } else if it.status == "error" {
                 Text(it.body.text).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+            } else if it.kind == .cmd && it.body.text.range(of: #"(?m)^\s*(#|\|)|\*\*"#, options: .regularExpression) == nil {
+                Text(it.body.text).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)   // 纯文本输出：保留换行和缩进
             } else {
                 AgentsBlockMarkdown(block: it.body)
             }
@@ -181,7 +212,7 @@ struct AgentsAsideCard: View {
     }
 
     private func chip(_ items: [AgentsSideNotes.Item]) -> some View {
-        Button { withAnimation(.smooth(duration: 0.2)) { notes.setOpen(conv.s.id, true) } } label: {
+        Button { withAnimation(.smooth(duration: 0.2)) { notes.setOpen(sid, true) } } label: {
             HStack(spacing: 6) {
                 if items.contains(where: { $0.status == "run" }) { ProgressView().controlSize(.mini) }
                 Image(systemName: "text.bubble").foregroundStyle(.secondary)
@@ -199,9 +230,8 @@ struct AgentsAsideCard: View {
 
     private func send() {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return }
+        guard !q.isEmpty, let c = conv else { return }
         question = ""
-        let c = conv
         Task {
             do { try await AgentsStore.shared.control(c, ["action": "btw", "q": q]) } catch {
                 Toasts.shared.error(error)

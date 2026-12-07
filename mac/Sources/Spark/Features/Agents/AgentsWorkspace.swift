@@ -420,7 +420,7 @@ struct AgentsOutputImage: View {
             let q = "target=\(AgentsAPI.q(conv.s.target))&cwd=\(AgentsAPI.q(conv.info.cwd ?? conv.s.cwd))&path=\(AgentsAPI.q(p))&inline=1"
             await fetch(SparkAPI.url("/api/agents/file?" + q), key: key)
         case .url(let u):
-            guard let url = URL(string: u) else { failed = true; return }
+            guard let url = u.hasPrefix("/agents/") ? AgentsAPI.url(u) : URL(string: u) else { failed = true; return }
             if let hit = Self.cache[u] { image = hit; return }
             await fetch(url, key: u)
         }

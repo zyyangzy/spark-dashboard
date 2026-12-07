@@ -193,6 +193,7 @@ struct AgentsComposer: View {
 
     private var box: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let c = store.conv { AgentsResumedChip(conv: c) }
             if !store.attachments.isEmpty { attachmentsRow }
             ZStack(alignment: .topLeading) {
                 if store.input.isEmpty && !composing {
@@ -412,20 +413,20 @@ struct AgentsComposer: View {
     // MARK: 斜杠命令
 
     private var commandItems: [Agents.SlashCommand] {
-        let v = store.input
-        guard v != cmdDismissed else { return [] }
-        if store.mentionToken() != nil { return store.mentionItems() }
-        guard v.hasPrefix("/"), v.range(of: #"^/[\w:.-]*$"#, options: .regularExpression) != nil else { return [] }
-        return store.commandList(String(v.dropFirst()))
+        store.popupItems(dismissed: cmdDismissed)
     }
 
     private func pick(_ items: [Agents.SlashCommand], _ i: Int, run: Bool) {
         guard items.indices.contains(i) else { return }
         let x = items[i]
+        if x.tag == "none" { return }
         if x.tag == "@" { store.pickMention(x.name); return }
+        if let c = x.chat { store.pickResume(c); return }
+        if x.name == "resume" { store.openResume(); return }
         store.input = "/" + x.name + (x.arg.isEmpty ? "" : " ")
         store.focusToken += 1
-        if run && x.arg.isEmpty { Task { await store.send() } }
+        if run && (x.arg.isEmpty || x.arg.hasPrefix("[")) {   // 参数可省的直接运行（要写参数按 Tab）
+             Task { await store.send() } }
     }
 
     private func key(_ k: AgentsKey) -> Bool {
@@ -436,7 +437,9 @@ struct AgentsComposer: View {
             case .down: cmdSel = (cmdSel + 1) % items.count; return true
             case .tab: pick(items, min(cmdSel, items.count - 1), run: false); return true
             case .send: pick(items, min(cmdSel, items.count - 1), run: true); return true
-            case .escape: cmdDismissed = store.input; return true
+            case .escape:
+                if store.resumeQuery != nil { store.input = "" } else { cmdDismissed = store.input }
+                return true
             }
         }
         switch k {

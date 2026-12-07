@@ -18,12 +18,6 @@ enum AgentsExtras {
         return false
     }
 
-    /// 每个事件进对话之后：检测新结束的后台命令
-    @MainActor static func didApply(_ c: Agents.Conversation) { AgentsJobs.shared.scan(c) }
-
-    /// 本地命令的结果（/status /cost /help …）放进旁问卡片
-    @MainActor static func note(_ c: Agents.Conversation, _ head: String, _ text: String) { AgentsSideNotes.shared.note(c, head, text) }
-
     /// Chat 菜单里的命令（工具栏 Jobs 按钮、项目菜单 Quick Question… 都有对应项）
     @MainActor static func commands(_ store: AgentsStore) -> [PageCommand] {
         let qq = AgentsQuickQuestion.shared
@@ -41,7 +35,7 @@ enum AgentsExtras {
     }
 }
 
-/// 输入框上方：旁问卡片、追踪询问、本对话的任务
+/// 输入框上方：旁问卡片、本对话的任务
 struct AgentsAbove: View {
     let conv: Agents.Conversation
     /// 右侧面板开着时任务在面板的 Jobs 页里，这里不重复
@@ -49,7 +43,6 @@ struct AgentsAbove: View {
     var body: some View {
         VStack(spacing: 8) {
             AgentsAsideCard(conv: conv)
-            AgentsTrackOffer(conv: conv)
             if showJobs { AgentsJobsBar(conv: conv) }
         }
         .animation(.smooth(duration: 0.25), value: AgentsSideNotes.shared.open)

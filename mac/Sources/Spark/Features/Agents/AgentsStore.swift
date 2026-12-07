@@ -75,10 +75,12 @@ final class AgentsSSE: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var batch: [Item] = []
     private let queue: OperationQueue = {
         let q = OperationQueue()
+        q.underlyingQueue = DispatchQueue(label: "spark.agents.sse", qos: .userInitiated)
         q.maxConcurrentOperationCount = 1
-        q.qualityOfService = .userInitiated
         return q
     }()
+    private var flushedAt = 0.0
+    private var flushQueued = false
 
     init(url: URL, onBatch: @escaping @MainActor @Sendable ([Item]) -> Void) {
         self.url = url
@@ -147,8 +149,19 @@ final class AgentsSSE: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         }
     }
 
+    /// 流式输出时一个字就是一个数据包：最多每 40ms 交给界面一次，不让每个包都重画
     private func flush() {
-        guard !batch.isEmpty else { return }
+        guard !batch.isEmpty, !flushQueued else { return }
+        let wait = flushedAt + 0.04 - ProcessInfo.processInfo.systemUptime
+        if wait > 0 {
+            flushQueued = true
+            queue.underlyingQueue?.asyncAfter(deadline: .now() + wait) { [weak self] in
+                self?.flushQueued = false
+                self?.flush()
+            }
+            return
+        }
+        flushedAt = ProcessInfo.processInfo.systemUptime
         let items = batch
         batch = []
         let cb = onBatch
@@ -283,7 +296,8 @@ extension Agents {
         .init(name: "diff", aliases: ["changes", "files"], arg: "", engines: nil, detail: "Show changed files"),
         .init(name: "todos", aliases: ["plan", "tasks"], arg: "", engines: nil, detail: "Show the plan / to-do list"),
         .init(name: "info", aliases: [], arg: "", engines: nil, detail: "Open the session info panel"),
-        .init(name: "resume", aliases: ["history"], arg: "", engines: nil, detail: "Find an earlier conversation"),
+        .init(name: "resume", aliases: ["history", "continue"], arg: "[search]", engines: nil, detail: "Pick an earlier chat and continue it"),
+        .init(name: "usage", aliases: ["limits"], arg: "", engines: nil, detail: "Plan usage and limits (shown in Side Notes)"),
         .init(name: "attach", aliases: ["upload"], arg: "", engines: nil, detail: "Attach files"),
         .init(name: "fork", aliases: ["branch", "duplicate"], arg: "", engines: nil, detail: "Copy this chat into a new one and continue there (this one stays as it is)"),
         .init(name: "fast", aliases: [], arg: "[on|off]", engines: [.claude, .codex], detail: "Toggle fast mode (faster output, uses more of your limits)"),
@@ -537,7 +551,7 @@ final class AgentsStore {
     func loadTargets() async {
         guard let j = try? await AgentsAPI.get("/api/agents") else { return }
         let list = j.array.map(Agents.Target.init)
-        if !list.isEmpty { targets = list }
+        if !list.isEmpty && list != targets { targets = list }
         if !targets.contains(where: { $0.id == target }) { target = "local" }
     }
 
@@ -570,7 +584,7 @@ final class AgentsStore {
         do {
             let j = try await AgentsAPI.get("/agents/api/sidebar?target=\(AgentsAPI.q(t))&engine=\(e.rawValue)\(acctQuery(e, t))\(refresh ? "&refresh=1" : "")")
             let d = Agents.Sidebar(j)
-            side[k] = d
+            if side[k] != d { side[k] = d }   // 每 5 秒拉一次：没变就不触发侧栏重画
             sideFailed.remove(k)
         } catch {
             if side[k] == nil { sideFailed.insert(k) }
@@ -604,9 +618,14 @@ final class AgentsStore {
     // MARK: 选择 / 打开
 
     /// 打开侧栏里的一个对话：已在 Spark 里打开的直接切过去，否则从历史恢复（用它自己的账户）
-    func openChat(_ c: Agents.Chat) {
-        if let sid = c.sid, let s = sessions.first(where: { $0.id == sid }) { open(s); return }
-        if c.hid != nil { Task { await resume(c) } }
+    func openChat(_ c: Agents.Chat, chip: Bool = false) {
+        if let sid = c.sid, let s = sessions.first(where: { $0.id == sid }) {
+            open(s)
+            claimDraft(c, into: s.id)
+            if chip { conv?.resumedChip = true }
+            return
+        }
+        if c.hid != nil { Task { await resume(c, chip: chip) } }
     }
 
     func setTarget(_ t: String) {
@@ -651,8 +670,17 @@ final class AgentsStore {
         }
         current = s.id
         showArchive = false
+        if convs[s.id] == nil { register(Agents.Conversation(s)) }
+        connect(s.id)
+        Task { await loadModels(s.target, s.engine) }
+        focusToken += 1
+    }
+
+    /// 把一个对话登记到页面上（打开的，或壳对话换成真的）
+    func register(_ c: Agents.Conversation) {
+        let s = c.s
         if convs[s.id] == nil {
-            let c = Agents.Conversation(s)
+            c.routesNotes = true
             c.onClaudeCommands = { [weak self] cmds in self?.claudeCmds[s.target] = cmds }
             c.onAcpOptions = { [weak self] c in
                 guard !c.acpModes.isEmpty || !c.acpModels.isEmpty else { return }
@@ -661,10 +689,9 @@ final class AgentsStore {
             convs[s.id] = c
         }
         if !sessions.contains(where: { $0.id == s.id }) { sessions.insert(s, at: 0) }
-        connect(s.id)
-        Task { await loadModels(s.target, s.engine) }
-        focusToken += 1
     }
+
+    func ensureStream(_ id: String) { connect(id) }
 
     // MARK: 事件流
 
@@ -705,6 +732,7 @@ final class AgentsStore {
             case .hello(let d):
                 let n = d["n"].int ?? 0
                 c.s.merge(d)
+                if !c.loadedOnce { c.loadTo = n }
                 AgentsExtras.hello(id, n)
                 if n > c.events + 200 { c.catchTo = n }
                 maybeRevive(c)
@@ -722,7 +750,6 @@ final class AgentsStore {
                 if let n, n <= c.events { continue }
                 c.events = n ?? c.events + 1
                 if !AgentsExtras.willApply(c, e) { c.apply(e) }
-                AgentsExtras.didApply(c)
                 if c.catchTo > 0 && c.events >= c.catchTo { c.catchTo = 0 }
                 changed = true
             case .closed:
@@ -737,6 +764,9 @@ final class AgentsStore {
             }
         }
         if changed {
+            if !c.loadedOnce && c.events >= c.loadTo { c.loadedOnce = true }
+            if c.fresh && c.s.status != "starting" { c.fresh = false }   // 启动完了：之后断开显示"重新连接"
+            c.outboxSweep()
             c.version += 1
             if let i = sessions.firstIndex(where: { $0.id == id }) {
                 if sessions[i].status != c.s.status {
@@ -784,8 +814,9 @@ final class AgentsStore {
     func send(queue: Bool = false) async {
         var typed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if typed.hasPrefix("/") && attachments.isEmpty {
+            input = ""   // 马上清空：命令执行期间新输入的内容不受影响
             switch await runCommand(typed) {
-            case .handled: input = ""; return
+            case .handled: return
             case .replace(let s): typed = s
             case .passthrough: break
             }
@@ -806,63 +837,51 @@ final class AgentsStore {
         let text = atts.isEmpty ? typed
             : "\(typed.isEmpty ? "Please look at the attached files." : typed)\n\nAttached files (temporary uploads, deleted after 24 h):\n" + atts.compactMap { $0.path.map { "- " + $0 } }.joined(separator: "\n")
         let images = atts.compactMap(\.path).filter(Agents.modelAttachment)
-        var payload: [String: Any] = ["text": text]
-        if !images.isEmpty { payload["images"] = images }
-        let keptAtts = attachments, keptKey = inputKey
+        let o = Agents.Outgoing(text: text, typed: typed, images: images, atts: atts, queue: queue && conv?.s.status == "running")
         attachments = []
         input = ""
-        do {
-            if let c = conv {
-                if queue && c.s.status == "running" { payload["queue"] = true }
-                let r = try await AgentsAPI.post("/agents/api/sessions/\(c.s.id)/send", payload)
-                if r["queued"].string != nil { Toasts.shared.show(String(localized: "Queued — it's sent when this turn ends")) }
-            } else {
-                let e = engine
-                var body: [String: Any] = ["engine": e.rawValue, "target": target, "cwd": draft.cwd, "mode": draftMode(e)]
-                body["model"] = draftModel(e)
-                body["effort"] = draftEffort(e)
-                if let a = activeAccount(e, target) { body["account"] = a.id }
-                // 独立的 worktree：服务器建好 <仓库>.worktrees/<名字>（分支 spark/<名字>），会话开在那里
-                let wt = AgentsWorkspace.shared.worktree && !draft.cwd.isEmpty
-                if wt {
-                    body["worktree"] = true
-                    body["worktree_name"] = AgentsStore.worktreeName(typed)
-                    Toasts.shared.show(String(localized: "Creating the worktree…"))
-                }
-                let s = Agents.Summary(try await AgentsAPI.post("/agents/api/sessions", body))
-                if wt {
-                    AgentsWorkspace.shared.worktree = false
-                    Toasts.shared.show(String(localized: "Working in \(AgentsFmt.tilde(s.cwd, home: home))"), seconds: 5)
-                }
-                open(s)
-                Task { await loadSidebar() }
-                try await waitReady(s.id)
-                try await AgentsAPI.post("/agents/api/sessions/\(s.id)/send", payload)
-                if convs[s.id]?.s.title.isEmpty == true { convs[s.id]?.s.title = String(text.prefix(120)) }
-            }
-        } catch {
-            // 发送失败：文字和附件放回原来那个对话的草稿（和那里新输入的内容合在一起，不覆盖）
-            Toasts.shared.error(error)
-            restoreDraft(keptKey, text: typed, attachments: keptAtts)
+        if let c = conv {
+            c.resumedChip = false
+            deliver(c, o)
+            return
         }
-    }
-
-    private func waitReady(_ id: String) async throws {
-        for _ in 0..<300 {
-            if let c = convs[id], c.s.status != "starting" {
-                if c.s.status == "error" { throw SparkError.http(0, c.s.error ?? "failed to start") }
-                return
+        // 新对话：马上显示对话和这条消息，会话在后台建
+        let e = engine, t = target
+        var body: [String: Any] = ["engine": e.rawValue, "target": t, "cwd": draft.cwd, "mode": draftMode(e)]
+        body["model"] = draftModel(e)
+        body["effort"] = draftEffort(e)
+        if let a = activeAccount(e, t) { body["account"] = a.id }
+        // 独立的 worktree：服务器建好 <仓库>.worktrees/<名字>（分支 spark/<名字>），会话开在那里
+        let wt = AgentsWorkspace.shared.worktree && !draft.cwd.isEmpty
+        if wt {
+            body["worktree"] = true
+            body["worktree_name"] = AgentsStore.worktreeName(typed)
+            o.worktree = true
+        }
+        let c = openShell(e, target: t, cwd: draft.cwd, title: String(typed.prefix { $0 != "\n" }.prefix(120)))
+        deliver(c, o)
+        do {
+            let s = Agents.Summary(try await AgentsAPI.post("/agents/api/sessions", body))
+            if wt {
+                AgentsWorkspace.shared.worktree = false
+                Toasts.shared.show(String(localized: "Working in \(AgentsFmt.tilde(s.cwd, home: home))"), seconds: 5)
             }
-            try? await Task.sleep(for: .milliseconds(200))
+            adopt(c, s)
+            await loadSidebar()
+        } catch {
+            // 会话没建成：回到新对话页，文字和附件放回输入框
+            Toasts.shared.error(error)
+            abandon(c, to: nil)
         }
     }
 
     func interrupt() async {
         guard let c = conv else { return }
-        do { try await AgentsAPI.post("/agents/api/sessions/\(c.s.id)/control", ["action": "interrupt"]) } catch { Toasts.shared.error(error) }
+        do { try await control(c, ["action": "interrupt"]) } catch { Toasts.shared.error(error) }
     }
 
     func control(_ c: Agents.Conversation, _ body: [String: Any]) async throws {
+        if c.shell { throw SparkError.http(0, String(localized: "This chat is still opening — try again in a moment")) }
         try await AgentsAPI.post("/agents/api/sessions/\(c.s.id)/control", body)
     }
 
@@ -925,10 +944,16 @@ final class AgentsStore {
 
     // MARK: 恢复 / 关闭 / 删除 / 重命名
 
-    func resume(_ c: Agents.Chat, force: Bool = false) async {
-        guard let hid = c.hid else { return }
-        Toasts.shared.show(String(localized: force ? "Taking over…" : "Opening conversation…"), seconds: force ? 8 : 2.6)
-        let e = c.engine
+    /// 从历史恢复：马上切到这个对话（可以先打字，打开后按顺序发出），会话在后台建。返回是否打开成功
+    @discardableResult
+    func resume(_ c: Agents.Chat, force: Bool = false, chip: Bool = false) async -> Bool {
+        guard let hid = c.hid else { return false }
+        if let sh = convs.values.first(where: { $0.shell && $0.resuming == c.id }) { current = sh.s.id; return true }   // 正在打开：不重复恢复
+        if force { Toasts.shared.show(String(localized: "Taking over…"), seconds: 8) }
+        let e = c.engine, back = current
+        let sh = openShell(e, target: target, cwd: c.cwd ?? "~", title: c.title, resuming: c.id)
+        sh.resumedChip = chip
+        claimDraft(c, into: sh.s.id)
         var body: [String: Any] = ["engine": e.rawValue, "target": target, "cwd": c.cwd ?? "~", "resume": hid, "title": c.title,
                                    "force": force, "mode": draftMode(e)]
         body["model"] = draftModel(e)
@@ -938,19 +963,27 @@ final class AgentsStore {
             let r = try await AgentsAPI.post("/agents/api/sessions", body)
             if r["locked"].bool == true {
                 lockPrompt = Agents.LockPrompt(title: c.displayTitle, holders: r["holders"].array) { [weak self] in
-                    Task { await self?.resume(c, force: true) }
+                    Task { await self?.resume(c, force: true, chip: chip) }
                 }
-                return
+                abandon(sh, to: back, draft: Self.chatDraftKey(c))
+                return false
             }
-            if let sid = r["session"].str, let ex = sessions.first(where: { $0.id == sid }) { open(ex); return }
-            open(Agents.Summary(r))
+            if let sid = r["session"].str, let ex = sessions.first(where: { $0.id == sid }) { adopt(sh, ex) } else { adopt(sh, Agents.Summary(r)) }
             await loadSidebar()
+            return true
         } catch {
             Toasts.shared.error(error)
+            abandon(sh, to: back, draft: Self.chatDraftKey(c))
+            return false
         }
     }
 
     func close(_ id: String) async {
+        if convs[id]?.shell == true {   // 还没打开：丢掉壳（新建的会话建好后由 adopt 关掉）
+            convs[id] = nil
+            if current == id { current = nil }
+            return
+        }
         _ = try? await AgentsAPI.post("/agents/api/sessions/\(id)/close")
         drop(id)
         convs[id] = nil
@@ -1094,7 +1127,7 @@ final class AgentsStore {
 
     private func openConvForControl(_ s: Agents.Summary) -> Agents.Conversation? {
         let c = Agents.Conversation(s)
-        convs[s.id] = c
+        register(c)
         return c
     }
 
@@ -1126,8 +1159,8 @@ final class AgentsStore {
         return nil
     }
 
-    private func note(_ c: Agents.Conversation, _ head: String, _ text: String) {
-        AgentsExtras.note(c, head, text)   // 旁问卡片（Side Notes），不进对话正文
+    private func note(_ c: Agents.Conversation?, _ head: String, _ text: String) {
+        AgentsSideNotes.shared.note(c?.s.id ?? "new", head, text)   // 旁注卡片（Side Notes），不进对话正文；新对话页也有
     }
 
     func runCommand(_ text: String) async -> Agents.CmdResult {
@@ -1145,12 +1178,12 @@ final class AgentsStore {
         do {
             switch cmd.name {
             case "help":
-                guard let c = needConv() else { return .handled }
+                let c = conv
                 let rows = Agents.commands.filter { $0.engines == nil || $0.engines!.contains(eng) }
-                    .map { "| `/\($0.name)\($0.arg.isEmpty ? "" : " " + $0.arg)` | \($0.detail) |" }
+                    .map { "| `/\($0.name)\($0.arg.isEmpty ? "" : " " + $0.arg.replacingOccurrences(of: "|", with: "/"))` | \($0.detail) |" }
                 var txt = "| Command | What it does |\n|---|---|\n" + rows.joined(separator: "\n")
                 if eng == .claude {
-                    let nat = (c.cmds.isEmpty ? claudeCmds[c.s.target] ?? [] : c.cmds).filter { n in !Agents.commands.contains { $0.name == n.name } }
+                    let nat = (c?.cmds.isEmpty == false ? c!.cmds : claudeCmds[curTarget] ?? []).filter { n in !Agents.commands.contains { $0.name == n.name } }
                     if !nat.isEmpty { txt += "\n\n**Claude Code commands & skills (passed through)**\n\n" + nat.map { "`/\($0.name)`" }.joined(separator: " ") }
                 }
                 note(c, "/help", txt)
@@ -1248,7 +1281,10 @@ final class AgentsStore {
             case "diff": sheet = .review
             case "todos": planOpen = true; if needConv()?.todos == nil && conv?.codexPlan == nil { Toasts.shared.show("No plan yet") }
             case "info": showInfo = true
-            case "resume": showList = true
+            case "resume":
+                // 列表里已经筛到了就直接打开第一个，否则列出来选
+                if !arg.isEmpty, let c = resumeItems(arg).first?.chat { pickResume(c) } else { openResume(arg) }
+            case "usage": usageNote()
             case "attach": showFileImporter = true
             case "fork":
                 guard let c = needConv() else { return .handled }
@@ -1268,8 +1304,7 @@ final class AgentsStore {
     }
 
     private func listChoices(_ head: String, _ items: [String]) {
-        if let c = conv { note(c, head, items.map { "- " + $0 }.joined(separator: "\n")) }
-        else { Toasts.shared.show("Use the menus below the message box") }
+        note(conv, head, items.map { "- " + $0 }.joined(separator: "\n"))
     }
 
     // exportMarkdown(_:)、附件（addFiles / retryUpload / unattach，每个对话各自一份）：见 AgentsChatSafety.swift
@@ -1285,10 +1320,10 @@ final class AgentsStore {
 
     // MARK: 文件链接：经 /api/agents/file 下载会话所在机器上的文件
 
-    func download(_ path: String) {
+    func download(_ path: String, clean: Bool = true) {
         let t = curTarget
         let cwd = conv.map { $0.info.cwd ?? $0.s.cwd } ?? "~"
-        let p = Agents.MD.cleanPath(path)
+        let p = clean ? Agents.MD.cleanPath(path) : path
         let qs = "target=\(AgentsAPI.q(t))&cwd=\(AgentsAPI.q(cwd))&path=\(AgentsAPI.q(p))"
         Task {
             do {

@@ -309,7 +309,7 @@ extension Agents {
     }
 
     /// GET /agents/api/sidebar
-    struct Sidebar: Sendable {
+    struct Sidebar: Sendable, Equatable {
         var home: String
         var projects: [Project]
         var unfiled: [Chat]
@@ -475,6 +475,13 @@ extension Agents {
             guard let s, let d = Data(base64Encoded: s, options: .ignoreUnknownCharacters) else { return nil }
             return .data(d)
         }
+
+        /// 带图片的 JSON（Claude 的 source / ACP 的 content）：历史里的图片只有地址（spark_img），显示时再取
+        static func inline(_ j: AgentsJSON) -> ImageRef? {
+            if let u = j["spark_img"].str { return .url(u) }
+            guard let s = j["data"].str, !s.isEmpty else { return nil }
+            return base64(s)
+        }
     }
 
     /// 权限请求 / 提问
@@ -568,6 +575,8 @@ extension Agents {
         var arg = ""
         let detail: String
         let tag: String
+        /// tag == "chat"：/resume 列表里的一个对话
+        var chat: Chat?
     }
 }
 
@@ -581,6 +590,9 @@ extension Agents {
         var s: Summary
         var reviving = false
         var catchTo = 0
+        /// 第一次收齐历史：页面据此停到最新一条
+        var loadedOnce = false
+        @ObservationIgnored var loadTo = 0
 
         @ObservationIgnored var events = 0
         @ObservationIgnored var blocks: [Block] = []
@@ -628,6 +640,22 @@ extension Agents {
         @ObservationIgnored var onClaudeCommands: (([SlashCommand]) -> Void)?
         /// 排队的消息（服务器 spark_queue）：这一轮结束后按顺序发出
         var queue: [QueuedMessage] = []
+        // 发件箱（AgentsOutbox.swift）
+        var outbox: [Outgoing] = []
+        @ObservationIgnored var sendTask: Task<Void, Never>?
+        /// 会话还在建 / 打开的壳对话；fresh = 新对话；resuming = 正在恢复哪个历史对话
+        var shell = false
+        var fresh = false
+        @ObservationIgnored var resuming: String?
+        /// /resume 选中的：输入框里显示"接着聊"
+        var resumedChip = false
+        /// 最近一条用户消息的时间
+        @ObservationIgnored var sentAt: Date?
+        @ObservationIgnored private var evTime: Double?
+        @ObservationIgnored private var inHistory = false
+        /// 本地命令（/context 等）的输出放旁注；导出用的临时对话不放
+        @ObservationIgnored var routesNotes = false
+        @ObservationIgnored var local: LocalCommand?
         @ObservationIgnored var goal: String?
 
         init(_ s: Summary) {
@@ -640,7 +668,7 @@ extension Agents {
             fileOrder = []; files = [:]; turnDiff = nil; usage = Usage(); lastUsage = .null; rate = .null; streamed = []
             pendingOrder = []; pending = [:]; model = s.model; info = Info(); sysStatus = nil; curMsg = nil
             tokenUsage = .null; costBase = 0; costLast = 0; ocT0 = nil; ocCost = 0; ocTokens = .null; ocErr = .null
-            acpCtx = nil; acpUsage = .null; acpCur = nil; acpIgnoreUser = false; queue = []
+            acpCtx = nil; acpUsage = .null; acpCur = nil; acpIgnoreUser = false; queue = []; local = nil; sentAt = nil
         }
 
         var pendingBlocks: [Block] { pendingOrder.compactMap { pending[$0] } }
@@ -658,6 +686,11 @@ extension Agents {
             configure?(b)
             blocks.append(b)
             if let key { blockByKey[key] = b }
+            if kind == .user && !inHistory {
+                let now = Date(), t = evTime.map(Date.init(timeIntervalSince1970:)) ?? now
+                sentAt = abs(now.timeIntervalSince(t)) < 60 ? now : t   // 刚发的用本机时间（两边时钟可能差几秒）
+                outboxSeen(text)
+            }
             return b
         }
 
@@ -736,6 +769,8 @@ extension Agents {
 
         func apply(_ e: AgentsJSON) {
             let ty = e["type"].str
+            inHistory = e["spark_history"].truthy
+            evTime = e["time"].double
             switch ty {
             case "spark_reset":
                 let n = events
@@ -781,6 +816,7 @@ extension Agents {
         private func claudeEvent(_ e: AgentsJSON) {
             let ty = e["type"].str ?? ""
             let sub = e["subtype"].str
+            if localCommand(e) { return }
             if ty == "spark_user" { addUser(e); return }
             if let pid = e["parent_tool_use_id"].str, ["assistant", "user", "stream_event"].contains(ty) { claudeSub(pid, e); return }
             if ty == "system" && sub == "init" {
@@ -874,7 +910,7 @@ extension Agents {
                     default: break
                     }
                 }
-                if !msg["usage"].isNull { lastUsage = msg["usage"] }
+                if !msg["usage"].isNull, msg["model"].str != "<synthetic>" { lastUsage = msg["usage"] }
                 return
             }
             if ty == "user" {
@@ -894,7 +930,7 @@ extension Agents {
                             let isErr = x["is_error"].bool == true
                             tl.status = isErr ? .err : .done
                             tl.output = Agents.textOf(x["content"])
-                            let imgs = x["content"].array.filter { $0["type"].str == "image" }.compactMap { ImageRef.base64($0["source"]["data"].str) }
+                            let imgs = x["content"].array.filter { $0["type"].str == "image" }.compactMap { ImageRef.inline($0["source"]) }
                             if !imgs.isEmpty { tl.images = imgs }
                             if !isErr, ["Edit", "Write", "MultiEdit", "NotebookEdit"].contains(tl.name) { trackClaudeFile(tl) }
                         }
@@ -1373,7 +1409,7 @@ extension Agents {
                 appendChunk(.user, text, hist: hist)
             case "agent_message_chunk":
                 acpIgnoreUser = false
-                if u["content"]["type"].str == "image", let img = ImageRef.base64(u["content"]["data"].str) {
+                if u["content"]["type"].str == "image", let img = ImageRef.inline(u["content"]) {
                     closeChunk()
                     addBlock(.imgs) { $0.outImages = [img] }
                     return

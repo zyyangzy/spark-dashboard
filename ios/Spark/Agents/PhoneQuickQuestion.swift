@@ -196,7 +196,7 @@ struct PhoneQuickQuestionSheet: View {
                 }
             }
             .defaultScrollAnchor(.bottom)
-            .scrollDismissesKeyboard(.interactively)
+            .scrollDismissesKeyboard(.immediately)
             .safeAreaInset(edge: .bottom) { composer.padding(10) }
             .navigationTitle("Quick Question")
             .navigationSubtitle(qq.project?.name ?? "")
@@ -229,6 +229,7 @@ struct PhoneQuickQuestionSheet: View {
                 .focused($focused)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
+            if focused { PhoneHideKeyboardButton { focused = false }.padding(.bottom, 3) }
             Button {
                 if qq.isBusy && qq.input.isEmpty { Task { await qq.interrupt() } } else { Task { await qq.send() } }
             } label: {

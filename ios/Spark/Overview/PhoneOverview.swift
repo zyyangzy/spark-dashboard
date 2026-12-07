@@ -76,7 +76,7 @@ struct PhoneOverview: View {
                 }
             }
             ServicesCard(stats: s)
-            RunningModelsCard(stats: s, remote: servers.deployments) { PhoneNav.shared.tab = .models }
+            PortsCard()
             ContainersCard(stats: s) { PhoneNav.shared.tab = .docker }
             QuickActionsCard(stats: s, showShare: $showShare)
         }
@@ -100,7 +100,7 @@ struct PhoneOverview: View {
             QuickActionsCard(stats: s, showShare: $showShare)
             RemoteGPUsCard(servers: servers) { PhoneNav.shared.tab = .more }
             EqualRows(columns: 2) {
-                RunningModelsCard(stats: s, remote: servers.deployments) { PhoneNav.shared.tab = .models }
+                PortsCard()
                 ContainersCard(stats: s) { PhoneNav.shared.tab = .docker }
             }
         }

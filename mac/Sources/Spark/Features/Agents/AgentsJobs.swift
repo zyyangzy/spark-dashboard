@@ -5,9 +5,9 @@ import AppKit
 
 // MARK: - 后台任务追踪（Jobs）
 //
-// 和网页版一样：对话里的助手启动后台任务（nohup / & / tmux / sbatch / run_in_background …）时，输入框上方问一句要不要追踪；
-// 同意后服务器请这个对话的助手按任务设计 1–10 个进度条，每 15 秒读一次日志（/agents/api/trackers）。
-// Mac 上没有右侧检查器：本对话的任务在输入框上方是一行（像改动栏），点开是工具栏 Jobs 按钮的弹出框（全部任务、详情、操作）。
+// 和网页版一样，全自动、不询问：服务器发现助手启动了后台任务就自己追踪，有关联的合成一张卡片（/agents/api/trackers）。
+// 每张卡片一个主进度，模板和数值由服务器算好（view），这里只负责画。
+// 本对话有任务在跑时，输入框上方是一行（像改动栏），点开看全部任务、详情和操作。
 
 extension Agents {
     /// 一个追踪（服务器 trk_public 的结果，原样保留 JSON，按需取字段）
@@ -25,10 +25,11 @@ extension Agents {
         var chat: String? { j["chat"].str }
         var tool: String? { j["tool"].str }
         var updated: Double { j["updated"].double ?? 0 }
-        var bars: [AgentsJSON] { j["bars"].array }
-        var values: AgentsJSON { j["values"] }
+        var view: JobsProgress { JobsProgress(j["view"]) }
+        var rows: [JobsRow] { j["view"]["rows"].array.map(JobsRow.init) }
         var lines: [String] { j["lines"].array.compactMap(\.str) }
-        var isLive: Bool { ["running", "stalled", "waiting", "designing"].contains(state) }
+        var isLive: Bool { Self.live(state) }
+        static func live(_ s: String) -> Bool { ["running", "stalled", "waiting", "designing"].contains(s) }
 
         var dot: DotState {
             switch state {
@@ -41,25 +42,15 @@ extension Agents {
         var stateLabel: String { Self.stateLabel(state) }
         static func stateLabel(_ s: String) -> String {
             switch s {
-            case "designing": String(localized: "Designing…")
+            case "designing": String(localized: "Looking…")
             case "running": String(localized: "Running")
             case "stalled": String(localized: "No Output Lately")
             case "waiting": String(localized: "Waiting for Log")
             case "done": String(localized: "Finished")
             case "failed": String(localized: "Failed")
-            case "ended": String(localized: "Process Ended")
+            case "ended": String(localized: "Ended")
             default: s.capitalized
             }
-        }
-
-        /// 读的是什么：日志文件名 / tmux / slurm / pid / 进程匹配
-        var source: String {
-            let s = j["source"]
-            if let l = s["log"].str { return AgentsFmt.base(l) }
-            if let t = s["tmux"].str { return "tmux " + t }
-            if let x = s["slurm"].str { return "slurm " + x }
-            if let p = s["pid"].string { return "pid " + p }
-            return s["match"].str ?? ""
         }
 
         var elapsed: String {
@@ -71,6 +62,53 @@ extension Agents {
             guard let c else { return false }
             return sid == c.s.id || (chat != nil && chat == c.s.nativeID)
         }
+    }
+}
+
+/// 一个主进度：第 3 / 10 轮、12 / 48、完成 1 / 3 …（服务器 trk_view）
+struct JobsProgress {
+    let j: AgentsJSON
+    init(_ j: AgentsJSON) { self.j = j }
+    var tpl: String { j["tpl"].str ?? "run" }
+    var pct: Double? { j["pct"].double.map { min(1, max(0, $0)) } }
+    var line: String { j["line"].str ?? "" }
+
+    /// 主进度的一句话；没有可用的进度就是空
+    var head: String {
+        let cur = j["cur"].double, tot = j["total"].double, label = j["label"].str ?? ""
+        switch tpl {
+        case "group":
+            let bad = j["failed"].int ?? 0
+            return "\(JobsFmt.v(cur)) of \(JobsFmt.v(tot)) finished" + (bad > 0 ? " · \(bad) failed" : "")
+        case "steps": return "\(j["stage"].str ?? "") · \(JobsFmt.v(cur)) / \(JobsFmt.v(tot))"
+        case "service": return (tot ?? 0) > 1 ? "\(JobsFmt.v(cur)) of \(JobsFmt.v(tot)) running" : ""
+        default:
+            let name = label.prefix(1).uppercased() + label.dropFirst()
+            if let cur, let tot, tot > 0 {
+                return name.isEmpty ? "\(JobsFmt.v(cur)) of \(JobsFmt.v(tot))" : "\(name) \(JobsFmt.v(cur)) of \(JobsFmt.v(tot))"
+            }
+            if let cur { return "\(name) \(JobsFmt.v(cur))".trimmingCharacters(in: .whitespaces) }
+            return pct != nil ? name : ""
+        }
+    }
+
+    var metric: String? {
+        guard let l = j["metric"]["label"].str, let v = j["metric"]["value"].double else { return nil }
+        return "\(l) \(JobsFmt.v(v))\(j["metric"]["pct"].truthy ? "%" : "")"
+    }
+    var eta: String? { j["eta"].double.flatMap { $0 > 0 ? "about \(JobsFmt.span($0)) left" : nil } }
+}
+
+/// 合并卡片里的一个任务
+struct JobsRow: Identifiable {
+    let j: AgentsJSON
+    init(_ j: AgentsJSON) { self.j = j }
+    var id: String { j["id"].str ?? "" }
+    var title: String { j["title"].str ?? "" }
+    var state: String { j["state"].str ?? "running" }
+    var right: String {
+        if Agents.Tracker.live(state), let p = JobsProgress(j).pct { return "\(Int(p * 100))%" }
+        return Agents.Tracker.stateLabel(state)
     }
 }
 
@@ -100,20 +138,13 @@ enum JobsFmt {
     }
 }
 
-// MARK: - 状态（全局：轮询、检测、询问）
+// MARK: - 状态（全局：轮询）
 
 @MainActor @Observable
 final class AgentsJobs {
     static let shared = AgentsJobs()
 
-    struct Offer: Identifiable {
-        let key: String
-        let tool: Agents.Tool
-        let cmd: String
-        var id: String { key }
-    }
-
-    /// 弹出的表单：手动追踪 / 重新设计
+    /// 弹出的表单：手动追踪 / 换个看法
     enum Sheet: Identifiable {
         case track(sid: String, command: String?)
         case redesign(Agents.Tracker)
@@ -129,19 +160,13 @@ final class AgentsJobs {
     var showPopover = false
     var sheet: Sheet?
     var removing: Agents.Tracker?
-    /// 会话 id -> 待询问的后台命令（一次只问第一个）
-    var offers: [String: [Offer]] = [:]
     /// 展开了"详情"的追踪
     var detailsOpen: Set<String> = []
 
     @ObservationIgnored private var prevState: [String: String] = [:]
     @ObservationIgnored private var polling = false
-    // 检测：只看打开对话之后实时发生的事件（重放的历史不问）
+    /// 打开对话时已有的事件数：之后的才是实时发生的
     @ObservationIgnored private var liveFrom: [String: Int] = [:]
-    @ObservationIgnored private var scanIdx: [String: Int] = [:]
-    @ObservationIgnored private var scanRun: [String: Set<String>] = [:]
-    @ObservationIgnored private var lastLive: [String: Bool] = [:]
-    @ObservationIgnored private var declined: [String] = UserDefaults.standard.stringArray(forKey: "agents.trkNo") ?? []
 
     // MARK: 轮询（Agents 页面在前台时每 8 秒，和网页一样）
 
@@ -171,52 +196,33 @@ final class AgentsJobs {
     func others(_ c: Agents.Conversation?) -> [Agents.Tracker] { trackers.filter { !$0.mine(c) && $0.isLive } }
     func liveCount(_ c: Agents.Conversation?) -> Int { mine(c).filter(\.isLive).count }
 
+    /// 先关掉任务列表再弹别的（iPhone 上它是一张 sheet：等它收起来，不然后一个弹不出来）
+    func leave(_ then: @escaping () -> Void) {
+        #if os(macOS)
+        showPopover = false
+        then()
+        #else
+        let wait = showPopover
+        showPopover = false
+        guard wait else { then(); return }
+        Task { try? await Task.sleep(for: .milliseconds(600)); then() }
+        #endif
+    }
+
+    /// 某个"详情"是否展开
+    func open(_ id: String) -> Binding<Bool> {
+        Binding(get: { self.detailsOpen.contains(id) }, set: { if $0 { self.detailsOpen.insert(id) } else { self.detailsOpen.remove(id) } })
+    }
+
     // MARK: 事件钩子（AgentsStore.handle 调用）
 
     func hello(_ sid: String, _ n: Int) { liveFrom[sid] = max(liveFrom[sid] ?? 0, n) }
 
     func isLive(_ c: Agents.Conversation, _ e: AgentsJSON) -> Bool {
-        let live = !e["spark_history"].truthy && c.events > (liveFrom[c.s.id] ?? 0)
-        lastLive[c.s.id] = live
-        return live
+        !e["spark_history"].truthy && c.events > (liveFrom[c.s.id] ?? 0)
     }
 
-    /// 只看新出现的和还在运行的工具调用；结束时是后台命令就加一条询问
-    func scan(_ c: Agents.Conversation) {
-        let sid = c.s.id
-        guard lastLive[sid] == true else { return }
-        let order = c.blocks.lazy.filter { $0.kind == .tools }.flatMap(\.items)
-        guard let start = scanIdx[sid] else {
-            scanIdx[sid] = order.count
-            scanRun[sid] = Set(order.filter { $0.status == .run }.map(\.id))
-            return
-        }
-        var run = scanRun[sid] ?? []
-        let all = Array(order)
-        if start < all.count { for t in all[start...] { run.insert(t.id) } }
-        scanIdx[sid] = all.count
-        for id in run {
-            guard let tl = c.tools[id] else { run.remove(id); continue }
-            if tl.status == .run { continue }
-            run.remove(id)
-            guard let cmd = Self.bgCommand(tl) else { continue }
-            let key = (c.s.nativeID ?? c.s.id) + ":" + tl.id
-            if !declined.contains(key), !trackers.contains(where: { $0.tool == tl.id }), !(offers[sid] ?? []).contains(where: { $0.key == key }) {
-                offers[sid, default: []].append(Offer(key: key, tool: tl, cmd: cmd))
-            }
-        }
-        scanRun[sid] = run
-    }
-
-    func dismissOffer(_ c: Agents.Conversation) {
-        guard let of = offers[c.s.id]?.first else { return }
-        declined.append(of.key)
-        declined = Array(declined.suffix(300))
-        UserDefaults.standard.set(declined, forKey: "agents.trkNo")
-        offers[c.s.id]?.removeFirst()
-    }
-
-    // MARK: 检测后台命令（和网页 bgCommand / shellSkeleton 一样）
+    // MARK: 找最近的后台命令（手动 /track 用，和网页 bgCommand 一样）
 
     private static let bgRx = try! NSRegularExpression(
         pattern: #"\bnohup\b|\bsetsid\b|[^&>]&\s*(?:disown\b[^\n]*)?(?:;|$)|\btmux\s+new|\bscreen\s+-\w*d|\bsbatch\b|\bdocker\s+(?:run|compose\s+up)\b[^|;\n]*\s-d\b|\bsystemd-run\b"#,
@@ -260,14 +266,14 @@ final class AgentsJobs {
 
     private var lang: String { Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "zh" : "en" }
 
-    func start(_ c: Agents.Conversation, tool: Agents.Tool?, command: String, hint: String, offerKey: String? = nil) async {
+    func start(_ c: Agents.Conversation, tool: Agents.Tool?, command: String, hint: String) async {
         let body: [String: Any] = ["sid": c.s.id, "tool": tool?.id ?? "", "command": command, "output": String(tool?.output.suffix(6000) ?? ""),
                                    "hint": hint, "context": String(c.lastReply.suffix(3000)), "lang": lang]
         do {
             let t = Agents.Tracker(try await AgentsAPI.post("/agents/api/trackers", body))
+            trackers.removeAll { $0.id == t.id }
             trackers.insert(t, at: 0)
             prevState[t.id] = t.state
-            if let k = offerKey { offers[c.s.id]?.removeAll { $0.key == k } }
             showPopover = true
         } catch { Toasts.shared.error(error) }
     }
@@ -312,63 +318,6 @@ final class AgentsJobs {
     }
 }
 
-// MARK: - 询问："Track this background job?"（输入框上方）
-
-struct AgentsTrackOffer: View {
-    let conv: Agents.Conversation
-    @State private var jobs = AgentsJobs.shared
-    @State private var hint = ""
-
-    var body: some View {
-        if let of = jobs.offers[conv.s.id]?.first {
-            let more = (jobs.offers[conv.s.id]?.count ?? 1) - 1
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: "chart.bar.xaxis").foregroundStyle(.tint)
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text("Track this background job?").fontWeight(.semibold)
-                            if more > 0 { Text("\(more) more after this").font(.caption).foregroundStyle(.secondary) }
-                        }
-                        Text(of.cmd.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).prefix(140))
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .help(of.cmd)
-                    }
-                }
-                HStack(spacing: 8) {
-                    TextField("What to watch (optional)", text: $hint)
-                        .textFieldStyle(.plain)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background(.fill.tertiary, in: .capsule)
-                        .onSubmit(track)
-                    Button("Not Now") { jobs.dismissOffer(conv) }
-                    Button("Track Progress", action: track)
-                        .buttonStyle(.borderedProminent)
-                }
-                .controlSize(.small)
-            }
-            .font(.callout)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .glassEffect(.regular, in: .rect(cornerRadius: Radius.outer))
-            .id(of.key)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-    }
-
-    private func track() {
-        guard let of = jobs.offers[conv.s.id]?.first else { return }
-        let h = hint.trimmingCharacters(in: .whitespacesAndNewlines)
-        hint = ""
-        let c = conv
-        Task { await jobs.start(c, tool: of.tool, command: of.cmd, hint: h, offerKey: of.key) }
-    }
-}
-
 // MARK: - 输入框上方的一行：本对话的任务（像改动栏）
 
 struct AgentsJobsBar: View {
@@ -376,20 +325,23 @@ struct AgentsJobsBar: View {
     @State private var jobs = AgentsJobs.shared
 
     var body: some View {
-        let mine = jobs.mine(conv)
-        if let t = mine.first(where: \.isLive) ?? mine.first {
+        let live = jobs.mine(conv).filter(\.isLive)
+        if let t = live.first {
+            let v = t.view
             Button { jobs.showPopover = true } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "chart.bar.xaxis").foregroundStyle(.secondary).frame(width: 16)
+                    StatusDot(state: t.dot)
                     Text(t.title).fontWeight(.medium).lineLimit(1).truncationMode(.tail)
-                    if let p = JobsBars.mainFraction(t) {
-                        ProgressView(value: p).progressViewStyle(.linear).tint(JobsBars.tint(t)).frame(width: 90)
-                        Text("\(Int(p * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    if v.pct == nil, !v.head.isEmpty {
+                        Text(v.head).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 8)
-                    JobsStateLabel(t: t)
-                    if mine.count > 1 {
-                        Text("+\(mine.count - 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    if let p = v.pct {
+                        ProgressView(value: p).progressViewStyle(.linear).frame(width: 60).accessibilityHidden(true)
+                        Text("\(Int(p * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    if live.count > 1 {
+                        Text("+\(live.count - 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }
                     Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
                 }
@@ -406,20 +358,21 @@ struct AgentsJobsBar: View {
     }
 }
 
-struct JobsStateLabel: View {
-    let t: Agents.Tracker
+struct JobsIcon: View {
+    let state: String
     var body: some View {
-        HStack(spacing: 5) {
-            if t.state == "designing" || t.j["redesigning"].truthy {
-                ProgressView().controlSize(.mini)
-            } else {
-                StatusDot(state: t.dot)
+        Group {
+            switch state {
+            case "done": Image(systemName: "checkmark").foregroundStyle(.green)
+            case "failed": Image(systemName: "xmark").foregroundStyle(.red)
+            case "stalled": StatusDot(state: .bad)
+            case "ended": Image(systemName: "minus").foregroundStyle(.secondary)
+            default: StatusDot(state: .busy)
             }
-            Text(t.stateLabel)
-                .foregroundStyle(t.state == "failed" ? AnyShapeStyle(.red) : t.state == "done" ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
         }
-        .font(.caption)
-        .fixedSize()
+        .font(.caption.weight(.semibold))
+        .frame(width: 14)
+        .accessibilityLabel(Agents.Tracker.stateLabel(state))
     }
 }
 
@@ -438,9 +391,11 @@ struct AgentsJobsToolbarButton: View {
         .modifier(AgentsTopIcon())
         .badge(n)
         .help(n > 0 ? "Jobs · \(n) running" : "Jobs")
+        #if os(macOS)
         .popover(isPresented: $jobs.showPopover, arrowEdge: .bottom) {
             AgentsJobsPopover()
         }
+        #endif   // iPhone：由 Agents 根视图弹出（在对话里点那一行也要能打开）
     }
 }
 
@@ -454,28 +409,31 @@ struct AgentsJobsPopover: View {
         let c = store.conv
         let mine = jobs.mine(c)
         let others = jobs.others(c)
+        // 默认只看正在跑的（都结束了就看最近一个），其余收进 Earlier
+        let live = mine.filter(\.isLive)
+        let over = mine.filter { !$0.isLive }.sorted { ($0.j["finished"].double ?? 0) > ($1.j["finished"].double ?? 0) }
+        let show = live.isEmpty ? Array(over.prefix(1)) : live
+        let old = live.isEmpty ? Array(over.dropFirst()) : over
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                if !embedded { Text("Jobs").font(.headline) }
-                Spacer()
-                if let c, !mine.contains(where: { ["running", "designing"].contains($0.state) }) {
-                    Button { jobs.askTrack(c) } label: { Label("Track a Job…", systemImage: "plus") }
-                        .controlSize(.small)
-                }
-            }
-            .padding([.horizontal, .top], 16)
-            .padding(.bottom, 10)
+            if !embedded { Text("Jobs").font(.headline).padding([.horizontal, .top], 16).padding(.bottom, 10) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(mine) { t in JobsCard(t: t, other: false) }
-                    if mine.isEmpty {
+                    ForEach(show) { t in JobsCard(t: t, other: false) }
+                    if mine.isEmpty && (c != nil || others.isEmpty) {
                         Text(c != nil
-                             ? "No tracked jobs in this chat. When the agent starts a background job, Spark asks whether to track it; or type /track."
+                             ? "No background jobs in this chat. When the agent starts one, its progress appears here on its own."
                              : "Open a chat to see its jobs.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.vertical, 6)
+                    }
+                    if !old.isEmpty {
+                        DisclosureGroup(isExpanded: jobs.open("old")) {
+                            VStack(spacing: 10) { ForEach(old) { t in JobsCard(t: t, other: false) } }.padding(.top, 8)
+                        } label: {
+                            HStack { Text("Earlier"); Spacer(); Text("\(old.count)").foregroundStyle(.secondary) }.font(.callout)
+                        }
                     }
                     if !others.isEmpty {
                         Text("Other Chats").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 8)
@@ -483,6 +441,7 @@ struct AgentsJobsPopover: View {
                     }
                 }
                 .padding(.horizontal, 16)
+                .padding(.top, embedded ? 14 : 0)
                 .padding(.bottom, 16)
             }
             .frame(maxHeight: embedded ? nil : 560)
@@ -498,97 +457,143 @@ struct AgentsJobsPopover: View {
 
 struct JobsCard: View {
     let t: Agents.Tracker
+    /// 别的对话的任务：只显示一句话和进度
     let other: Bool
     @State private var jobs = AgentsJobs.shared
 
     var body: some View {
-        let st = t.state
+        let st = t.state, v = t.view, rows = t.rows
+        let shown = t.isLive || st == "failed" ? 5 : 0
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t.title).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    Text([t.source, t.elapsed, other ? Agents.targetName(t.target) : ""].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            header
+            if t.isLive && st != "designing" { progress(v, rows.isEmpty) } else if st == "done", let m = v.metric { line(m) }
+            if !other {
+                if !rows.isEmpty && shown > 0 { rowList(rows.prefix(shown)) }
+                if st == "failed", !v.line.isEmpty {
+                    Text(v.line).font(.caption.monospaced()).foregroundStyle(.red).textSelection(.enabled).lineLimit(3)
                 }
-                Spacer(minLength: 6)
-                JobsStateLabel(t: t).padding(.top, 2)
-                Menu {
-                    Button("Update Now") { Task { await jobs.refresh(t) } }
-                    Button("Redesign the Bars…") { jobs.showPopover = false; jobs.sheet = .redesign(t) }
-                        .disabled(st == "designing" || t.j["redesigning"].truthy)
-                    if let log = t.j["source"]["log"].str {
-                        Button("Copy Log Path") { Clipboard.copy(log) }
-                    }
-                    Divider()
-                    Button(["running", "stalled", "waiting"].contains(st) ? "Stop Tracking…" : "Remove…", role: .destructive) {
-                        jobs.showPopover = false
-                        jobs.removing = t
-                    }
-                } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.button)
-                    .buttonStyle(.borderless)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help("Job Actions")
+                notes
+                details(rows.dropFirst(shown), more: shown > 0)
             }
-            if st == "designing" {
-                Text("\(t.engine.title) is reading the log and choosing progress bars for this job…")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else if let e = t.j["error"].str, t.bars.isEmpty {
-                Text(e).font(.caption).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            } else {
-                let (top, rest) = JobsBars.split(t)
-                ForEach(Array(top.enumerated()), id: \.offset) { _, b in JobsBarView(t: t, b: b) }
-                if !rest.isEmpty || !t.lines.isEmpty {
-                    DisclosureGroup(isExpanded: Binding(get: { st == "failed" || jobs.detailsOpen.contains(t.id) },
-                                                        set: { if $0 { jobs.detailsOpen.insert(t.id) } else { jobs.detailsOpen.remove(t.id) } })) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(Array(rest.enumerated()), id: \.offset) { _, b in JobsBarView(t: t, b: b) }
-                            if !t.lines.isEmpty {
-                                Text(t.lines.joined(separator: "\n"))
-                                    .font(.caption2.monospaced())
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                                    .lineLimit(6)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(8)
-                                    .innerBlock()
-                            }
-                        }
-                        .padding(.top, 6)
-                    } label: {
-                        HStack {
-                            Text("Details")
-                            Spacer()
-                            if !rest.isEmpty { Text("\(rest.count) more").foregroundStyle(.secondary) }
-                        }
-                        .font(.caption)
-                    }
-                }
-            }
-            notes
         }
         .padding(12)
         .innerBlock(.background)
         .overlay(RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
     }
 
+    private var header: some View {
+        HStack(alignment: .top, spacing: 8) {
+            JobsIcon(state: t.state).frame(height: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.title).font(.callout.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Menu {
+                Button("Update Now") { Task { await jobs.refresh(t) } }
+                Button("Change What’s Shown…") { jobs.leave { jobs.sheet = .redesign(t) } }
+                    .disabled(t.state == "designing" || t.j["redesigning"].truthy)
+                if let log = t.j["source"]["log"].str ?? t.j["source"]["out"].str {
+                    Button("Copy Log Path") { Clipboard.copy(log) }
+                }
+                Divider()
+                Button(t.isLive ? "Stop Tracking…" : "Remove…", role: .destructive) {
+                    jobs.leave { jobs.removing = t }
+                }
+            } label: { Image(systemName: "ellipsis").frame(minWidth: 24, minHeight: 20).contentShape(.rect) }
+                .menuStyle(.button)
+                .buttonStyle(.borderless)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Job Actions")
+                .accessibilityLabel("Job Actions")
+        }
+    }
+
+    private var subtitle: String {
+        let el = t.elapsed
+        let parts = t.isLive ? [other ? Agents.targetName(t.target) : "", el.isEmpty ? "" : "\(el) so far"]
+            : [other ? Agents.targetName(t.target) : "", t.stateLabel, el.isEmpty ? "" : "took \(el)"]
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// 一个主进度 + 一行补充；认不出进度时显示最后一行输出
+    @ViewBuilder private func progress(_ v: JobsProgress, _ single: Bool) -> some View {
+        if let p = v.pct {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(v.head.isEmpty ? String(localized: "Progress") : v.head).fontWeight(.medium).lineLimit(1)
+                    Spacer(minLength: 6)
+                    Text("\(Int(p * 100))%").foregroundStyle(.secondary).monospacedDigit()
+                }
+                .font(.caption)
+                ProgressView(value: p).progressViewStyle(.linear).controlSize(.small)
+            }
+            .accessibilityElement(children: .combine)
+        } else if !v.head.isEmpty {
+            Text(v.head).font(.caption.weight(.medium))
+        }
+        let foot = [v.metric, v.eta, t.state == "stalled" ? Agents.Tracker.stateLabel("stalled") : nil].compactMap { $0 }.joined(separator: " · ")
+        if !foot.isEmpty { line(foot) }
+        if v.pct == nil && single && !other && !v.line.isEmpty {
+            Text(v.line).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+        }
+    }
+
+    private func rowList(_ rows: ArraySlice<JobsRow>) -> some View {
+        VStack(spacing: 6) {
+            ForEach(Array(rows)) { r in
+                HStack(spacing: 8) {
+                    JobsIcon(state: r.state)
+                    Text(r.title).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 6)
+                    Text(r.right).foregroundStyle(.secondary).monospacedDigit()
+                }
+                .font(.caption)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    @ViewBuilder private func details(_ rest: ArraySlice<JobsRow>, more: Bool) -> some View {
+        if !rest.isEmpty || !t.lines.isEmpty {
+            DisclosureGroup(isExpanded: jobs.open(t.id)) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !rest.isEmpty { rowList(rest) }
+                    if !t.lines.isEmpty {
+                        Text(t.lines.joined(separator: "\n"))
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .lineLimit(6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                            .innerBlock()
+                    }
+                }
+                .padding(.top, 6)
+            } label: {
+                HStack {
+                    Text("Details")
+                    Spacer()
+                    if !rest.isEmpty { Text(more ? "\(rest.count) more" : "\(rest.count) jobs").foregroundStyle(.secondary) }
+                }
+                .font(.caption)
+            }
+        }
+    }
+
     @ViewBuilder private var notes: some View {
-        let j = t.j, st = t.state
+        let j = t.j
+        if let e = j["error"].str { line(e, .orange) }
         if j["redesigning"].truthy {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini)
-                Text("Redesigning; the current bars stay until the new ones are ready…")
+                Text("Setting up what you asked to see…")
             }.font(.caption).foregroundStyle(.secondary)
         }
-        if let e = j["redesign_error"].str { line("Redesign failed, kept the current bars: " + e, .orange) }
-        if let f = j["fail_line"].str, st != "done" {
-            Text(f).font(.caption.monospaced()).foregroundStyle(.red).textSelection(.enabled).lineLimit(3)
-        }
-        if j["missing"].truthy && st != "waiting" { line(String(localized: "The log isn't there yet.")) }
-        if j["scanning"].truthy { line(String(localized: "Reading the earlier part of the log…")) }
-        if let r = j["runs"].int, r > 1, st != "designing" { line("The log was rewritten; showing run \(r).") }
-        if let e = j["poll_error"].str { line(e, .orange) }
+        if let e = j["redesign_error"].str { line("Couldn’t change it: " + e, .orange) }
+        if t.isLive, j["poll_error"].str != nil { line(String(localized: "Can’t reach the machine right now"), .orange) }
     }
 
     private func line(_ s: String, _ color: Color? = nil) -> some View {
@@ -596,204 +601,7 @@ struct JobsCard: View {
     }
 }
 
-// MARK: - 进度条（六种模板）
-
-enum JobsBars {
-    /// 默认只显示主进度和一个关键指标；其余进度条和日志收进"详情"
-    static func split(_ t: Agents.Tracker) -> (top: [AgentsJSON], rest: [AgentsJSON]) {
-        let bs = t.bars
-        let mainIdx = bs.firstIndex { ["fraction", "percent"].contains($0["kind"].str ?? "") } ?? (bs.isEmpty ? nil : 0)
-        let keyIdx = bs.indices.first { $0 != mainIdx && bs[$0]["kind"].str == "metric" }
-        let topIdx = [mainIdx, keyIdx].compactMap { $0 }
-        return (bs.indices.filter { topIdx.contains($0) }.map { bs[$0] }, bs.indices.filter { !topIdx.contains($0) }.map { bs[$0] })
-    }
-
-    /// 输入框上方那一行用：主进度（0…1）
-    static func mainFraction(_ t: Agents.Tracker) -> Double? {
-        guard let b = split(t).top.first, let id = b["id"].str else { return nil }
-        let v = t.values[id]
-        switch b["kind"].str {
-        case "fraction":
-            guard let cur = v["cur"].double, let tot = v["total"].double ?? b["total"].double, tot > 0 else { return nil }
-            return min(1, max(0, cur / tot))
-        case "percent":
-            return v["pct"].double.map { min(1, max(0, $0 / 100)) }
-        default: return nil
-        }
-    }
-
-    static func tint(_ t: Agents.Tracker) -> Color {
-        t.state == "done" ? .green : t.state == "failed" ? .red : .accentColor
-    }
-}
-
-struct JobsBarView: View {
-    let t: Agents.Tracker
-    let b: AgentsJSON
-
-    private var v: AgentsJSON { t.values[b["id"].str ?? ""] }
-    private var label: String { b["label"].str ?? "" }
-    private var live: Bool { ["running", "stalled"].contains(t.state) }
-
-    var body: some View {
-        switch b["kind"].str {
-        case "fraction": fraction
-        case "percent": row(v["pct"].double.map { JobsFmt.v($0) + "%" } ?? "–", pct: v["pct"].double ?? 0)
-        case "counter": counter
-        case "metric": metric
-        case "stages": stages
-        default: alive
-        }
-    }
-
-    private func head(_ right: Text) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(label).foregroundStyle(.secondary).lineLimit(1)
-            Spacer(minLength: 6)
-            right.monospacedDigit()
-        }
-        .font(.caption)
-    }
-
-    private func bar(_ pct: Double?) -> some View {
-        Group {
-            if let pct {
-                ProgressView(value: min(100, max(0, pct)), total: 100)
-            } else {
-                ProgressView()
-            }
-        }
-        .progressViewStyle(.linear)
-        .tint(JobsBars.tint(t))
-        .controlSize(.small)
-    }
-
-    private func row(_ right: String, pct: Double?, sub: String = "") -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            head(Text(right).fontWeight(.medium))
-            bar(pct)
-            if !sub.isEmpty { Text(sub).font(.caption2).foregroundStyle(.secondary) }
-        }
-    }
-
-    @ViewBuilder private var fraction: some View {
-        let tot = v["total"].double ?? b["total"].double
-        if let cur = v["cur"].double {
-            let pct = tot.flatMap { $0 > 0 ? cur / $0 * 100 : nil }
-            VStack(alignment: .leading, spacing: 4) {
-                let a = Text("\(JobsFmt.v(cur))\(tot.map { " / " + JobsFmt.v($0) } ?? "")").fontWeight(.medium)
-                let b = Text(pct.map { "  \(Int($0))%" } ?? "").foregroundStyle(.secondary)
-                head(Text("\(a)\(b)"))
-                bar(pct ?? 0)
-                if let eta = eta(cur, tot) { Text(eta).font(.caption2).foregroundStyle(.secondary) }
-            }
-        } else {
-            row("–", pct: 0, sub: String(localized: "Waiting for the first line…"))
-        }
-    }
-
-    private func eta(_ cur: Double, _ tot: Double?) -> String? {
-        let h = v["hist"].array
-        guard live, let tot, h.count >= 2, let t0 = h[0][0].double, let c0 = h[0][1].double,
-              let t1 = h[h.count - 1][0].double, let c1 = h[h.count - 1][1].double, t1 > t0 else { return nil }
-        let rate = (c1 - c0) / (t1 - t0)
-        return rate > 0 ? "about \(JobsFmt.span((tot - cur) / rate)) left" : nil
-    }
-
-    @ViewBuilder private var counter: some View {
-        let tot = v["total"].double ?? b["total"].double
-        let n = v["count"].double ?? 0
-        if let tot, tot > 0, tot <= 24 {
-            VStack(alignment: .leading, spacing: 4) {
-                head(Text("\(Int(n)) / \(JobsFmt.v(tot))").fontWeight(.medium))
-                HStack(spacing: 3) {
-                    ForEach(0..<Int(tot), id: \.self) { i in
-                        Capsule().fill(Double(i) < n ? AnyShapeStyle(JobsBars.tint(t)) : AnyShapeStyle(.fill.tertiary)).frame(height: 5)
-                    }
-                }
-            }
-        } else {
-            row(tot.map { "\(Int(n).formatted()) / \(JobsFmt.v($0))" } ?? Int(n).formatted(), pct: tot.map { $0 > 0 ? n / $0 * 100 : 0 })
-        }
-    }
-
-    @ViewBuilder private var metric: some View {
-        let ser = v["series"].array.compactMap(\.double).filter(\.isFinite)
-        let val = v["value"].double
-        let first = v["first"].double ?? ser.first
-        let dir = b["direction"].str
-        let target = b["target"].double
-        let best = ser.isEmpty ? nil : dir == "up" ? ser.max() : dir == "down" ? ser.min() : nil
-        let arrow = ser.count >= 2 ? (ser[ser.count - 1] > ser[ser.count - 2] ? " ↑" : ser[ser.count - 1] < ser[ser.count - 2] ? " ↓" : "") : ""
-        let pct: Double? = {
-            guard let target, let first, let val, first != target else { return nil }
-            return (first - val) / (first - target) * 100
-        }()
-        let sub = [best.map { "best \(JobsFmt.v($0))" }, target.map { "target \(JobsFmt.v($0))" }].compactMap { $0 }.joined(separator: " · ")
-        VStack(alignment: .leading, spacing: 4) {
-            let a = Text(JobsFmt.v(val)).fontWeight(.medium)
-            let b = Text(arrow).foregroundStyle(.secondary)
-            head(Text("\(a)\(b)"))
-            if ser.count >= 2 { JobsSparkline(values: ser).frame(height: 22) }
-            if let pct { bar(pct) }
-            if !sub.isEmpty { Text(sub).font(.caption2).foregroundStyle(.secondary) }
-        }
-    }
-
-    @ViewBuilder private var stages: some View {
-        let st = b["stages"].array
-        let seen = v["seen"].array.map { $0.bool ?? false }
-        let last = seen.lastIndex(of: true)
-        VStack(alignment: .leading, spacing: 4) {
-            head(Text("\(seen.filter { $0 }.count) / \(st.count)").fontWeight(.medium))
-            ForEach(Array(st.enumerated()), id: \.offset) { i, x in
-                let on = i < seen.count && seen[i]
-                let cur = on && i == last && live
-                HStack(spacing: 6) {
-                    if cur {
-                        ProgressView().controlSize(.mini).frame(width: 12)
-                    } else {
-                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(on ? AnyShapeStyle(.green) : AnyShapeStyle(.tertiary))
-                            .frame(width: 12)
-                    }
-                    Text(x["label"].str ?? "").foregroundStyle(on ? .primary : .secondary)
-                }
-                .font(.caption)
-            }
-        }
-    }
-
-    @ViewBuilder private var alive: some View {
-        if t.state == "waiting" {
-            row(String(localized: "unknown"), pct: nil)
-        } else {
-            let ago = t.j["log_mtime"].double.map { JobsFmt.span(Date().timeIntervalSince1970 - $0) }
-            row(live ? (t.j["alive"].bool == false ? String(localized: "stopped") : String(localized: "running")) : t.stateLabel,
-                pct: live ? nil : 100, sub: ago.map { "last output \($0) ago" } ?? "")
-        }
-    }
-}
-
-struct JobsSparkline: View {
-    let values: [Double]
-    var body: some View {
-        GeometryReader { g in
-            let lo = values.min() ?? 0, hi = values.max() ?? 1, k = hi - lo == 0 ? 1 : hi - lo
-            Path { p in
-                for (i, x) in values.enumerated() {
-                    let pt = CGPoint(x: g.size.width * CGFloat(i) / CGFloat(max(values.count - 1, 1)),
-                                     y: g.size.height - 2 - CGFloat((x - lo) / k) * (g.size.height - 4))
-                    if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
-                }
-            }
-            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-// MARK: - 表单：Track a Job / Redesign Progress Bars
+// MARK: - 表单：Track a Job / Change What’s Shown
 
 struct AgentsJobSheet: View {
     let sheet: AgentsJobs.Sheet
@@ -818,19 +626,23 @@ struct AgentsJobSheet: View {
             }
         }
         .padding(20)
+        #if os(macOS)
         .frame(width: 440)
+        #else
+        .presentationDetents([.medium])
+        #endif
     }
 
     private var title: String {
-        if case .redesign = sheet { return String(localized: "Redesign Progress Bars") }
+        if case .redesign = sheet { return String(localized: "Change What’s Shown") }
         return String(localized: "Track a Job")
     }
     private var confirm: String {
-        if case .redesign = sheet { return String(localized: "Redesign") }
+        if case .redesign = sheet { return String(localized: "Change") }
         return String(localized: "Track")
     }
     private var placeholder: String {
-        if case .redesign = sheet { return String(localized: "What do you want to see? e.g. per-dataset progress, val accuracy") }
+        if case .redesign = sheet { return String(localized: "What do you want to see? e.g. epochs and val accuracy") }
         return String(localized: "What to watch (optional): log path, epochs, metrics…")
     }
     private var message: String {
